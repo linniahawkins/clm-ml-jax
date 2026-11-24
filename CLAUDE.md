@@ -52,8 +52,9 @@ Guidance for Claude (and other contributors) working in this repository.
   hydrology only (133), evaluated at US-MMS because CHATS is irrigated (134); US-MMS with a
   1-hour step over May-September 2012 (135). **10.1 done** (`experiments/us_mms_2012/`, CLM
   cases in `/glade/work/linnia/cases/`). Phase 10 is a code translation: agreement with CLM's
-  Fortran, no observations (136). Next: 10.1b (CLM's CO₂ and per-level soil as options at
-  US-MMS; O87, O88), then 10.2. CPU jobs on P93300041.
+  Fortran, no observations (136). 10.1b done (CLM's CO₂ and per-level soil texture at
+  US-MMS, 137); translated soil water in CLM-ml's style (138). Next: 10.2. CPU jobs on
+  P93300041.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
