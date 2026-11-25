@@ -75,6 +75,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O78 | XLA aborts while writing the compilation cache when a second gradient test file compiles in one process | robustness (upstream JAX?) | after 8 | I |
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
+| O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -723,6 +724,34 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **When:** if the accuracy of the rules (about 10 % on monthly means, a third of the
   daily means more than 5 % off where stability flips often) limits an experiment.
 - **Source:** `gradient_progress.md` round 17; maintainer, 2026-11-16.
+
+### O92. A run stops at the first 31 December
+- **Closed 2026-11-25** (decision 149): where the calendar day at a step's end is below the
+  one at its start, the end is the start plus a step. This also corrects the first step of
+  31 December of a leap year (the Gregorian calendar day falls from 366.0 to 365.04; the
+  forcing of that one step was extrapolated by 12 steps), not seen when this was written.
+  The text below is the diagnosis as written.
+- **Kind:** bug · **Target:** before any run across a new year · **Decides:** M
+- **What:** the forcing within a step is interpolated in time around the step's middle,
+  taken as the mean of the calendar days at the step's start and end
+  (`step.interpolation_days`: `0.5 * (calday + calday_beg)`). For the step from 31
+  December 23:00 to 1 January 00:00 these are 365.96 and 1.0, so the middle is day 183.5
+  and the sub-steps (days 365.96 to 366) lie 4 380 steps beyond it: the forcing is
+  extrapolated by 4 380 times its change to the next record (air temperature 289.4 K, next
+  record 0.05 K lower: 70 K). The run stops with "unhealthy model state" after that chunk.
+  Fortran CLM-ml has the same formula; its runs do not cross a new year.
+- **Who is affected:** any run that continues past 31 December with `interpolation:
+  three_point` (the default), tower or grid, prescribed or predicted soil water. A run
+  that ends at 1 January 00:00 is not affected (its last step repeats its own forcing as
+  the next record, so the extrapolated change is 0; O90).
+- **Measured (2026-11-25, US-MMS):** December 2010 to January 2011 stops after the
+  December chunk with air at 70.7 K and soil at -419 K, with prescribed and with
+  predicted soil water; December 2010 alone, and October to December 2010, run.
+- **Proposed correction (not made):** the step's middle as the day at its start plus half
+  a step (or the end's calendar day raised by the year's length when it is below the
+  start's). The second form leaves every other step bit for bit; a test of a run across
+  1 January.
+- **Source:** Phase 10 step 10.8 (the five-year run at US-MMS), 2026-11-25.
 
 ## 4. Housekeeping and repository organization (8a)
 
