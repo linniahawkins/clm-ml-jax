@@ -47,7 +47,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O16 | CO₂ profile reset covers the wrong levels (no effect today) | science issue (latent) | after 8 | M |
 | O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
 | O88 | One soil texture per column; CLM's soil varies with depth (towers: closed by decision 137; grids: open) | science issue | grids: after Phase 10 | M |
-| O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
+| O89 | Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6) | science issue (bug) | Phase 10 (before predicted soil water can run through rain) | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -353,7 +353,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   (results independent of `max_layers`), a Fortran golden case for `CanopyInterception`
   if one can be made. Expected effect: the regression reference stays bit for bit (no
   rain); results change on rainy steps of every run with unused slots, toward Fortran.
-- **Blocked:** predicted soil water through rain (the soil water work, where it was found).
+- **Blocks:** predicted soil water through rain (the restart test of
+  `tests/regression/test_predicted_soil_water.py` is marked as expected to fail until then).
 - **Source:** Phase 10 step 10.6, 2026-11-24.
 
 ## 2. Other maintainer decisions pending
