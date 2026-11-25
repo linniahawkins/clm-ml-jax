@@ -48,13 +48,15 @@ Guidance for Claude (and other contributors) working in this repository.
   `main`). No release or version tag yet. Open work: `docs/design/open_items.md`.
 - **Phase 10, predicted soil water** (branch `phase10/soil_water`, started 2026-11-24; O64):
   a code translation of CLM's soil water (`ctsm5.4.004`), judged by agreement with CLM's
-  Fortran on idealized sweeps, not by observations (decisions 131-140). Done: US-MMS set up
+  Fortran on idealized sweeps, not by observations (decisions 131-142). Done: US-MMS set up
   (`experiments/us_mms_2012/`), CLM's soil texture per level and CO₂ as tower options, the
   Fortran test harness on CTSM's unit-test framework (`tests/fortran_validation/ctsm_harness/`,
-  decision 140) and the retention curve (`processes/soil_water.py`, equal to CLM's Fortran).
+  decision 140), the retention curve and the Richards solver with CLM's adaptive sub-steps
+  (`processes/soil_water.py`; CLM's sub-step counts in every case, decision 142).
   Nothing in the time step yet. **Resume from "Resume here" at the top of
-  `docs/design/soil_water_plan.md`:** stopped for the maintainer's look at the harness and
-  the sweep choices; next is the Richards solver (10.3). CPU jobs on P93300041.
+  `docs/design/soil_water_plan.md`:** stopped for the maintainer's discussion of the
+  solver's agreement and cost; next are runoff, pond and drainage (10.4). CPU jobs on
+  P93300041.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
