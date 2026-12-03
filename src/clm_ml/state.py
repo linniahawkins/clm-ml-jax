@@ -173,7 +173,7 @@ class Diagnostics(NamedTuple):
     # Excess ice (soil.excess_ice; spval without it)
     excess_ice_soil: Array  # (soil_level,) excess ice at the end of the step, kg m-2
     exice_melt_soil: Array  # () melt of excess ice, mm s-1
-    exice_subs_soil: Array  # () subsidence of the ground by that melt in the step, m
+    exice_subs_soil: Array  # () subsidence of the ground by that melt, m s-1
     # Profiles
     wind_profile: Array  # (layer,) wind speed, m s-1
     shair_profile: Array  # (layer,) air sensible heat flux, W m-2

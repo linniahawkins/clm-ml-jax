@@ -83,13 +83,14 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
 | O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | behaviour to decide | after Phase 10 | M |
-| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8; bisection in Phase 13, decision 168) | bug or known difference, not diagnosed | Phase 13 | M |
+| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | bug, not diagnosed | to bisect Phases 1-5 | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
 | O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
 | O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
 | O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
 | O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177) | maintainer decision | Phase 13 | M |
+| O98 | With the defaults of predicted soil water (CLM's roots) or with excess ice, the exact derivatives of the cold CHATS gradient windows disagree with finite differences (suspected: levels freezing to their supercooled water, O94); no gradient test covers the defaults yet | robustness, under diagnosis | Phase 13 review | I |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -881,6 +882,15 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Next:** find the change that introduced it (bisect the May 2007 run), then decide
   whether it is a defect or a recorded departure (for example the wetted fraction or the
   minimum plant area, which this configuration sets as Fortran).
+- **2026-12-03 (Phase 13, decision 168):** the column is below 0.9999 at Phase 8a (`e915db1`,
+  0.999862) and on `main` (0.999854), and Phase 5's and Phase 6's logs already record 0.99984
+  (`git show 7b08168`). The original translation passed: its own May 2007 outputs, committed
+  in March 2026 (`94e1ba6`, `src/output_files/JAX_outputs_05_2007_31days`), correlate at
+  0.999979 in this column and at least 0.999979 in every flux column. So the drop came in
+  the modernization's Phases 1-5 (2026-10). A rerun of the original code (commit `92f85ba`)
+  takes 10 s per step (4 hours for May) and was stopped at 88 % with its output unwritten.
+- **Next:** bisect Phases 1-5 (the runner interface changes several times in that range;
+  each run is 15 min to 4 hours), then decide whether it is a defect.
 - **Source:** Phase 10 step 10.8, 2026-11-25.
 
 ### O92. A run stops at the first 31 December
@@ -1042,6 +1052,21 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   a mixed start); (3) the scratch restart as it is (may be purged).
 - **Recommendation:** (1).
 - **Source:** Phase 13 step 13.6, 2026-12-03.
+
+### O98. Gradient windows with the defaults of predicted soil water or with excess ice
+- **Kind:** robustness, under diagnosis · **Target:** Phase 13 review · **Decides:** I
+- **What:** the review (decision 178) asked for a gradient test with the defaults (CLM's
+  roots, freezing) and excess ice. In the cold CHATS windows of
+  `test_gradient_accuracy_frozen_soil.py`, exact forward derivatives disagree with central
+  finite differences: with CLM's roots and no excess ice the thawing morning agrees and the
+  freezing night does not (derivatives of 1e2-5e4, finite differences changing sign between
+  steps of 1e-5 and 2e-5: the signature of O94); with excess ice both windows disagree by
+  factors of 1.2-3 (mostly with respect to porosity, ice and liquid water at the start).
+- **Next:** compare the exact with the stabilized rule in these windows (they are equal
+  unless a level freezes down to its supercooled water); if they differ, choose windows
+  without that freezing or compare the stabilized rule as the three-day test does; if they
+  do not, look for an error in the derivative with excess ice.
+- **Source:** probe `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe.py`, 2026-12-03.
 
 ## 4. Housekeeping and repository organization (8a)
 

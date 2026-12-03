@@ -1366,6 +1366,35 @@ most 4e-12 mm per step; at most 35 Richards sub-steps.
 Source: plan 6 (13.6); the plan document was deleted at the close
 (`git show 5cf9a21:docs/design/soil_completion_plan.md`).
 
+**178. Phase 13 review: fixes, and two departures of the excess ice start recorded**
+2026-12-03 · Phase 13 (review) · implementation · in force · Departure from CLM: in the start of excess ice (below)
+An adversarial review of Phase 13 (three independent reviewers) found no error in the
+translated physics (each branch of the excess ice routines against CTSM; mutations of the
+phase change and thermal properties are caught by the golden tests) and these, now handled:
+- *Fixed:* a run continued from its own restart with `soil.excess_ice` ran the excess ice
+  start again (and needed `excess_ice_file`); it now takes the excess ice from the restart.
+  The gridcells of a CLM restart are matched in blocks of 256 (all-pairs distances needed
+  about 10 GB on the 1° grid; now 0.26 GB). With `excess_ice: false` a CLM restart's excess
+  ice is left out with a note in the run's messages. `ground_subsidence` is a rate (m s⁻¹),
+  so that its means over any period are meaningful.
+- *Tests added:* the model step with ice lenses that melt, its soil temperature and excess
+  ice equal to those recomputed with the thickened levels (`tests/regression/
+  test_excess_ice_step.py`; it fails if the step's thickening is left out, which no test
+  saw before). A gradient window with the defaults of predicted soil water (CLM's roots,
+  freezing) and excess ice is not yet added: its exact derivatives disagree with finite
+  differences in the cold CHATS windows, under diagnosis (open item O98).
+- *Departures recorded:* (1) CLM's cold start sets the levels from 0.5 m down to −5 °C
+  where there is excess ice, so they all receive it; here the run's initial temperatures
+  decide, and a level thawed at the start (e.g. a summer start) gets none. (2) For an
+  initial file without excess ice CLM puts it below last year's active layer
+  (`WaterStateType::Restart`); here the cold-start rule is used (a CLM history has no
+  active layer depth).
+- *Left:* the grid and restart regression tests read files on another user's scratch
+  space and skip if they are purged (with O97); the phase change's conversion of excess ice
+  to liquid water is not inside a balance check (it conserves water; a future error would
+  not be caught).
+Source: review reports of 2026-12-03 (probes in `/glade/derecho/scratch/linnia/tmp/review13/`).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

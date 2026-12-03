@@ -494,8 +494,17 @@ def simulation(run) -> Simulation:
             sim.state0 = initial_soil_water(sim, parts["first"].get("ice_fraction"))
         else:
             sim.state0 = initial_soil_from_clm_restart(sim, clm_start)
-        if options.excess_ice:
+        # a run continued from its own restart takes the excess ice from that restart
+        if options.excess_ice and run.run_file.initial_conditions.source != "restart":
             sim.state0 = initial_excess_ice(run, sim, clm_start)
+        elif clm_start is not None and clm_start.has_excess_ice:
+            dropped = clm_start.excess_ice[np.asarray(sim.gridcell_index, dtype=int)]
+            if np.any(dropped > 0.0):
+                print(
+                    "note: the CLM restart holds excess ice (up to "
+                    f"{float(np.max(np.sum(dropped, axis=1))):.0f} kg m-2 in a column) and "
+                    "model.yaml soil.excess_ice is false: it is not part of this run"
+                )
     return sim
 
 

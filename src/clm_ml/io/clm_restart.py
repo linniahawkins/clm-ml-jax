@@ -29,6 +29,8 @@ from clm_ml.setup.soil import NLEVGRND, NLEVSOI
 
 #: CLM's land unit type of natural vegetation (``istsoil``)
 ISTSOIL = 1
+#: Points matched at a time (the distances of a block to every restart gridcell are held)
+BLOCK = 256
 
 
 class ClmRestartColumns(NamedTuple):
@@ -80,13 +82,20 @@ def read_clm_restart(
         gidx = np.asarray(v["cols1d_gridcell_index"][:]) - 1  # 1-based in the file
         col_of_grid[gidx[natural]] = np.flatnonzero(natural)
 
-        # the restart gridcell of each requested point
-        dist = _great_circle_degrees(
-            latitude[:, None], longitude[:, None], glat[None, :], glon[None, :]
-        )
-        dist = np.where(col_of_grid[None, :] >= 0, dist, np.inf)
-        g = np.argmin(dist, axis=1)
-        d = dist[np.arange(g.size), g]
+        # the restart gridcell of each requested point: the nearest one with a natural
+        # column, searched in blocks of points (memory: block x restart gridcells)
+        candidates = np.flatnonzero(col_of_grid >= 0)
+        clat, clon = glat[candidates], glon[candidates]
+        g = np.empty(latitude.size, dtype=int)
+        d = np.empty(latitude.size)
+        for start in range(0, latitude.size, BLOCK):
+            rows = slice(start, start + BLOCK)
+            dist = _great_circle_degrees(
+                latitude[rows, None], longitude[rows, None], clat[None, :], clon[None, :]
+            )
+            nearest = np.argmin(dist, axis=1)
+            g[rows] = candidates[nearest]
+            d[rows] = dist[np.arange(nearest.size), nearest]
         tol = 1.0e-6 if exact else max_distance
         far = d > tol
         if far.any():

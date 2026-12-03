@@ -99,7 +99,7 @@ Guidance for Claude (and other contributors) working in this repository.
   (`git show 6d1f41b:docs/design/frozen_soil_plan.md`). Left open: O9 (prescribed runs, the
   default, the canopy's side), O10 (snowpack), O94.
 - **Phase 13, the rest of the soil** (closed 2026-12-03, branch `phase13/soil`, built on
-  `phase12/frozen_soil`; decisions 168-177): grid runs take the soil of every surface-data
+  `phase12/frozen_soil`; decisions 168-178): grid runs take the soil of every surface-data
   layer (`domain.yaml` `grid.soil_texture: layers`, default; equal to CLM's properties on the
   whole globe); runs can start from a CLM restart's natural column (`run.yaml`
   `initial_conditions.source: clm_restart`; the January globe starts nearly balanced, O12);

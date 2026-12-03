@@ -45,6 +45,18 @@ def test_natural_column_of_each_gridcell(tmp_path):
     np.testing.assert_array_equal(r.distance, 0.0)
 
 
+def test_many_points_are_matched_in_blocks(tmp_path):
+    """More points than one block: each gets the same column as alone."""
+    from clm_ml.io.clm_restart import BLOCK
+
+    _restart(tmp_path / "r.nc")
+    n = 2 * BLOCK + 7
+    lat = np.where(np.arange(n) % 2 == 0, 10.0, 20.0)
+    lon = np.where(np.arange(n) % 2 == 0, -10.0, 5.0)
+    r = read_clm_restart(tmp_path / "r.nc", lat, lon, exact=True)
+    np.testing.assert_array_equal(r.zwt, np.where(np.arange(n) % 2 == 0, 1.5, 2.5))
+
+
 def test_nearest_gridcell_for_towers_and_errors(tmp_path):
     _restart(tmp_path / "r.nc", perched=False)
     r = read_clm_restart(tmp_path / "r.nc", [10.4], [-10.3], exact=False)

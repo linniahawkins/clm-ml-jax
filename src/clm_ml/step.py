@@ -603,7 +603,7 @@ def step(
                 frozen_diagnostics.update(
                     excess_ice_soil=jnp.concatenate([change.excess_ice, below]),
                     exice_melt_soil=jnp.sum(excess[:n_soil] - change.excess_ice) / dtime,
-                    exice_subs_soil=jnp.sum(change.exice_subs),
+                    exice_subs_soil=jnp.sum(change.exice_subs) / dtime,
                 )
         else:
             ground_input = means.qflx_tflrain + means.qflx_tflsnow

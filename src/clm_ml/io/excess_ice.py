@@ -64,6 +64,14 @@ def cold_start_excess_ice(concentration, t_soisno, dz, zi, nbedrock, nlevsoi: in
     m; ``zi`` (nlevsoi,) bottom interfaces (m); ``nbedrock`` (C,) 1-based index of the
     deepest level above the bedrock.
 
+    Differs from CLM: CLM's cold start first sets every level from the one holding 0.5 m
+    down to -5 C where the concentration is positive (``TemperatureType.F90::InitCold``),
+    so its frozen-level condition always holds there; here the temperatures are the run's
+    initial ones (a CLM history's), and a level thawed at the start gets no excess ice.
+    Also used where CLM would use its rule for an initial file without excess ice
+    (``WaterStateType.F90::Restart``: the levels below last year's active layer, which a
+    CLM history does not give).
+
     Fortran reference: WaterStateType.F90::InitCold."""
     from clm_ml.processes.constants import denice, tfrz
 
