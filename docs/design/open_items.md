@@ -1077,9 +1077,20 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
     centre. The forward model with excess ice in freezing soil is piecewise, with many small
     kinks; a finite difference of 1e-5 crosses several. Without excess ice the same sweep is
     smooth (exact derivative = fitted slope to 6 digits).
-- **Open:** which switch makes the kinks (suspected: levels whose pores are filled by ice and
-  excess ice, where the ice fraction and saturation are capped at 1; or levels flipping into
-  and out of freezing near their supercooled water); whether that matters for calibration in
+- **The switch (probe 4, 2026-12-03):** the level just above the first level with excess ice
+  (the 6th, 0.32-0.48 m) is held exactly at saturation: the excess ice below fills the pores,
+  water perches on it, and CLM's hard caps hold the level brim-full. As porosity moves by
+  1e-6 (relative) the caps switch on and off at one step or another: the saturation cap of
+  the thermal conductivity (`min(1, satw)`) flips beside every kink (20 of 20 in the thawing
+  morning, 17 of 17 in the freezing night); the likely others are the overflow of water
+  above the pore space in the drainage (`min(eff_porosity dz, liq)`) and the perched water
+  table at 90 % saturation (not separated by the probe). Nothing else changes state: no
+  level freezes or thaws, none sits at 0 °C, none is at its supercooled limit, the Richards
+  sub-steps and the frost and water tables do not change.
+- **Proposed (not built):** a derivative-only rule that rounds these caps over a small width
+  (e.g. 0.1 % of saturation), forward values CLM's, as `numerics.water_stress_derivative`
+  and `phase_change_derivative` do; first a probe separating the caps.
+- **Open:** whether that matters for calibration in
   permafrost (the maintainer's); a gradient test of the defaults in windows where it can be
   compared (e.g. a thaw, or without excess ice outside a freezing night).
 - **Source:** probes `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe*.py`, 2026-12-03.
