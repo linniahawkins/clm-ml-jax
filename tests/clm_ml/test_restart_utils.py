@@ -34,6 +34,7 @@ def _state(tair=300.0, tleaf=(0.0, 295.0)):
         snow=np.array(0.0),
         frost_table_depth=np.array(0.3),
         perched_water_table_depth=np.array(0.3),
+        excess_ice=np.array([0.0, 2.0]),
     )
     return State(canopy=canopy, soil=soil)
 

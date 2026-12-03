@@ -1257,6 +1257,67 @@ Reason: monthly means do not fit together (Phase 12's January globe, decision 16
 restart is a balanced CLM state, though not CLM-ML's own balance.
 Source: maintainer, 2026-12-03 (choices 5 and 6 of the soil plan); O12.
 
+**173. Per-level soil on grids: CTSM's mapping of every surface-data layer, equal to CLM's properties**
+2026-12-03 · Phase 13 (13.2) · implementation · in force · Departure from CLM-ml v2: yes (grids; decision 171)
+`domain.yaml` `grid.soil_texture: layers | top_layer` (default `layers`): `grid.py` reads every
+layer of `PCT_SAND`, `PCT_CLAY` and `ORGANIC` and the setup maps them to the soil levels with
+`setup.soil.texture_profile` (decision 137). Checked against CLM: porosity, saturated suction,
+`b` and saturated conductivity of all 20 soil levels of the 15 300 f09 cells equal CLM's
+history values (`WATSAT`, `SUCSAT`, `BSW`, `HKSAT` of the CLM run whose land mask grid runs
+use) to single precision (largest relative difference 9.5e-8); the regression test does the
+same for the Hudson Bay lowlands, whose peat changes with depth
+(`test_grid_setup.py::test_grid_soil_levels_equal_clm`). The test that builds tower runs from
+a grid run's data gives the towers the same layers (still bit for bit).
+Source: probe 13.1a (`/glade/derecho/scratch/linnia/tmp/p13/probe_a_soil.py`).
+
+**174. Starting from a CLM restart: the natural vegetated column, what is read and what is not**
+2026-12-03 · Phase 13 (13.3) · implementation · in force · Departure from CLM: in the points named
+`run.yaml` `initial_conditions.source: clm_restart`, `clm_restart_file` (`io/clm_restart.py`).
+Each gridcell takes its natural vegetated column (land unit type 1: one per gridcell in the
+f09 `clm60` restart of 2000-01-01), matched by `grid1d_lat`/`grid1d_lon`: exactly on grids
+(the restart's grid is the surface data's), the nearest gridcell within 1.5° for towers.
+Read: soil temperature of the 25 levels; with predicted soil water the liquid water and ice
+of the 20 active levels, the water table, the pond; with freeze and thaw also the frost table
+and the perched water table (`FROST_TABLE`, `ZWT_PERCH`; diagnosed from the state if absent);
+with excess ice `EXCESS_ICE`. Without freeze and thaw the ice is added to the liquid water (the
+column's water is kept). Prescribed soil water takes only the temperature. Not read: the
+snowpack (no snow layers until Phase 14; as decision 164, no snow at the start), the canopy
+(from the first forcing record, as now). The restart's date is not checked against the run's
+start. Tests: `tests/clm_ml/test_clm_restart.py` (reader), `tests/regression/
+test_clm_restart_start.py` (Minnesota on 1 January: each patch's state equals its column
+exactly; a day closes the water balance).
+Source: probe 13.1b; decision 172.
+
+**175. Excess ice: CLM's routines with the levels thickened, the cold start, and a melt kept as CLM has it**
+2026-12-03 · Phase 13 (13.4) · implementation · in force · Departure from CLM: in the points named
+`model.yaml` `soil.excess_ice` (with `freeze_thaw`; off by default); state `SoilState.excess_ice`
+(20 levels, kg m⁻²; restart format 9); outputs `soil_excess_ice`, `excess_ice_melt`,
+`ground_subsidence`. As CLM (decision 170): the thermal properties, the temperature solution
+and the phase change see the levels thickened by the excess ice (`dz + excess/denice`, the
+interfaces shifted by the ice above, nodes at the midpoints), the ice counts in the
+saturation, liquid fraction and heat capacity (`SoilThermProp`), in the phase change
+(`Phasechange_beta`: melts above freezing, below the top level, once the level's own ice is
+gone; never forms again; subsidence) and in the ice fraction of the hydrology
+(`SetSoilWaterFractions`). The canopy and the rest of the hydrology see the levels unthickened,
+as in CLM. Equal to CLM's Fortran in 680 new golden cases of the CTSM harness (thermal
+properties 160, phase change 320, water fractions 200; driver `test_excess_ice.pf`, the
+thickening copied from `SoilTemperature`).
+- *Start:* a CLM restart's `EXCESS_ICE`; otherwise CLM's cold start (`InitCold`): `dz × denice
+  × EXICE` in the frozen levels from the one holding 0.5 m to the one above the bedrock level
+  (exclusive), never the top level, with `EXICE` of `run.yaml` `initial_conditions.
+  excess_ice_file` (CLM's 0.125° dataset). Departures: bilinear interpolation between cell
+  centres instead of ESMF's bilinear weights; the cold-start rule also when CLM would use its
+  restart rule (below last year's active layer, for a restart without excess ice).
+- *Kept as CLM has it (O96):* once a level's own ice has melted, CLM melts excess ice by the
+  step's whole melt `xm` (`xm2 = xm − h2osoi_ice`, the ice being 0), so more ice melts than
+  the heat allows and the level ends below freezing; energy is conserved.
+- *Checks:* a thawing column with lenses conserves water (1e-13) and energy (1e-6 W m⁻²) every
+  step and subsides by the ice melted; a cold one keeps its ice; derivatives against finite
+  differences in four regimes (`tests/clm_ml/test_processes_excess_ice.py`); North Slope grid
+  runs start from the restart's and from CLM's cold start (`test_clm_restart_start.py`).
+Found on the way: CLM's excess ice dataset runs from north to south (the reader sorts it).
+Source: plan 3.C; probe 13.1c.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

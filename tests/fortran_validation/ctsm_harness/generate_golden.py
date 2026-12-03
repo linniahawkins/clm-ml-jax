@@ -956,6 +956,124 @@ def phase_change_cases() -> list[dict]:
     return cases
 
 
+def _excess_ice(rng, dz, levels: int) -> np.ndarray:
+    """Excess ice (kg/m2) of each level: none, in a band of levels from a random depth down
+    (as CLM's cold start puts it, below 0.5 m), or in random levels; up to twice the level's
+    own thickness of ice, and traces."""
+    kind = rng.integers(4)
+    if kind == 0:
+        return np.zeros(levels)
+    if kind == 1:
+        top = int(rng.integers(1, levels))
+        bulk = np.where(np.arange(levels) >= top, rng.uniform(0.05, 0.9), 0.0)
+    elif kind == 2:
+        bulk = np.where(rng.random(levels) < 0.4, rng.uniform(0.0, 2.0, levels), 0.0)
+    else:
+        bulk = np.where(rng.random(levels) < 0.4, _log_uniform(rng, 1e-9, 1e-3, levels), 0.0)
+    return bulk * dz[:levels] * DENICE
+
+
+def soil_therm_prop_excess_ice_cases() -> list[dict]:
+    """Thermal properties with excess ice (the levels thickened by it): the sweep of
+    ``soil_therm_prop_cases`` with excess ice added in the soil levels."""
+    rng = np.random.default_rng(SEED + 31)
+    dz = _ground_levels()
+    cases = []
+    for case in soil_therm_prop_cases():
+        excess = np.concatenate([_excess_ice(rng, dz, NLEVSOI), np.zeros(NLEVGRND - NLEVSOI)])
+        cases.append({**case, "excess_ice": [float(x) for x in excess]})
+    return cases[:160]
+
+
+def phase_change_excess_ice_cases() -> list[dict]:
+    """Freezing and thawing with excess ice: random draws as ``phase_change_cases`` (the
+    factor of the temperature solution from the heat capacity of the thickened level with
+    its excess ice), and edge cases: excess ice melting once the level's own ice is gone,
+    in part or wholly, not in the top level; the level's ice melting in part (the excess ice
+    stays); freezing beside excess ice, down to the supercooled water, which excess ice
+    does not count; levels above and below freezing with excess ice and no other water."""
+    rng = np.random.default_rng(SEED + 32)
+    cases = []
+
+    def case(dtime, t, liq, ice, excess, props, scale, dhsdt, frac_h2osfc, h2osno):
+        dz_ext = DZ + excess / DENICE
+        cv = 2.2e6 * (1.0 - props["watsat"]) * dz_ext + (ice + excess) * 2117.27 + liq * 4188.0
+        return {
+            "dtime": dtime,
+            "dhsdT": float(dhsdt),
+            "frac_h2osfc": float(frac_h2osfc),
+            "h2osno_no_layers": float(h2osno),
+            "snow_depth": float(h2osno / 250.0),
+            "t_soisno": _levels(t),
+            "h2osoi_liq": _levels(liq),
+            "h2osoi_ice": _levels(ice),
+            "excess_ice": _levels(excess),
+            "watsat": _levels(props["watsat"]),
+            "sucsat": _levels(props["sucsat"]),
+            "bsw": _levels(props["bsw"]),
+            "fact": _levels(scale * dtime / cv),
+        }
+
+    for i in range(300):
+        dtime = STEPS[i % 2]
+        props = _soil_properties(*_texture(rng))
+        t = _temperature_profile(rng)
+        liq, ice = _frozen_water(rng, props["watsat"], t)
+        excess = _excess_ice(rng, DZ, NLEVSOI)
+        cases.append(
+            case(
+                dtime, t, liq, ice, excess, props, rng.uniform(0.5, 1.5, NLEVSOI),
+                _pick(rng, (0.5, lambda: 0.0), (0.5, lambda: -rng.uniform(0.0, 30.0))),
+                _pick(rng, (0.7, lambda: 0.0), (0.3, lambda: rng.uniform(0.0, 1.0))),
+                _pick(rng, (0.7, lambda: 0.0), (0.3, lambda: _log_uniform(rng, 1e-3, 30.0, 1)[0])),
+            )
+        )  # fmt: skip
+
+    loam = _soil_properties(40.0, 20.0, 0.0)
+    pores = loam["watsat"] * DZ
+    full_liq, full_ice = pores * 1000.0, pores * DENICE
+    none = np.zeros(NLEVSOI)
+    lens = DZ * DENICE * 0.5  # half the level's thickness of excess ice
+    ones = np.ones(NLEVSOI)
+    for dtime in STEPS:
+        edges = [
+            # (temperature, liquid, ice, excess ice)
+            (TFRZ + 0.05, 0.5 * full_liq, none, lens),  # excess ice melts in part
+            (TFRZ + 30.0, 0.5 * full_liq, none, 1e-3 * lens),  # wholly, the level warms
+            (TFRZ + 0.05, 0.5 * full_liq, 0.3 * full_ice, lens),  # its own ice melts in part
+            (TFRZ + 2.0, 0.5 * full_liq, 1e-3 * full_ice, lens),  # its ice gone, then excess
+            (TFRZ + 2.0, none, none, lens),  # excess ice alone
+            (TFRZ - 2.0, none, none, lens),
+            (TFRZ - 0.05, 0.8 * full_liq, none, lens),  # freezing beside excess ice
+            (TFRZ - 25.0, 0.8 * full_liq, 0.1 * full_ice, lens),  # down to the supercooled
+            (TFRZ - 2.0, 0.02 * full_liq, none, lens),  # all of it supercooled
+            (TFRZ, 0.5 * full_liq, 0.3 * full_ice, lens),  # at freezing
+        ]
+        for t, liq, ice, excess in edges:
+            cases.append(case(dtime, t * ones, liq, ice, excess, loam, 1.0, 0.0, 0.0, 0.0))
+    return cases
+
+
+def soil_water_fractions_excess_ice_cases() -> list[dict]:
+    """Ice fraction and effective porosity with excess ice: water from dry to above
+    saturation, liquid, ice and mixed; excess ice none to twice the level's thickness."""
+    rng = np.random.default_rng(SEED + 33)
+    cases = []
+    for _ in range(200):
+        props = _soil_properties(*_texture(rng))
+        t = _temperature_profile(rng)
+        liq, ice = _frozen_water(rng, props["watsat"], t)
+        cases.append(
+            {
+                "h2osoi_liq": _levels(liq),
+                "h2osoi_ice": _levels(ice),
+                "excess_ice": _levels(_excess_ice(rng, DZ, NLEVSOI)),
+                "watsat": _levels(props["watsat"]),
+            }
+        )
+    return cases
+
+
 def perched_water_table_cases() -> list[dict]:
     """Frost table and perched water table: temperature profiles of every kind (unfrozen,
     frozen from the top, thawed over frozen, frozen at the lowest level only, a frozen
@@ -1344,6 +1462,21 @@ ROUTINES = {
     "lateral_flow": Routine("SoilHydrologyMod.F90::SubsurfaceLateralFlow", lateral_flow_cases),
     "soil_therm_prop": Routine("SoilTemperatureMod.F90::SoilThermProp", soil_therm_prop_cases),
     "phase_change": Routine("SoilTemperatureMod.F90::Phasechange_beta", phase_change_cases),
+    "soil_therm_prop_excess_ice": Routine(
+        "SoilTemperatureMod.F90::SoilThermProp (excess ice; levels thickened as SoilTemperature)",
+        soil_therm_prop_excess_ice_cases,
+        "test_SoilTemperatureMod_SoilThermProp_excess_ice.json",
+    ),
+    "phase_change_excess_ice": Routine(
+        "SoilTemperatureMod.F90::Phasechange_beta (excess ice; levels thickened as SoilTemperature)",
+        phase_change_excess_ice_cases,
+        "test_SoilTemperatureMod_Phasechange_beta_excess_ice.json",
+    ),
+    "soil_water_fractions_excess_ice": Routine(
+        "SoilHydrologyMod.F90::SetSoilWaterFractions (excess ice)",
+        soil_water_fractions_excess_ice_cases,
+        "test_SoilHydrologyMod_SetSoilWaterFractions_excess_ice.json",
+    ),
     "perched_water_table": Routine(
         "SoilHydrologyMod.F90::PerchedWaterTable", perched_water_table_cases
     ),

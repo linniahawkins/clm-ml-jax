@@ -167,3 +167,71 @@ def test_ground_vapor_fluxes_equal_the_fortran():
         np.asarray(inputs["dtime"]) * np.maximum(1.0 - np.asarray(inputs["frac_h2osfc"]), 1e-30)
     )
     assert np.sum((golden["qflx_solidevap_from_top_layer"] == limit) & (limit > 0)) > 5
+
+
+def test_soil_thermal_properties_with_excess_ice_equal_the_fortran():
+    """With excess ice: the levels thickened as CLM's SoilTemperature thickens them, and the
+    excess ice in the saturation, the liquid fraction and the heat capacity."""
+    inputs, golden = _load("test_SoilTemperatureMod_SoilThermProp_excess_ice.json")
+    _, dz0, zi0 = (jnp.asarray(x) for x in soil_layers())
+
+    def column(i):
+        excess = i["excess_ice"]
+        dz = dz0 + excess / soil.denice
+        zi = zi0[1:] + jnp.cumsum(excess) / soil.denice
+        z = 0.5 * (jnp.concatenate([jnp.zeros(1), zi[:-1]]) + zi)
+        out = soil.soil_thermal_properties(
+            i["t_soisno"], i["h2osoi_liq"], i["h2osoi_ice"], i["h2osfc"],
+            i["h2osno_no_layers"], dz, z, zi, i["watsat"], i["tkmg"], i["tkdry"],
+            i["csol"], i["nbedrock"], excess_ice=excess,
+        )  # fmt: skip
+        return {"dz": dz, "z": z, "zi": zi, "thk": out.thk, "tk": out.tk, "cv": out.cv}
+
+    _assert_equal(jax.jit(jax.vmap(column))(inputs), golden, "thermal properties, excess ice")
+    assert np.sum(np.asarray(inputs["excess_ice"]) > 0) > 500
+
+
+def test_phase_change_with_excess_ice_equals_the_fortran():
+    inputs, golden = _load("test_SoilTemperatureMod_Phasechange_beta_excess_ice.json")
+
+    def column(i):
+        dz = DZ + i["excess_ice"] / soil.denice
+        out = soil.phase_change(
+            i["t_soisno"], i["h2osoi_liq"], i["h2osoi_ice"], i["h2osno_no_layers"],
+            i["snow_depth"], i["fact"], i["dhsdT"], i["frac_h2osfc"], i["watsat"],
+            i["sucsat"], i["bsw"], dz, i["dtime"], excess_ice=i["excess_ice"],
+        )  # fmt: skip
+        return {**out._asdict(), "h2osno_no_layers": out.h2osno}
+
+    got = jax.jit(jax.vmap(column))(inputs)
+    _assert_equal(got, golden, "phase change, excess ice")
+
+    # the sweep reaches excess ice melting in part and wholly (below the top level only),
+    # excess ice left alone while the level's own ice melts, and freezing beside it
+    ex0, ex = np.asarray(inputs["excess_ice"]), golden["excess_ice"]
+    ice, imelt = golden["h2osoi_ice"], golden["imelt"]
+    assert np.sum((ex < ex0) & (ex > 0)) > 20 and np.sum((ex0 > 0) & (ex == 0)) > 20
+    assert np.all(ex[:, 0] == ex0[:, 0])
+    assert np.sum((imelt == 1) & (ex0 > 0) & (ice > 0) & (ex == ex0)) > 20
+    assert np.sum((imelt == 2) & (ex0 > 0)) > 100
+    # water (liquid, ice and excess ice) is kept in every level; with a heat flux given to
+    # the soil, energy too
+    before = sum(np.asarray(inputs[k]) for k in ("h2osoi_liq", "h2osoi_ice", "excess_ice"))
+    after = golden["h2osoi_liq"] + golden["h2osoi_ice"] + ex
+    np.testing.assert_allclose(after, before, rtol=1e-12, atol=1e-12)
+    given = np.asarray(inputs["dhsdT"]) == 0.0
+    t0, fact = np.asarray(inputs["t_soisno"]), np.asarray(inputs["fact"])
+    heat = np.sum((golden["t_soisno"] - t0) / fact, axis=1) + golden["xmf"]
+    assert np.max(np.abs(heat[given])) < 1e-6
+
+
+def test_soil_water_fractions_with_excess_ice_equal_the_fortran():
+    from clm_ml.processes.soil_water import soil_water_fractions
+
+    inputs, golden = _load("test_SoilHydrologyMod_SetSoilWaterFractions_excess_ice.json")
+
+    def column(i):
+        icefrac, eff = soil_water_fractions(i["h2osoi_ice"], i["watsat"], DZ, i["excess_ice"])
+        return {"icefrac": icefrac, "eff_porosity": eff}
+
+    _assert_equal(jax.jit(jax.vmap(column))(inputs), golden, "water fractions, excess ice")

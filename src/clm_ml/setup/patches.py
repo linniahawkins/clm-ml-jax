@@ -169,6 +169,7 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
             snow=np.zeros(n_p),
             frost_table_depth=np.zeros(n_p),
             perched_water_table_depth=np.zeros(n_p),
+            excess_ice=np.zeros((n_p, nlevsoi)),
         ),
     )
     c3 = np.round(np.asarray(params.values["c3_photosynthesis"], dtype=float)[pft]) == 1

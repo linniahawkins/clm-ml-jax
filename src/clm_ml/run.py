@@ -249,14 +249,27 @@ class ExecutionSection:
 class InitialConditionsSection:
     """The state before the first step."""
 
-    source: Literal["clm_history", "restart"] = option(
+    source: Literal["clm_history", "restart", "clm_restart"] = option(
         "clm_history",
         "clm_history: canopy air and leaves from the first forcing record, soil temperature "
         "from the CLM history (towers) or the monthly soil history (grid); restart: a restart "
-        "file of an earlier run.",
+        "file of an earlier run; clm_restart: as clm_history, but the soil (temperature, and "
+        "with predicted soil water its liquid water, ice, water table and pond) from the "
+        "natural vegetated column of each gridcell in a CLM restart file.",
     )
     restart_file: Optional[str] = option(None, "The restart file.", path=True,
                                          when={"source": "restart"}, required=True)  # fmt: skip
+    clm_restart_file: Optional[str] = option(
+        None, "The CLM restart file (clm2.r.*.nc).", path=True,
+        when={"source": "clm_restart"}, required=True,
+    )  # fmt: skip
+    excess_ice_file: Optional[str] = option(
+        None,
+        "With model.yaml soil.excess_ice: CLM's excess ice initial dataset "
+        "(exice_init_0.125x0.125_c20220516.nc, EXICE) for CLM's cold start of the excess ice "
+        "when the run does not start from a CLM restart that holds it (null: none).",
+        path=True,
+    )
 
 
 @dataclasses.dataclass(frozen=True)

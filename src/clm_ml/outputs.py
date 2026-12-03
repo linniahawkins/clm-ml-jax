@@ -325,6 +325,15 @@ VARIABLES: tuple[VariableSpec, ...] = (
     V("ground_sublimation", "kg m-2 s-1",
       "Part of the ground evaporation taken from the ice of the top soil level (freeze and "
       "thaw)", (), "", lambda r: r.hydrology("qflx_sublimation_soil")),
+    # --- excess ice (soil.excess_ice) -------------------------------------------------------
+    V("soil_excess_ice", "kg m-2",
+      "Excess ice of the soil levels (ice beyond the pore space) at the end of the step "
+      "(excess ice)", ("soil_layer",), "", lambda r: r.hydrology("excess_ice_soil")),
+    V("excess_ice_melt", "kg m-2 s-1", "Melt of excess ice, which joins the soil's liquid "
+      "water (excess ice)", (), "", lambda r: r.hydrology("exice_melt_soil")),
+    V("ground_subsidence", "m",
+      "Subsidence of the ground in the step: the thickness of the excess ice that melted "
+      "(excess ice)", (), "", lambda r: r.hydrology("exice_subs_soil")),
     # --- vertical profiles (profile.out, fluxprofile.out) -------------------------------
     V("layer_height", "m", "Height of layer center", ("layer",), "profile.out col 2",
       lambda r: r.layer(r["zs_profile"])),

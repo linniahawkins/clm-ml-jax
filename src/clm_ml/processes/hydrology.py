@@ -97,6 +97,7 @@ def soil_hydrology(
     frost_table=None,
     zwt_perched=None,
     pond=None,
+    excess_ice: Array | None = None,
     fixed_trials: int | None = None,
 ) -> SoilHydrology:
     """One model step of the soil hydrology of a column.
@@ -137,6 +138,9 @@ def soil_hydrology(
             it at the start of the step, as CLM does before the temperature solution
             (``h2osoi_liq`` then holds its top level's water, and ``h2osfc`` is not used);
             None: computed here.
+        excess_ice: (n,) CLM's excess ice (kg m⁻²), which fills pores in the ice fraction
+            of the levels; it does not move and is not part of the balance (only the phase
+            change melts it). None: none.
         fixed_trials: see :func:`clm_ml.processes.soil_water.soil_water_movement`.
 
     The water balance error is the change of soil water, ice and pond over the step minus
@@ -154,7 +158,7 @@ def soil_hydrology(
         liq = h2osoi_liq
     frac_h2osfc = pond.frac_h2osfc
 
-    icefrac, eff_porosity = soil_water_fractions(h2osoi_ice, watsat, dz)
+    icefrac, eff_porosity = soil_water_fractions(h2osoi_ice, watsat, dz, excess_ice)
     surface = surface_fluxes(
         qflx_rain_plus_snomelt,
         qflx_liqevap_from_top_layer,

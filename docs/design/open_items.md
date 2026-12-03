@@ -88,6 +88,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
 | O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
 | O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing) | robustness, not diagnosed | Phase 13 (decision 168) | I |
+| O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1322,3 +1323,18 @@ The point measurement is likely unrepresentative. **Source:** CLAUDE.md.
   containers were deleted in 7.4f; no `forc_hgt_u` in the step code); issue 11 (CPU cache
   loader crash of the batched first-step program: that program no longer exists since C28,
   and `without_persistent_cache_on_cpu` is gone from the code).
+
+### O96. CLM's excess ice melt counts the melt twice when a level's own ice runs out
+- **Kind:** science question (possible defect in CLM) · **Target:** after Phase 13 · **Decides:** M
+- **What:** in `Phasechange_beta` (CTSM 5.4), once a melting level's own ice is gone, its excess
+  ice melts by `xm2 = xm − h2osoi_ice`, and `h2osoi_ice` is then 0, so by the whole step's melt
+  `xm`, though part of `xm` already melted the level's own ice. More ice melts than the heat
+  allows; the heat left over is negative and cools the level below freezing; energy is
+  conserved. `xm − wice0` (the melt left after the own ice) looks intended.
+- **Measured (CLM's Fortran, the 320 golden cases of decision 175):** in 236 levels both melt
+  in one step; 206 end below freezing (down to −22 K in idealized cases); the extra melt is
+  4.4 kg m⁻² (median).
+- **Now:** CLM's arithmetic (decision 175).
+- **Options:** keep CLM's; or melt the excess ice by what is left (`xm − wice0`), a departure
+  from CLM; or ask CTSM's developers.
+- **Source:** Phase 13 step 13.4, 2026-12-03.

@@ -22,6 +22,11 @@ grid:
   # default: global.
   region: global
 
+  # Sand, clay and organic matter of the soil levels: layers (each level from the surface-data
+  # layer at its depth, as CLM) or top_layer (the top layer at every level).
+  # choices: layers | top_layer; default: layers.
+  soil_texture: layers
+
   # Root biomass of every patch (g m-2).
   # default: 500.0.
   root_biomass: 500.0

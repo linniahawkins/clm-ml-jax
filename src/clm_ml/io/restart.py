@@ -40,8 +40,9 @@ import numpy as np
 from clm_ml.io import netcdf
 
 #: The restart format this code writes and reads (1-5: pickles of earlier phases; 6: without
-#: the soil water of the state; 7: without the ice, the snow and the tables of frozen soil)
-FORMAT_VERSION = 8
+#: the soil water of the state; 7: without the ice, the snow and the tables of frozen soil;
+#: 8: without the excess ice)
+FORMAT_VERSION = 9
 
 #: State field -> (netCDF variable, dimensions after patch, units, long name)
 STATE_FIELDS = {
@@ -54,7 +55,7 @@ STATE_FIELDS = {
     ("soil", "liquid_water"): ("water_level",), ("soil", "surface_water"): (),
     ("soil", "water_table_depth"): (), ("soil", "ice"): ("water_level",),
     ("soil", "snow"): (), ("soil", "frost_table_depth"): (),
-    ("soil", "perched_water_table_depth"): (),
+    ("soil", "perched_water_table_depth"): (), ("soil", "excess_ice"): ("water_level",),
 }  # fmt: skip
 UNITS = {
     "air_temperature": ("K", "canopy air temperature"),
@@ -74,6 +75,7 @@ UNITS = {
     "snow": ("kg m-2", "snow lying on the ground"),
     "frost_table_depth": ("m", "frost table depth"),
     "perched_water_table_depth": ("m", "perched water table depth"),
+    "excess_ice": ("kg m-2", "soil excess ice"),
 }
 
 

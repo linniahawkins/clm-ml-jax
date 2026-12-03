@@ -389,6 +389,17 @@ class SoilOptions:
         "Not in CLM-ml v2: CLM's phase change and perched water table (CTSM 5.4).",
         when={"water": "predicted"},
     )
+    excess_ice: bool = option(
+        False,
+        "With soil that freezes. true: CLM's excess ice (use_excess_ice): ice beyond the "
+        "pore space, in permafrost from 0.5 m down to the bedrock, which thickens the soil "
+        "levels, adds to their heat capacity and conductivity and fills their pores. It "
+        "only melts (its water joins the level's liquid water, the ground subsides); it "
+        "never forms again. At the start: a CLM restart's EXCESS_ICE, or CLM's cold start "
+        "from run.yaml initial_conditions.excess_ice_file in frozen levels.",
+        "Not in CLM-ml v2: CLM's excess ice (CTSM 5.4, on in its clm6_0 physics).",
+        when={"freeze_thaw": True},
+    )
     root_redistribution: bool = option(
         True,
         "With predicted soil water the canopy sees the soil levels weighted by their "

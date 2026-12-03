@@ -55,7 +55,8 @@ class SoilState(NamedTuple):
     With prescribed soil water the liquid water is the forcing's of the last step and the
     others stay as set up (no pond; the water table of the initial soil water). The ice,
     the snow and the two tables of frozen soil are prognostic with ``soil.freeze_thaw``
-    and stay as set up without it (no ice, no snow, the tables at 0)."""
+    and stay as set up without it (no ice, no snow, the tables at 0); the excess ice with
+    ``soil.excess_ice`` (0 without it)."""
 
     temperature: Array  # (soil_level,) K
     liquid_water: Array  # (water_level,) kg m-2: the hydrologically active levels (nlevsoi)
@@ -65,6 +66,7 @@ class SoilState(NamedTuple):
     snow: Array  # () snow lying on the ground (no snow layers), kg m-2
     frost_table_depth: Array  # () top of the first frozen level under thawed soil, m
     perched_water_table_depth: Array  # () water table perched on the frost table, m
+    excess_ice: Array  # (water_level,) kg m-2: ice beyond the pore space (CLM's excess ice)
 
 
 class State(NamedTuple):
@@ -168,6 +170,10 @@ class Diagnostics(NamedTuple):
     qflx_drain_perched_soil: Array  # () drainage of the perched zone, mm s-1
     qflx_ice_runoff_soil: Array  # () ice above the top level's pore space, removed, mm s-1
     qflx_sublimation_soil: Array  # () part of the ground evaporation taken from ice, mm s-1
+    # Excess ice (soil.excess_ice; spval without it)
+    excess_ice_soil: Array  # (soil_level,) excess ice at the end of the step, kg m-2
+    exice_melt_soil: Array  # () melt of excess ice, mm s-1
+    exice_subs_soil: Array  # () subsidence of the ground by that melt in the step, m
     # Profiles
     wind_profile: Array  # (layer,) wind speed, m s-1
     shair_profile: Array  # (layer,) air sensible heat flux, W m-2

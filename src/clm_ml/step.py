@@ -87,6 +87,8 @@ class StepOptions(NamedTuple):
     root_redistribution: bool = True
     #: soil water freezes and thaws (model.yaml soil.freeze_thaw; predicted soil water)
     freeze_thaw: bool = False
+    #: CLM's excess ice (model.yaml soil.excess_ice; with freeze_thaw)
+    excess_ice: bool = False
     #: "stabilized" | "exact": the derivative of the freezing (soil.phase_change)
     phase_change_derivative: str = "stabilized"
     #: with predicted soil water, the functions of each soil level's soil-to-root
@@ -337,6 +339,17 @@ def step(
         )  # fmt: skip
     liq, ice = water.h2osoi_liq, water.h2osoi_ice
 
+    # Excess ice (CLM's use_excess_ice): the levels thickened by the ice beyond their pores
+    # for the thermal properties, the temperature solution and the phase change, as CLM's
+    # SoilTemperature thickens them. Not in CLM-ml v2.
+    if options.excess_ice:
+        excess = jnp.concatenate([state.soil.excess_ice, below])
+        dz_x = k.dz + excess / denice
+        zi_x = k.zi + jnp.cumsum(excess) / denice
+        z_x = 0.5 * (jnp.concatenate([zero[None], zi_x[:-1]]) + zi_x)
+    else:
+        excess, dz_x, z_x, zi_x = None, k.dz, k.z, k.zi
+
     # Soil albedo, evaporative resistance, thermal and hydraulic properties (no snow, no
     # surface water: clm_drv sets them to 0)
     albgrd, albgri = soil.soil_albedo(water.h2osoi_vol[0], k.albsat, k.albdry)
@@ -347,8 +360,8 @@ def step(
     # thaw; no snow otherwise)
     snow_before = state.soil.snow if freezes else zero
     thermal = soil.soil_thermal_properties(
-        t_soil, liq, ice, zero, snow_before, k.dz, k.z, k.zi, k.watsat, k.tkmg, k.tkdry,
-        k.csol, k.nbedrock,
+        t_soil, liq, ice, zero, snow_before, dz_x, z_x, zi_x, k.watsat, k.tkmg, k.tkdry,
+        k.csol, k.nbedrock, excess_ice=excess,
     )  # fmt: skip
     hk_l, smp_l = soil.soil_hydraulic_properties(
         liq[:n_soil], k.dz[:n_soil], k.watsat[:n_soil], k.hksat[:n_soil], k.sucsat[:n_soil],
@@ -390,7 +403,10 @@ def step(
         clm_frozen = freezes and options.root_conductance == "clm"
         hk_roots = hk_l
         if clm_frozen:
-            icefrac, _ = soil_water_fractions(ice[:n_soil], k.watsat[:n_soil], k.dz[:n_soil])
+            icefrac, _ = soil_water_fractions(
+                ice[:n_soil], k.watsat[:n_soil], k.dz[:n_soil],
+                None if excess is None else excess[:n_soil],
+            )  # fmt: skip
             hk_roots = hk_l * ice_impedance(icefrac, params.hydrology.e_ice)
         roots = root_zone_by_conductance(
             options.root_conductance, hk_roots, k.hksat[:n_soil], smp_l, k.dz[:n_soil],
@@ -481,7 +497,7 @@ def step(
     # before the canopy fluxes: unchanged in between)
     gsoi = means.gsoi
     t_soil_new, soil_error = soil.soil_temperature(
-        t_soil, thermal.tk, thermal.cv, k.z, gsoi, options.step_seconds
+        t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds
     )
     dtime = float(options.step_seconds)
     if freezes:
@@ -494,7 +510,8 @@ def step(
         change = soil.phase_change(
             t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], snow, zero,
             dtime / thermal.cv[:n_soil], zero, pond.frac_h2osfc, k.watsat[:n_soil],
-            k.sucsat[:n_soil], k.bsw[:n_soil], k.dz[:n_soil], dtime,
+            k.sucsat[:n_soil], k.bsw[:n_soil], dz_x[:n_soil], dtime,
+            excess_ice=None if excess is None else excess[:n_soil],
             derivative=options.phase_change_derivative,
         )  # fmt: skip
         heat = jnp.sum(thermal.cv[:n_soil] * (change.t_soisno - t_soil_new[:n_soil])) / dtime
@@ -516,10 +533,11 @@ def step(
     frozen_names = (
         "h2osoi_ice_soil", "h2osno_soil", "qflx_snomelt_soil", "xmf_soil", "frost_table_soil",
         "zwt_perched_soil", "qflx_drain_perched_soil", "qflx_ice_runoff_soil",
-        "qflx_sublimation_soil",
+        "qflx_sublimation_soil", "exice_melt_soil", "exice_subs_soil",
     )  # fmt: skip
     frozen_diagnostics = {name: unset for name in frozen_names}
     frozen_diagnostics["h2osoi_ice_soil"] = _fill(liq)
+    frozen_diagnostics["excess_ice_soil"] = _fill(liq)
     if predicted:
         hp = params.hydrology
         micro_sigma = microtopography(k.topo_slope, hp.slopebeta, hp.slopemax)
@@ -551,6 +569,7 @@ def step(
                 qflx_solidevap_from_top_layer=vapor.qflx_solidevap_from_top_layer,
                 t_soisno=change.t_soisno, frost_table=state.soil.frost_table_depth,
                 zwt_perched=state.soil.perched_water_table_depth, pond=pond,
+                excess_ice=None if excess is None else change.excess_ice,
                 fixed_trials=options.richards_trials,
             )  # fmt: skip
             soil_state = SoilState(
@@ -562,6 +581,7 @@ def step(
                 snow=change.h2osno,
                 frost_table_depth=hyd.frost_table,
                 perched_water_table_depth=hyd.zwt_perched,
+                excess_ice=state.soil.excess_ice if excess is None else change.excess_ice,
             )
             frozen_diagnostics = dict(
                 h2osoi_ice_soil=ice,
@@ -575,6 +595,16 @@ def step(
                 qflx_sublimation_soil=(1.0 - pond.frac_h2osfc)
                 * vapor.qflx_solidevap_from_top_layer,
             )
+            if excess is None:
+                frozen_diagnostics.update(
+                    excess_ice_soil=_fill(liq), exice_melt_soil=unset, exice_subs_soil=unset
+                )
+            else:
+                frozen_diagnostics.update(
+                    excess_ice_soil=jnp.concatenate([change.excess_ice, below]),
+                    exice_melt_soil=jnp.sum(excess[:n_soil] - change.excess_ice) / dtime,
+                    exice_subs_soil=jnp.sum(change.exice_subs),
+                )
         else:
             ground_input = means.qflx_tflrain + means.qflx_tflsnow
             hyd = soil_hydrology(
