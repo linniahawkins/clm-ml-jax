@@ -87,7 +87,9 @@ def _model(**soil):
         Path(tempfile.mkdtemp()),
         namelist=NAMELIST,
         run={"time": {"length": "2 days"}},
-        model={"soil": {"water": "predicted", **soil}},
+        # the settings these windows were made for (CLM-ml's roots, unfrozen), unless given
+        model={"soil": {"water": "predicted", "freeze_thaw": False, "root_conductance": "clm_ml",
+                        "root_biomass": "prescribed", **soil}},  # fmt: skip
         domain=lambda d: d["towers"]["CHATS7"]["soil"].update(
             {"max_saturated_fraction": 0.4, "slope": 1.0}
         ),

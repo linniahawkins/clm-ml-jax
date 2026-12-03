@@ -68,7 +68,14 @@ def models():
                     "clm_history": {"file": str(history)},
                 },
             },
-            model={"soil": {"water": "predicted", "freeze_thaw": True}},
+            model={
+                "soil": {
+                    "water": "predicted",
+                    "freeze_thaw": True,
+                    "root_conductance": "clm_ml",
+                    "root_biomass": "prescribed",
+                }
+            },
             domain=lambda d: d["towers"]["CHATS7"]["soil"].update(SURFACE),
         )
         overrides = [

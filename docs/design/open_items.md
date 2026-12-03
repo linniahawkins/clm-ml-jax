@@ -50,7 +50,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O15 | Wet needleleaf canopies: large latent heat with CLM6's `dleaf` | science issue | after 8 | M |
 | O16 | CO₂ profile reset covers the wrong levels (no effect today) | science issue (latent) | after 8 | M |
 | O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
-| O88 | One soil texture per column; CLM's soil varies with depth (towers: closed by decision 137; grids: Phase 13, decision 171) | science issue | grids: Phase 13 | M |
+| O88 | One soil texture per column; CLM's soil varies with depth (towers: decision 137; grids: decisions 171, 173) | science issue | closed | M |
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
@@ -279,6 +279,11 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   temperature drift over the first weeks.
 - **Now:** as G11.
 - **Next:** spin-up procedure (restarts exist since 7.5) or a CLM restart reader.
+- **2026-12-03, Phase 13 (decisions 172, 174, 177):** grid runs (and towers) can start from a
+  CLM restart's natural column (`initial_conditions.source: clm_restart`): on the January
+  globe 1.2 % of the patches exchange more than 300 W m⁻² of phase-change heat in a step of
+  day 1, against 24 % from monthly means (33 % in Phase 12). Which restart file: O97.
+  Still open: the spin-up of CLM-ML itself (a recipe with its own restarts, decision 172).
 - **Source:** `global_input.md` issue 6, G11.
 
 ### O13. Forcing height fixed at setup; CLM6 roughness is Meier2022
@@ -350,6 +355,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   equals CLM at every level. **Still open for grids:** grid runs take the surface dataset's
   top level (`grid.py`); the same mapping could serve them (a change of global results, the
   maintainer's decision).
+- **Closed for grids 2026-12-03 (decisions 171, 173):** grid runs take every surface-data
+  layer by default (`grid.soil_texture: layers`), equal to CLM's properties on the f09 globe.
 - **Source:** Phase 10 step 10.1 (US-MMS set up), 2026-11-24.
 
 ### O89. Canopy interception counts unused layer slots

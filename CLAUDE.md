@@ -73,13 +73,13 @@ Guidance for Claude (and other contributors) working in this repository.
   from_leaf_area`, with CLM's four root parameters in `params.yaml` (decision 151): with
   CLM's roots US-MMS follows CLM through the 2012 drought (July latent heat 55 W m⁻²
   against CLM's 59; 92 before).
-  Both options default to CLM-ml's. The US-MMS experiment folder is outside the
+  Both options defaulted to CLM-ml's; CLM's since Phase 13 (decision 169). The US-MMS experiment folder is outside the
   repository (`/glade/work/linnia/phase10_us_mms/from_repo_495442e`). Left open (O93):
   July GPP falls less than CLM's (the stomata and the xylem are CLM-ml's); the five years
   and the globe were not run with CLM's roots.
 - **Phase 12, frozen soil** (closed 2026-11-26, branch `phase12/frozen_soil`, built on
   `phase11/drought_response`; O9): soil water that freezes and thaws, an option of
-  predicted soil water (`model.yaml` `soil.freeze_thaw`, off by default; decisions
+  predicted soil water (`model.yaml` `soil.freeze_thaw`, on by default since Phase 13; decisions
   152-167). A translation of CLM (`ctsm5.4.004`), judged against CLM's Fortran: the phase
   change with supercooled water (`processes/soil.py::phase_change`, CLM's routine called in
   place by the harness), the frost table, the perched water table and its drainage
@@ -98,6 +98,21 @@ Guidance for Claude (and other contributors) working in this repository.
   `/glade/work/linnia/phase12_us_mms/`. The plan is in git history
   (`git show 6d1f41b:docs/design/frozen_soil_plan.md`). Left open: O9 (prescribed runs, the
   default, the canopy's side), O10 (snowpack), O94.
+- **Phase 13, the rest of the soil** (closed 2026-12-03, branch `phase13/soil`, built on
+  `phase12/frozen_soil`; decisions 168-177): grid runs take the soil of every surface-data
+  layer (`domain.yaml` `grid.soil_texture: layers`, default; equal to CLM's properties on the
+  whole globe); runs can start from a CLM restart's natural column (`run.yaml`
+  `initial_conditions.source: clm_restart`; the January globe starts nearly balanced, O12);
+  CLM's excess ice (`model.yaml` `soil.excess_ice`, off by default; the levels thickened in
+  the heat solve as CLM; cold start from CLM's 0.125° dataset; restart format 9); with
+  predicted soil water CLM's roots and freeze and thaw are now the defaults (decisions 169,
+  176). Excess ice is tested against CLM's Fortran with the harness (driver
+  `test_excess_ice.pf`). Left open: O96 (CLM melts excess ice twice when a level's own ice
+  runs out; kept as CLM), O97 (which CLM restart for the globe), O95 (padding round-off,
+  diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
+  (`git show 5cf9a21:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack), not
+  started. A colleague's JAX port of CLM5.0 (`gentine/cesm-jax`) is a reference and
+  cross-check for Phase 14, not imported code.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.

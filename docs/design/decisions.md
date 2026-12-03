@@ -1356,7 +1356,15 @@ most 4e-12 mm per step; at most 35 Richards sub-steps.
   Phase 12): latent heat 30.2 / 31.4 / 33.6, sensible heat 25.5 / 25.9 / 23.4, ground heat
   −16.8 / −18.6 / −18.0 W m⁻²; July (monthly means / Phase 12): latent heat 67.1 / 71.2,
   sensible heat 49.7 / 46.5 W m⁻² (CLM's roots and per-level soil together).
-Source: plan 6 (13.6).
+- *Tests at the close:* fast tier 1 276; all of `tests/regression` (298); CPU gradient tier
+  26 (the gradient windows of Phases 10 and 12 now set the roots and freezing they were made
+  for, CLM-ml's: with CLM's roots the dry day's derivative of ground evaporation with respect
+  to ψ₅₀ is 1e-14, at the finite differences' noise); GPU gradient tier 19 on an A100; the
+  comparison with Fortran CLM-ml over May 2007 fails only in the column of O91, at 0.999896
+  as before (prescribed runs unchanged). The documentation site was not built (no Sphinx on
+  Derecho; CI builds it).
+Source: plan 6 (13.6); the plan document was deleted at the close
+(`git show 5cf9a21:docs/design/soil_completion_plan.md`).
 
 ## B. Configuration and user interface
 

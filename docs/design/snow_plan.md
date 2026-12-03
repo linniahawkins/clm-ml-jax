@@ -1,6 +1,6 @@
 # Phase 14 plan: a snowpack under the multilayer canopy
 
-Written 2026-12-03, to follow Phase 13 (`soil_completion_plan.md`); branch `phase14/snow`.
+Written 2026-12-03, to follow Phase 13 (`git show 5cf9a21:docs/design/soil_completion_plan.md`); branch `phase14/snow`.
 **Status: a proposal for after Phase 13. No decision of section 8 is taken.**
 The plan follows the method of Phases 10 and 12 (decisions 136, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized
@@ -30,7 +30,7 @@ Contents: 1 summary · 2 what the model does now · 3 what CLM does and what is 
    fraction; snow in the heat equation and in the phase change; snow albedo and the solar
    radiation absorbed by each layer (SNICAR); the burial of the canopy; the ground's
    vapour flux from snow. About 3 000 lines of Fortran, and 2 000 more for SNICAR.
-3. **The rest of the soil comes first, in Phase 13** (`soil_completion_plan.md`):
+3. **The rest of the soil comes first, in Phase 13** (`git show 5cf9a21:docs/design/soil_completion_plan.md`):
    per-level soil on grids, starting grid runs from a CLM restart, excess ice, and the
    defaults. This phase takes only the soil questions snow touches: the canopy's side of
    an icy surface (decision 155, choice 9) and the freezing pond (decision 159, choice 10).
