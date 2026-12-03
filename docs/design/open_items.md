@@ -90,7 +90,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
 | O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
 | O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177) | maintainer decision | Phase 13 | M |
-| O98 | With the defaults of predicted soil water (CLM's roots) or with excess ice, the exact derivatives of the cold CHATS gradient windows disagree with finite differences (suspected: levels freezing to their supercooled water, O94); no gradient test covers the defaults yet | robustness, under diagnosis | Phase 13 review | I |
+| O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the derivative is right but the forward model is piecewise with many small kinks in freezing soil; no gradient test covers the defaults yet | robustness, diagnosed | the maintainer's | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1054,7 +1054,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 13 step 13.6, 2026-12-03.
 
 ### O98. Gradient windows with the defaults of predicted soil water or with excess ice
-- **Kind:** robustness, under diagnosis · **Target:** Phase 13 review · **Decides:** I
+- **Kind:** robustness, diagnosed · **Target:** the maintainer's · **Decides:** M
 - **What:** the review (decision 178) asked for a gradient test with the defaults (CLM's
   roots, freezing) and excess ice. In the cold CHATS windows of
   `test_gradient_accuracy_frozen_soil.py`, exact forward derivatives disagree with central
@@ -1066,7 +1066,23 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   unless a level freezes down to its supercooled water); if they differ, choose windows
   without that freezing or compare the stabilized rule as the three-day test does; if they
   do not, look for an error in the derivative with excess ice.
-- **Source:** probe `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe.py`, 2026-12-03.
+- **Diagnosed (probes 2 and 3, same folder, no code change):**
+  - *CLM's roots, no excess ice, freezing night:* the exact and stabilized rules differ (38
+    entries, up to 123 %): a level freezes down to its supercooled water. O94; the window is
+    unsuitable for exact derivatives with these settings (test design).
+  - *With excess ice (either roots):* the two rules are identical (not O94), and the
+    derivative is right: sweeping porosity over ±1e-4 (relative, 81 points) the outputs have
+    no jumps but their local slope changes all along the sweep (phase-change heat −1.6 to
+    +5.9; ice at the end −0.26 to +0.20); the exact derivative is the local slope at the
+    centre. The forward model with excess ice in freezing soil is piecewise, with many small
+    kinks; a finite difference of 1e-5 crosses several. Without excess ice the same sweep is
+    smooth (exact derivative = fitted slope to 6 digits).
+- **Open:** which switch makes the kinks (suspected: levels whose pores are filled by ice and
+  excess ice, where the ice fraction and saturation are capped at 1; or levels flipping into
+  and out of freezing near their supercooled water); whether that matters for calibration in
+  permafrost (the maintainer's); a gradient test of the defaults in windows where it can be
+  compared (e.g. a thaw, or without excess ice outside a freezing night).
+- **Source:** probes `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe*.py`, 2026-12-03.
 
 ## 4. Housekeeping and repository organization (8a)
 
