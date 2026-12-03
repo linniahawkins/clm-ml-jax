@@ -1255,7 +1255,8 @@ Spin-up of CLM-ML itself is a documented recipe with the restarts the model alre
 no new code.
 Reason: monthly means do not fit together (Phase 12's January globe, decision 167); a CLM
 restart is a balanced CLM state, though not CLM-ML's own balance.
-Source: maintainer, 2026-12-03 (choices 5 and 6 of the soil plan); O12.
+Source: maintainer, 2026-12-03 (choices 5 and 6 of the soil plan); O12. The 2000-01-01 file lacks
+452 coastal gridcells of the grid (decision 177): which file, O97.
 
 **173. Per-level soil on grids: CTSM's mapping of every surface-data layer, equal to CLM's properties**
 2026-12-03 · Phase 13 (13.2) · implementation · in force · Departure from CLM-ml v2: yes (grids; decision 171)
@@ -1328,6 +1329,34 @@ only `water: predicted`) take the new ones. No compset or `configs/` folder uses
 soil water: CHATS, the regression reference and every prescribed run are unchanged, bit for
 bit. All tests pass with the new defaults (fast tier 1 276; `tests/regression` 298).
 Source: decision 169.
+
+**177. Phase 13 in coupled runs: the 1° globe from a CLM restart and from monthly means**
+2026-12-03 · Phase 13 (13.6) · implementation · in force · Departure from Fortran: n/a
+Ten days of January and of July 2000 on one A100 (72 575 patches; commit `e241ddd`; per-level
+soil, CLM's roots, freeze and thaw, excess ice; outputs and `globe_stats13.py` in
+`/glade/derecho/scratch/linnia/tmp/p13/`, scratch). Every patch runs; water balance error at
+most 4e-12 mm per step; at most 35 Richards sub-steps.
+- *The start.* Patches with a step of more than 300 W m⁻² of phase-change heat on day 1:
+  Phase 12 (monthly means, top-layer soil) 33 %; Phase 13 from monthly means 24 %; Phase 13
+  from a CLM restart 1.2 %. The most extreme single step: −37 678 to 30 840, −13 645 to
+  31 047, and −1 406 to 560 W m⁻². Largest first-day drainage 72.6, 17.1 and 15.2 mm per
+  day. A CLM restart removes most of the start's imbalance (O12); per-level soil and CLM's
+  roots reduce it from monthly means.
+- *The restart file.* CTSM's `initdata` `clm60` f09 restart of 2000-01-01 (decision 172) lacks
+  452 of the 14 346 gridcells (2 116 patches, 3 %): coastal cells (median land fraction 6 %)
+  of a newer land mask; the run stops with an error naming them. The restarts of the CLM run
+  whose land mask and soil histories the grid runs use (`wetlands.n04.ctsm5.4.044`,
+  1995-01-01 and 2005-01-01, scratch, 12 GB each) match every gridcell; the run above used
+  the 1995 one. Which file to keep is the maintainer's (O97).
+- *Excess ice.* From the restart 11.9 % of the patches hold excess ice (column median 261 kg
+  m⁻², at most 1 600); from CLM's cold start 21.5 % in January (median 99) and 14.8 % in July.
+  In July it melts in 220 patches (at most 16.5 kg m⁻² in nine days, subsidence at most
+  0.43 mm); in January in 26 to 57.
+- *Fluxes* (mean over patches and days, January from the restart / from monthly means /
+  Phase 12): latent heat 30.2 / 31.4 / 33.6, sensible heat 25.5 / 25.9 / 23.4, ground heat
+  −16.8 / −18.6 / −18.0 W m⁻²; July (monthly means / Phase 12): latent heat 67.1 / 71.2,
+  sensible heat 49.7 / 46.5 W m⁻² (CLM's roots and per-level soil together).
+Source: plan 6 (13.6).
 
 ## B. Configuration and user interface
 

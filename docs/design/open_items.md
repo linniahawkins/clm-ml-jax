@@ -89,6 +89,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
 | O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
 | O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
+| O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177) | maintainer decision | Phase 13 | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1019,6 +1020,21 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Options:** keep CLM's; or melt the excess ice by what is left (`xm − wice0`), a departure
   from CLM; or ask CTSM's developers.
 - **Source:** Phase 13 step 13.4, 2026-12-03.
+
+### O97. Which CLM restart starts the globe
+- **Kind:** maintainer decision · **Target:** Phase 13 · **Decides:** M
+- **What:** decision 172 chose CTSM's `initdata` restart `ctsm53n04ctsm52028_f09_g17_
+  BgcCrop_exice_hist.clm60.r.2000-01-01.nc` (permanent storage). Its land mask is older than
+  the grid's (the grid takes `landmask` from the history of `wetlands.n04.ctsm5.4.044_
+  f09BgcCrop_flat_174_Hist`): 452 of the 14 346 gridcells (2 116 patches, 3 %; coastal, median
+  land fraction 6 %) have no column in it, and a run from it stops with an error naming them.
+- **Options:** (1) copy a restart of the CLM run the grid uses (`rest/1995-01-01-00000` or
+  `2005-01-01-00000`, 12 GB, on scratch) to permanent storage and start from it: every
+  gridcell matches, same CTSM version as the soil histories (decision 177 used 1995);
+  (2) keep the `initdata` file and start the 452 gridcells from monthly means (a code change;
+  a mixed start); (3) the scratch restart as it is (may be purged).
+- **Recommendation:** (1).
+- **Source:** Phase 13 step 13.6, 2026-12-03.
 
 ## 4. Housekeeping and repository organization (8a)
 
