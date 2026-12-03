@@ -42,15 +42,15 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
 | O8 | Minimum plant area protects radiation only for clumping above ~0.55 | science issue | after 8 | M |
 | O9 | Frozen soil: all prescribed soil water is liquid (with predicted soil water it freezes and thaws as an option: `soil.freeze_thaw`, Phase 12, decisions 152-167) | science issue | prescribed runs, and the default: open | M |
-| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153) | science issue | after Phase 12 | M |
+| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153; planned as Phase 14, `snow_plan.md`) | science issue | Phase 14 | M |
 | O11 | Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs) | science issue | after 8 | M |
-| O12 | Initial state from monthly means, not a spun-up restart (grid runs) | science issue | after 8 | M |
+| O12 | Initial state from monthly means, not a spun-up restart (grid runs; a CLM restart start decided for Phase 13, decision 172) | science issue | Phase 13 | M |
 | O13 | Forcing height fixed at setup; CLM6 uses Meier2022 roughness (varies with LAI) | science issue | after 8 | M |
 | O14 | Very short canopies (down to 5 mm) not filtered | science issue | after 8 | M |
 | O15 | Wet needleleaf canopies: large latent heat with CLM6's `dleaf` | science issue | after 8 | M |
 | O16 | CO₂ profile reset covers the wrong levels (no effect today) | science issue (latent) | after 8 | M |
 | O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
-| O88 | One soil texture per column; CLM's soil varies with depth (towers: closed by decision 137; grids: open) | science issue | grids: after Phase 10 | M |
+| O88 | One soil texture per column; CLM's soil varies with depth (towers: closed by decision 137; grids: Phase 13, decision 171) | science issue | grids: Phase 13 | M |
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
@@ -83,11 +83,11 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
 | O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | behaviour to decide | after Phase 10 | M |
-| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8) | bug or known difference, not diagnosed | after Phase 10 | M |
+| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8; bisection in Phase 13, decision 168) | bug or known difference, not diagnosed | Phase 13 | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
 | O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
-| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing) | robustness, not diagnosed | after Phase 12 | I |
+| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing) | robustness, not diagnosed | Phase 13 (decision 168) | I |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |

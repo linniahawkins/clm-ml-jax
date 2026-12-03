@@ -905,7 +905,8 @@ check of the step becomes ground heat flux − (change of heat content + latent 
 Copied from CLM as they stand: the latent heat of fusion 3.337e5 J kg⁻¹ and CLM's gravity
 9.80616 m s⁻² in the freezing-point depression (CLM-ml v2's `grav` is 9.80665); the
 supercooled water taken at the temperature before the change (decision 163).
-Not translated: snow layers, excess ice (off in CLM's defaults), urban columns, and the
+Not translated: snow layers, excess ice (corrected 2026-12-03: off in CLM5's defaults but on
+in CTSM 5.4's `clm6_0` physics; decision 170), urban columns, and the
 freezing of the pond (`PhaseChangeH2osfc` moves the pond's ice to a snow layer; the pond
 has no temperature here, decision 133, and stays liquid).
 Checks without a reference (`tests/clm_ml/test_processes_frozen_soil.py`): water of every
@@ -1199,6 +1200,62 @@ decisions 136, 152). Outputs outside the repository:
 - *Found on the way:* with predicted soil water a padded run equals the unpadded one to
   round-off, not bit for bit, with or without freezing (O95).
 Source: plan 6.5.
+
+
+**168. Phase 13 completes the soil before the snowpack; the plans**
+2026-12-03 · Phase 13 (scoping) · maintainer · in force · Departure from Fortran: n/a
+Phase 13 (`docs/design/soil_completion_plan.md`, branch `phase13/soil` from
+`phase12/frozen_soil`, not waiting for Phases 10-12 to be merged) takes per-level soil on
+grids (O88), the start of grid runs from a CLM restart (O12), CLM's excess ice, and the
+defaults of decisions 169-171. Phase 14 (`docs/design/snow_plan.md`) is CLM's snowpack under
+the multilayer canopy, with a colleague's JAX port of CLM5.0 (`gentine/cesm-jax`) as a second
+reference and cross-check, not as imported code. Also in Phase 13: O95 (padding round-off)
+and a bisection of O91; not O94 (a stable phase change is a science change of its own).
+Reason: CLM's soil hydrology on a vegetated column is translated (Phases 10, 12); what is left
+of the soil is small and comes before snow, which depends on it.
+Source: maintainer, 2026-12-03 (choices 7 and 8 of the soil plan; "short soil phase first,
+then snow").
+
+**169. Defaults of predicted soil water: CLM's roots and freeze and thaw**
+2026-12-03 · Phase 13 (scoping) · maintainer · in force · Departure from CLM-ml v2: yes (predicted soil water only)
+With `soil.water: predicted` the defaults become `soil.root_conductance: clm`,
+`soil.root_biomass: from_leaf_area` (decision 151) and `soil.freeze_thaw: true` (decision
+152). Prescribed soil water keeps CLM-ml v2's roots and liquid water (CHATS unchanged).
+Predicted soil water becomes the default of grid runs only after the snowpack (Phase 14).
+Reason: CLM's roots follow CLM through the 2012 drought at US-MMS (O93); a predicted soil
+below freezing without phase change has no zero curtain; frozen soil without snow is not
+realistic in winter on grids.
+Source: maintainer, 2026-12-03 (choices 1 and 2 of the soil plan).
+
+**170. Excess ice is translated as CLM does it, the levels thickened in the heat solve**
+2026-12-03 · Phase 13 (scoping) · maintainer · in force · Departure from CLM-ml v2: yes (an option)
+CTSM 5.4's `use_excess_ice` (on in `clm6_0`; decision 159 said otherwise, corrected) as an
+option of freezing soil: the cold start of `WaterStateType::InitCold` from the 0.125° file
+`exice_init`, or a CLM restart's `EXCESS_ICE`; the ice in the water fractions, thermal
+properties and phase change; and, as CLM, the levels thickened by the excess ice above
+them in the heat solve (CLM-ml's solve given CLM's thickened `dz`, `z`, `zi`).
+Reason: CLM's physics; the canopy sees only the top level, which never holds excess ice.
+Source: maintainer, 2026-12-03 (choice 3 of the soil plan).
+
+**171. Grid runs take the soil of each level from the surface dataset**
+2026-12-03 · Phase 13 (scoping) · maintainer · in force · Departure from CLM-ml v2: yes (grids; CLM's mapping)
+Grid runs map the surface dataset's layers of sand, clay and organic matter to the soil
+levels as towers can (decision 137, CTSM's mapping), by default; the top layer for every
+level stays an option.
+Reason: prescribed grid runs read CLM's soil water, which CLM computed with per-level soil.
+Source: maintainer, 2026-12-03 (choice 4 of the soil plan); O88.
+
+**172. Grid runs can start from a CLM restart; CLM-ML's own spin-up is a recipe**
+2026-12-03 · Phase 13 (scoping) · maintainer · in force · Departure from CLM-ml v2: n/a (initial state)
+A grid run can start from the column state of a CLM restart (temperature, liquid water, ice,
+water table, perched water table, pond, excess ice; the snowpack in Phase 14), each natural
+patch taking its gridcell's natural vegetated column. The globe starts from CTSM's `initdata`
+`clm60` f09 restart of 2000-01-01 (permanent storage), not from the scratch run's restarts.
+Spin-up of CLM-ML itself is a documented recipe with the restarts the model already writes,
+no new code.
+Reason: monthly means do not fit together (Phase 12's January globe, decision 167); a CLM
+restart is a balanced CLM state, though not CLM-ML's own balance.
+Source: maintainer, 2026-12-03 (choices 5 and 6 of the soil plan); O12.
 
 ## B. Configuration and user interface
 
