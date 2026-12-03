@@ -287,21 +287,21 @@ What differs is mostly how the code is written. The few science departures are l
   level can still supply as in CLM-ml v2: dry levels with many roots then count, and the
   stomata close in a drought. Each level gives its share of the transpiration, and the
   roots also move water from wetter to drier levels (`soil.root_redistribution`, on by
-  default; off: no level receives water from the roots). Two more choices, both CLM-ml's
-  by default: `soil.root_conductance` (`clm_ml`: CLM-ml's soil and root resistances;
-  `clm`: CLM's, in which a level's roots conduct less the deeper the level and the drier
-  the root, and the top level gives no water) and `soil.root_biomass` (`prescribed`: the
-  patch's fine root biomass; `from_leaf_area`: CLM's, leaf area index / `sla_top` ×
-  `root_to_leaf_ratio` × 2). CLM's roots use four parameters of `params.yaml`
+  default; off: no level receives water from the roots). Two more choices, both CLM's
+  by default (decision 169): `soil.root_conductance` (`clm`: CLM's, in which a level's
+  roots conduct less the deeper the level and the drier the root, and the top level gives
+  no water; `clm_ml`: CLM-ml's soil and root resistances) and `soil.root_biomass`
+  (`from_leaf_area`: CLM's, leaf area index / `sla_top` × `root_to_leaf_ratio` × 2;
+  `prescribed`: the patch's fine root biomass). CLM's roots use four parameters of `params.yaml`
   (`root_to_leaf_ratio`, `root_conductance_max`, `root_psi50`, `root_ck`; `clm-ml
   upgrade` adds them to older files at CLM6's values). It starts from the soil water a
   prescribed run has at its first step, or from a restart. What it does not have: a
-  snowpack, irrigation, and any exchange between soil columns; soil water freezes only
-  with the next option. Its results are not CLM's soil moisture: the canopy
+  snowpack, irrigation, and any exchange between soil columns; soil water freezes and
+  thaws by default (the next option). Its results are not CLM's soil moisture: the canopy
   that dries the soil is a different one. It needs two more inputs per tower (see
   [Your own tower](your_own_tower.md)); grids read them from the surface data.
-- **Soil water that freezes and thaws** (`model.yaml` `soil.freeze_thaw: true`, with
-  predicted soil water; off by default). CLM's treatment (CTSM 5.4), translated and
+- **Soil water that freezes and thaws** (`model.yaml` `soil.freeze_thaw`, with predicted
+  soil water; on by default, decision 169). CLM's treatment (CTSM 5.4), translated and
   checked against CLM's Fortran as the soil water was. After the soil temperature of a
   step is solved, a level above 0 °C that holds ice melts and a level below 0 °C freezes;
   while its water changes phase the level stays at 0 °C, and the heat this takes or gives
@@ -323,10 +323,10 @@ What differs is mostly how the code is written. The few science departures are l
   - *The canopy is CLM-ml's.* The ground's latent heat flux uses the heat of vaporization
     also when ice sublimes, and the humidity of the soil pores at the surface is computed
     from the liquid water alone (CLM: liquid and ice), which makes a frozen surface drier.
-  - *Roots.* CLM-ml's roots (the default) take no water from a level with any ice (CLM-ml
-    v2's rule). CLM's roots (`soil.root_conductance: clm`) keep such a level, as CLM
-    does: its ice lowers its conductivity and its liquid water is held at a very negative
-    potential.
+  - *Roots.* CLM's roots (the default) keep a level with ice, as CLM does: its ice lowers
+    its conductivity and its liquid water is held at a very negative potential. CLM-ml's
+    roots (`soil.root_conductance: clm_ml`) take no water from a level with any ice
+    (CLM-ml v2's rule).
   - *The pond does not freeze* (it has no temperature of its own).
   Towers: by default all precipitation is rain, at any temperature (CLM-ml v2); set
   `run.yaml` `forcing.meteorology.snowfall: by_temperature` for CLM's division (snow at
@@ -337,6 +337,24 @@ What differs is mostly how the code is written. The few science departures are l
   1e-12 apart can differ by hundredths of a degree for a while), and exact derivatives
   grow without bound. Derivatives therefore use a stable approximation by default
   (`numerics.phase_change_derivative: stabilized`); forward results are not affected.
+- **Excess ice** (`model.yaml` `soil.excess_ice: true`, with freezing soil; off by
+  default): CLM's ice lenses in permafrost (CTSM 5.4, on in its `clm6_0` physics), ice
+  beyond the pore space from 0.5 m down to the bedrock. It thickens the soil levels in
+  the heat solution, adds heat capacity and conductivity, fills pores, and only melts: its
+  water joins the level's liquid water and the ground subsides (`ground_subsidence`). It
+  starts from a CLM restart's excess ice, or from CLM's 0.125° dataset
+  (`run.yaml` `initial_conditions.excess_ice_file`) in the levels frozen at the start.
+  CLM's code melts more excess ice than the heat allows in the step a level's own ice
+  runs out (the level ends below freezing; energy is conserved); kept as CLM has it
+  (open item O96).
+- **Starting from a CLM restart** (`run.yaml` `initial_conditions.source: clm_restart`):
+  each patch's soil (temperature; with predicted soil water its liquid water, ice, water
+  tables, pond and excess ice) from its gridcell's natural vegetated column in a CLM
+  restart file, instead of monthly means of a CLM history. The canopy starts as usual,
+  and CLM's snowpack is not read (no snowpack here).
+- **Soil of grid runs**: the sand, clay and organic matter of every layer of the surface
+  dataset, mapped to the soil levels as CLM maps them (`domain.yaml`
+  `grid.soil_texture: layers`, the default; `top_layer`: the top layer at every level).
 - **Runs across a new year**: the time of a step's forcing record is the middle of the
   step. Fortran takes it as the mean of the calendar days at the step's start and end,
   which is half a year off in the step that ends at midnight of 1 January (the calendar

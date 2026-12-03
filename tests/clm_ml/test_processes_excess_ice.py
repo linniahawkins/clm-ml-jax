@@ -39,15 +39,17 @@ def _thicken(excess):
     return dz, z, zi
 
 
-def _thaw(gsoi, days, dtime=1800.0):
+def _column(gsoi, days, scale=(1.0, 1.0), dtime=1800.0):
     """A frozen, wet loam with excess ice from 0.4 m down, given the ground heat flux
-    ``gsoi`` (W m-2) as the model gives it; per step: the heat balance error (W m-2), the
-    column's water (kg m-2) and its excess ice, the subsidence of the step (m)."""
-    watsat = LOAM["watsat"]
+    ``gsoi`` (W m-2) as the model gives it; ``scale``: factors of the excess ice and of the
+    porosity. Returns the start and end states (temperature, liquid water, ice, excess ice)
+    and per step the heat balance error (W m-2), the column's water and excess ice
+    (kg m-2) and the subsidence of the step (m)."""
+    watsat = LOAM["watsat"] * scale[1]
     wat = jnp.where(jnp.arange(N) < NLEVSOI, watsat, 0.0)
     level_top = jnp.asarray(_zi[:-1])
     lens = jnp.where((level_top >= 0.4) & (jnp.arange(N) < NLEVSOI - 1), 0.4, 0.0)
-    excess0 = lens * jnp.asarray(_dz) * denice
+    excess0 = lens * jnp.asarray(_dz) * denice * scale[0]
     ice0 = wat * jnp.asarray(_dz) * denice * 0.9
     liq0 = wat * jnp.asarray(_dz) * 1000.0 * 0.05
     props = (jnp.full(N, watsat), jnp.full(N, 2.0), jnp.full(N, 0.25), jnp.full(N, CSOL))
@@ -75,19 +77,21 @@ def _thaw(gsoi, days, dtime=1800.0):
         water = jnp.sum(new[1] + new[2] + new[3])
         return new, (energy, water, jnp.sum(new[3]), jnp.sum(out.exice_subs))
 
-    steps = int(days * 86400 / dtime)
     start = (jnp.full(N, tfrz - 2.0), liq0, ice0, excess0)
-    _, out = jax.jit(lambda s: jax.lax.scan(step, s, None, length=steps))(start)
-    return float(jnp.sum(liq0 + ice0 + excess0)), float(jnp.sum(excess0)), out
+    end, out = jax.lax.scan(step, start, None, length=int(days * 86400 / dtime))
+    return start, end, out
 
 
 def test_a_thawing_column_with_excess_ice_conserves_water_and_energy():
-    """A summer thaw (60 W m-2 into the ground for 60 days) reaches the ice lenses: the excess ice
-    only melts, the water of the column (liquid, ice and excess ice) and the energy are
-    conserved every step, and the ground subsides by the thickness of the ice melted."""
-    water0, excess0, (energy, water, excess, subsidence) = _thaw(60.0, 60)
+    """A summer thaw (60 W m-2 into the ground for 60 days) reaches the ice lenses: the
+    excess ice only melts, the water of the column (liquid, ice and excess ice) and the
+    energy are conserved every step, and the ground subsides by the thickness of the ice
+    melted."""
+    start, _, (energy, water, excess, subsidence) = jax.jit(lambda: _column(60.0, 60))()
+    excess0 = float(jnp.sum(start[3]))
     assert float(jnp.max(jnp.abs(energy))) < 1e-6
-    np.testing.assert_allclose(np.asarray(water), water0, rtol=1e-13)
+    np.testing.assert_allclose(np.asarray(water), float(sum(jnp.sum(x) for x in start[1:])),
+                               rtol=1e-13)  # fmt: skip
     excess = np.asarray(excess)
     assert excess[-1] < excess0 - 100.0 and np.all(np.diff(excess) <= 1e-12)  # kg m-2
     melted = excess0 - excess[-1]
@@ -95,10 +99,25 @@ def test_a_thawing_column_with_excess_ice_conserves_water_and_energy():
 
 
 def test_a_cold_column_keeps_its_excess_ice():
-    _, excess0, (energy, _, excess, subsidence) = _thaw(-40.0, 10)
+    start, _, (energy, _, excess, subsidence) = jax.jit(lambda: _column(-40.0, 10))()
     assert float(jnp.max(jnp.abs(energy))) < 1e-6
-    np.testing.assert_array_equal(np.asarray(excess), excess0)
+    np.testing.assert_array_equal(np.asarray(excess), float(jnp.sum(start[3])))
     assert float(jnp.max(subsidence)) == 0.0
+
+
+def test_derivatives_through_a_thaw_match_finite_differences():
+    """Twenty days of a thaw that melts excess ice (150 W m-2): derivatives of the end state
+    (temperature, liquid water and excess ice of each level) with respect to the excess ice
+    at the start, the porosity and the heat flux, against finite differences."""
+
+    def outputs(q):
+        _, end, _ = _column(150.0 * q[2], 20, scale=(q[0], q[1]))
+        return jnp.concatenate([end[0][:NLEVSOI], end[1][:NLEVSOI], end[3][:NLEVSOI]])
+
+    start, end, _ = _column(150.0, 20)
+    melted = float(jnp.sum(start[3]) - jnp.sum(end[3]))
+    assert melted > 10.0  # the window melts excess ice
+    _matches_finite_differences(outputs, jnp.ones(3), "a thaw with excess ice", share=0.8)
 
 
 def test_phase_change_with_excess_ice_derivatives_match_finite_differences():

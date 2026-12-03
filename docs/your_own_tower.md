@@ -79,7 +79,7 @@ names and values; they are not per PFT). Output variables: `soil_water_content`,
 ```yaml
 soil:                       # model.yaml
   water: predicted
-  freeze_thaw: true         # soil water freezes and thaws as in CLM
+  freeze_thaw: true         # soil water freezes and thaws as in CLM (the default)
 forcing:                    # run.yaml
   meteorology:
     snowfall: by_temperature   # snow at 0 C and below, rain at 2 C and above (CLM); default: all rain

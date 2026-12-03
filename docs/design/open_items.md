@@ -87,7 +87,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
 | O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
-| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing) | robustness, not diagnosed | Phase 13 (decision 168) | I |
+| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
 | O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
@@ -978,7 +978,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   test_golden_frozen_sequences.py`.
 
 ### O95. Padding with predicted soil water: equal to round-off, not bit for bit
-- **Kind:** robustness, not diagnosed · **Target:** after Phase 12 · **Decides:** I
+- **Kind:** robustness, diagnosed · **Target:** the maintainer's choice · **Decides:** M
 - **What:** a tower run with two padding patches on a padding gridcell (`execution.
   patch_count`, `gridcell_count`) gives the unpadded run's results bit for bit with
   prescribed soil water (`tests/regression/test_patch_padding.py`). With predicted soil
@@ -991,6 +991,34 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   than a single column; the hydrology's own sums are sequential.
 - **Found:** Phase 12 step 12.8, while testing padding with freezing soil
   (`tests/regression/test_frozen_soil.py`, which compares to round-off).
+- **Diagnosis (Phase 13, 2026-12-03, probes in `/glade/derecho/scratch/linnia/tmp/p13/`,
+  no code change):** the likely cause above is ruled out. At the first step (CHATS,
+  predicted soil water, without freezing) 45 outputs differ by 1e-11 to 1e-13 (relative),
+  but the initial state, the constants and the soil water potential the canopy sees are
+  identical; the first differences are inside the canopy's sub-steps (leaf sensible heat),
+  whose code is the same with prescribed soil water, which is bit for bit under padding.
+  `root_zone_by_conductance` and `soil_resistance` compiled alone give the same bits for one
+  column and for a batch of four; the Richards solver already runs its fixed-length loop.
+  So the difference comes from how XLA compiles the whole step for the two batch sizes
+  (fusion of the canopy's arithmetic with the larger program), not from an order of sums in
+  the model's code. Not fixed: a fix would mean controlling XLA's fusion (or making each
+  sum and product order-independent), out of proportion to a 1e-13 effect; padded runs stay
+  equal to round-off, as tested.
+
+### O96. CLM's excess ice melt counts the melt twice when a level's own ice runs out
+- **Kind:** science question (possible defect in CLM) · **Target:** after Phase 13 · **Decides:** M
+- **What:** in `Phasechange_beta` (CTSM 5.4), once a melting level's own ice is gone, its excess
+  ice melts by `xm2 = xm − h2osoi_ice`, and `h2osoi_ice` is then 0, so by the whole step's melt
+  `xm`, though part of `xm` already melted the level's own ice. More ice melts than the heat
+  allows; the heat left over is negative and cools the level below freezing; energy is
+  conserved. `xm − wice0` (the melt left after the own ice) looks intended.
+- **Measured (CLM's Fortran, the 320 golden cases of decision 175):** in 236 levels both melt
+  in one step; 206 end below freezing (down to −22 K in idealized cases); the extra melt is
+  4.4 kg m⁻² (median).
+- **Now:** CLM's arithmetic (decision 175).
+- **Options:** keep CLM's; or melt the excess ice by what is left (`xm − wice0`), a departure
+  from CLM; or ask CTSM's developers.
+- **Source:** Phase 13 step 13.4, 2026-12-03.
 
 ## 4. Housekeeping and repository organization (8a)
 
@@ -1323,18 +1351,3 @@ The point measurement is likely unrepresentative. **Source:** CLAUDE.md.
   containers were deleted in 7.4f; no `forc_hgt_u` in the step code); issue 11 (CPU cache
   loader crash of the batched first-step program: that program no longer exists since C28,
   and `without_persistent_cache_on_cpu` is gone from the code).
-
-### O96. CLM's excess ice melt counts the melt twice when a level's own ice runs out
-- **Kind:** science question (possible defect in CLM) · **Target:** after Phase 13 · **Decides:** M
-- **What:** in `Phasechange_beta` (CTSM 5.4), once a melting level's own ice is gone, its excess
-  ice melts by `xm2 = xm − h2osoi_ice`, and `h2osoi_ice` is then 0, so by the whole step's melt
-  `xm`, though part of `xm` already melted the level's own ice. More ice melts than the heat
-  allows; the heat left over is negative and cools the level below freezing; energy is
-  conserved. `xm − wice0` (the melt left after the own ice) looks intended.
-- **Measured (CLM's Fortran, the 320 golden cases of decision 175):** in 236 levels both melt
-  in one step; 206 end below freezing (down to −22 K in idealized cases); the extra melt is
-  4.4 kg m⁻² (median).
-- **Now:** CLM's arithmetic (decision 175).
-- **Options:** keep CLM's; or melt the excess ice by what is left (`xm − wice0`), a departure
-  from CLM; or ask CTSM's developers.
-- **Source:** Phase 13 step 13.4, 2026-12-03.

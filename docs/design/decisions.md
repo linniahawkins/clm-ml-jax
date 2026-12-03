@@ -1318,6 +1318,17 @@ thickening copied from `SoilTemperature`).
 Found on the way: CLM's excess ice dataset runs from north to south (the reader sorts it).
 Source: plan 3.C; probe 13.1c.
 
+**176. The defaults of predicted soil water changed; who sees the change**
+2026-12-03 · Phase 13 (13.5) · implementation · in force · Departure from CLM-ml v2: n/a (predicted soil water only)
+Decision 169 carried out: `soil.root_conductance: clm`, `soil.root_biomass: from_leaf_area`
+and `soil.freeze_thaw: true` are the defaults when `soil.water: predicted`. Experiment folders
+are complete files, so existing folders (the US-MMS runs of Phases 10-12 included) keep the
+values they hold; new folders and keys left out (`clm-ml upgrade`, test helpers that set
+only `water: predicted`) take the new ones. No compset or `configs/` folder uses predicted
+soil water: CHATS, the regression reference and every prescribed run are unchanged, bit for
+bit. All tests pass with the new defaults (fast tier 1 276; `tests/regression` 298).
+Source: decision 169.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

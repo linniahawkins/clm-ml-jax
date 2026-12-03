@@ -370,13 +370,13 @@ class SoilOptions:
         "the water table are part of the model state, moved by CLM's soil hydrology "
         "(runoff, infiltration, the Richards equation, drainage) from the canopy's "
         "throughfall, soil evaporation and root uptake; the forcing gives only the soil "
-        "water at the start. Without a snowpack; unfrozen unless freeze_thaw is set. Needs "
+        "water at the start. Without a snowpack; freezes and thaws unless freeze_thaw is false. Needs "
         "each tower's soil.max_saturated_fraction and soil.slope in domain.yaml (grids: "
         "FMAX and SLOPE of the surface data).",
         "Not in CLM-ml v2: CLM's soil hydrology (CTSM 5.4).",
     )
     freeze_thaw: bool = option(
-        False,
+        True,
         "With predicted soil water. false: all soil water is liquid (as CLM-ml v2), and snow "
         "reaching the ground enters the soil as liquid water at once. true: soil water "
         "freezes and thaws as in CLM (the ice is part of the model state, the soil stays at "
@@ -411,7 +411,7 @@ class SoilOptions:
         when={"water": "predicted"},
     )
     root_conductance: Literal["clm_ml", "clm"] = option(
-        "clm_ml",
+        "clm",
         "How easily each soil level gives water to the roots (predicted soil water). clm_ml: "
         "CLM-ml's soil and root resistances (Bonan et al. 2014; the root's by its biomass "
         "and params.yaml root_resistivity). clm: CLM's (CTSM 5.4 plant hydraulics): the "
@@ -422,7 +422,7 @@ class SoilOptions:
         when={"water": "predicted"},
     )
     root_biomass: Literal["prescribed", "from_leaf_area"] = option(
-        "prescribed",
+        "from_leaf_area",
         "The fine root biomass (predicted soil water). prescribed: the patch's root_biomass "
         "(domain.yaml), constant, as CLM-ml. from_leaf_area: CLM's without its carbon "
         "cycle, leaf area index / sla_top x root_to_leaf_ratio x 2 g biomass per g carbon "
