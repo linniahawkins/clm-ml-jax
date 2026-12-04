@@ -14,6 +14,8 @@ setting listed with its explanation:
 | `chats7_1day/` | One day (1 May 2007) at the CHATS walnut orchard, the CLM-ml v2 test case (Bonan, Burns & Patton 2026). The quickest complete run. |
 | `chats7_may2007_fortran/` | May 2007 at CHATS with the Fortran acclimation temperature and the legacy `.out` files: the run compared with Fortran CLM-ml v2 (`tests/test_fortran_python_comparison.py`). |
 | `grid_1deg_2000/` | A 1° grid run of 2000 (CRUJRA forcing, CLM6 parameters, CTSM 5.4 soil moisture) globally; inputs on NCAR storage. |
+| `chats7_1day_soil/` | `chats7_1day` with predicted soil water (CLM's soil hydrology and its defaults). A demonstration: the orchard is irrigated, which the model does not have. |
+| `grid_1deg_2000_soil/` | `grid_1deg_2000` with predicted soil water (CLM's soil hydrology and its defaults), starting from the CTSM 5.4 run's monthly soil history. |
 
 ```bash
 clm-ml check configs/chats7_1day     # validate and summarize, no run

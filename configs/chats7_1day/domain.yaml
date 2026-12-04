@@ -55,13 +55,13 @@ towers:
       # dataset at the tower's gridcell): surface runoff. Only used, and then required, with
       # predicted soil water (model.yaml soil.water).
       # default: null.
-      max_saturated_fraction: null
+      max_saturated_fraction: 0.384
 
       # Topographic slope in degrees (SLOPE of a CLM surface dataset at the tower's gridcell; at
       # least 0.2 is used, as in CLM): drainage and ponding. Only used, and then required, with
       # predicted soil water.
       # default: null.
-      slope: null
+      slope: 0.073
 
     # The patches on the tower's gridcell.
     patches:

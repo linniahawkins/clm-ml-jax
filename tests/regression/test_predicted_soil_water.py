@@ -160,7 +160,9 @@ def test_resumed_from_a_restart_equals_the_uninterrupted_run(tmp_path, monkeypat
 def test_predicted_soil_water_needs_the_runoff_inputs(tmp_path):
     from clm_ml.io.yaml_schema import ConfigError
 
-    experiment = _experiment(tmp_path, "1 day", surface={"slope": 1.0})
+    experiment = _experiment(
+        tmp_path, "1 day", surface={"max_saturated_fraction": None, "slope": 1.0}
+    )
     with pytest.raises(ConfigError, match="needs max_saturated_fraction.*CHATS7"):
         experiment.execute(quiet=True, write=False)
 

@@ -12,6 +12,10 @@ CHATS7:
     organic_matter: 50.0
     color_class: 15
     bedrock_depth: 2.0
+    # Used only with predicted soil water: CLM's surface dataset (CTSM 5.4, 0.125 degree
+    # NLDAS2 grid), the cell at 38.44 N, 121.81 W
+    max_saturated_fraction: 0.384  # FMAX
+    slope: 0.073                   # SLOPE, degrees (at least 0.2 is used)
   patches:
   - pft: broadleaf_deciduous_temperate_tree
     weight: 1.0

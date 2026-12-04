@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 181.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 182.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -57,10 +57,10 @@ Guidance for Claude (and other contributors) working in this repository.
   finite differences; cost 1.03× on a CPU tower, 1.24× for 4 096 patches on an A100.
   Coupled runs at US-MMS beside CLM (five years) and on the 1° globe:
   decision 148 (the US-MMS experiment folder and its data are not in the repository:
-  commit `495442e` has them). Corrected on the way: canopy
+  commit `89c2712` has them). Corrected on the way: canopy
   interception counted unused layer slots (decision 146); a run stopped at the first 31
   December (decision 149). The plan document is in git history
-  (`git show 0e8e907:docs/design/soil_water_plan.md`). Left open: O91 (the May 2007 Fortran
+  (`git show 2c7c2f0:docs/design/soil_water_plan.md`). Left open: O91 (the May 2007 Fortran
   comparison fails in one column, as on `main`), O90 (end-of-run restarts), and what the
   predicted mode lacks (O64). CPU jobs on P93300041.
 - **Phase 11, drought response** (closed 2026-11-25; O93): with predicted soil water the canopy sees the soil levels weighted by their
@@ -71,7 +71,7 @@ Guidance for Claude (and other contributors) working in this repository.
   CLM's roots US-MMS follows CLM through the 2012 drought (July latent heat 55 W m⁻²
   against CLM's 59; 92 before).
   Both options defaulted to CLM-ml's; CLM's since Phase 13 (decision 169). The US-MMS experiment folder is outside the
-  repository (`/glade/work/linnia/phase10_us_mms/from_repo_495442e`). July GPP falls less
+  repository (`/glade/work/linnia/phase10_us_mms/from_repo_89c2712`). July GPP falls less
   than CLM's (the stomata and the xylem are CLM-ml's): expected, O93 closed (decision 180).
   The five years and the globe were not run with CLM's roots.
 - **Phase 12, frozen soil** (closed 2026-11-26; O9): soil water that freezes and thaws, an option of
@@ -92,7 +92,7 @@ Guidance for Claude (and other contributors) working in this repository.
   unbounded (O94; `numerics.phase_change_derivative: stabilized` is the default). Coupled
   runs: US-MMS 2010-2014 and the 1° globe (decision 167); outputs in
   `/glade/work/linnia/phase12_us_mms/`. The plan is in git history
-  (`git show 6d1f41b:docs/design/frozen_soil_plan.md`). Left open: O9 (prescribed runs, the
+  (`git show ab826fa:docs/design/frozen_soil_plan.md`). Left open: O9 (prescribed runs, the
   default, the canopy's side), O10 (snowpack); O94 closed, CLM's scheme kept (decision 180).
 - **Phase 13, the rest of the soil** (closed 2026-12-03; decisions 168-179): grid runs take the soil of every surface-data
   layer (`domain.yaml` `grid.soil_texture: layers`, default; equal to CLM's properties on the
@@ -106,7 +106,7 @@ Guidance for Claude (and other contributors) working in this repository.
   out; kept as CLM, decision 180). Left open: O97 (which CLM restart for the globe; left on
   scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
   diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
-  (`git show 5cf9a21:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack), not
+  (`git show 14567ad:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack), not
   started. A colleague's JAX port of CLM5.0 (`gentine/cesm-jax`) is a reference and
   cross-check for Phase 14, not imported code.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
