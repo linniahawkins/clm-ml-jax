@@ -152,6 +152,7 @@ them along the Obukhov length.
 | `soil.snow` | () | kg m-2 | snow lying on the ground, no snow layers; with `soil.freeze_thaw` (0 otherwise) |
 | `soil.frost_table_depth` | () | m | top of the first frozen level under thawed soil; with `soil.freeze_thaw` (0 otherwise) |
 | `soil.perched_water_table_depth` | () | m | with `soil.freeze_thaw` (0 otherwise) |
+| `soil.excess_ice` | (20,) | kg m-2 | ice beyond the pore space; with `soil.excess_ice` (0 otherwise) |
 
 Inside a step, the sub-step's own carry (`processes/canopy.Substep`, ~100 work fields incl.
 Runge-Kutta stage increments) exists only within the step.

@@ -109,9 +109,17 @@ initial_conditions:
 
   # clm_history: canopy air and leaves from the first forcing record, soil temperature from the
   # CLM history (towers) or the monthly soil history (grid); restart: a restart file of an earlier
-  # run.
-  # choices: clm_history | restart; default: clm_history.
+  # run; clm_restart: as clm_history, but the soil (temperature, and with predicted soil water its
+  # liquid water, ice, water table and pond) from the natural vegetated column of each gridcell in
+  # a CLM restart file.
+  # choices: clm_history | restart | clm_restart; default: clm_history.
   source: clm_history
+
+  # With model.yaml soil.excess_ice: CLM's excess ice initial dataset
+  # (exice_init_0.125x0.125_c20220516.nc, EXICE) for CLM's cold start of the excess ice when the
+  # run does not start from a CLM restart that holds it (null: none).
+  # default: null.
+  excess_ice_file: null
 
 output:
   # What the run writes.

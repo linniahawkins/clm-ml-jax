@@ -15,7 +15,8 @@ def _state(mean, steps):
     z, leaf = jnp.zeros(2), jnp.zeros((2, 2))
     canopy = CanopyState(z, z, z, leaf, leaf, z, jnp.array(0.0), jnp.array(mean), jnp.array(steps))
     return State(
-        canopy=canopy, soil=SoilState(z, z, *([jnp.array(0.0)] * 2), z, *([jnp.array(0.0)] * 3))
+        canopy=canopy,
+        soil=SoilState(z, z, *([jnp.array(0.0)] * 2), z, *([jnp.array(0.0)] * 3), z),
     )
 
 

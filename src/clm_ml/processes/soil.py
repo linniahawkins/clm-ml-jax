@@ -204,6 +204,7 @@ def soil_thermal_properties(
     tkdry: Array,
     csol: Array,
     nbedrock,
+    excess_ice: Array | None = None,
 ) -> ThermalProperties:
     """Thermal conductivity and heat capacity of the soil levels (no snow layers).
 
@@ -222,6 +223,10 @@ def soil_thermal_properties(
     Args:
         zi: ``(n_levels,)`` depth of each level's bottom interface (m) (Fortran ``zi(1:n)``).
         nbedrock: Index (1-based) of the deepest level above bedrock (data).
+        excess_ice: ``(n_levels,)`` CLM's excess ice (kg m⁻²), or ``None``. With it ``dz``,
+            ``z`` and ``zi`` are the levels thickened by it (as CLM's ``SoilTemperature``
+            thickens them); it counts in the saturation, the liquid fraction and the heat
+            capacity (CTSM's ``SoilThermProp``; not in CLM-ml v2).
         Other arrays: ``(n_levels,)``; ``h2osfc``, ``h2osno``: scalars.
     """
     n = dz.shape[0]
@@ -231,8 +236,13 @@ def soil_thermal_properties(
     liq_vol = h2osoi_liq / denh2o
     ice_vol = h2osoi_ice / denice
     ws_safe = jnp.where(watsat > 0.0, watsat, 1.0)  # watsat may be 0 in bedrock
-    satw = jnp.minimum(1.0, (liq_vol + ice_vol) / (dz * ws_safe))
-    fl_denom = liq_vol / dz + ice_vol / dz
+    if excess_ice is None:
+        satw = jnp.minimum(1.0, (liq_vol + ice_vol) / (dz * ws_safe))
+        fl_denom = liq_vol / dz + ice_vol / dz
+    else:
+        excess_vol = excess_ice / denice
+        satw = jnp.minimum(1.0, (liq_vol + ice_vol + excess_vol) / (dz * ws_safe))
+        fl_denom = liq_vol / dz + ice_vol / dz + excess_vol / dz
     fl = (liq_vol / dz) / jnp.where(fl_denom > 0.0, fl_denom, 1.0)
     dksat = tkmg * tkwat ** (fl * watsat) * tkice ** ((1.0 - fl) * watsat)
     # Kersten number: log10(satw) + 1 (thawed) or satw (frozen); no log10(0)
@@ -259,6 +269,8 @@ def soil_thermal_properties(
 
     # Heat capacity; snow water added to the top level (no snow layers)
     cv = csol * (1.0 - watsat) * dz + h2osoi_ice * cpice + h2osoi_liq * cpliq
+    if excess_ice is not None:
+        cv = cv + excess_ice * cpice
     cv = jnp.where(bedrock, csol_bedrock * dz, cv)
     cv = cv.at[0].set(cv[0] + jnp.where(h2osno > 0.0, cpice * h2osno, jnp.zeros(())))
     return ThermalProperties(thk, tk, cv, tk_h2osfc)
@@ -411,6 +423,8 @@ class PhaseChange(NamedTuple):
     qflx_snomelt: Array  # () melt of that snow (kg/m2/s): it drains to the ground
     xmf: Array  # () latent heat taken up by melting, minus that freed by freezing (W/m2)
     imelt: Array  # (n,) 1 where a level melted, 2 where it froze, 0 elsewhere
+    excess_ice: Array  # (n,) excess ice (kg/m2; 0 without it)
+    exice_subs: Array  # (n,) subsidence: the thickness of excess ice melted (m; 0 without it)
 
 
 def phase_change(
@@ -428,6 +442,7 @@ def phase_change(
     dz: Array,
     dtime,
     *,
+    excess_ice: Array | None = None,
     derivative: str = "exact",
 ) -> PhaseChange:
     """Freezing and thawing of the water of the soil levels after the temperature solution.
@@ -462,7 +477,17 @@ def phase_change(
     ``1 / (1 + gain)``): an approximation, not the derivative of the forward values.
     ``"exact"``: the exact derivative.
 
-    Not in CLM-ml v2. Not translated: snow layers, excess ice, urban columns.
+    ``excess_ice`` (CLM's ``use_excess_ice``): ice beyond the pore space, in kg m⁻², or
+    ``None``; with it ``dz`` and ``fact`` are those of the levels thickened by it. A level
+    above freezing that holds excess ice melts. Below the top level, once the level's own
+    ice is gone, the excess ice melts by the step's whole melt ``xm`` (CLM's ``xm2 = xm -
+    h2osoi_ice`` with ``h2osoi_ice`` then 0): together with the level's own ice, more than
+    the available heat melts, and the heat left over (negative) cools the level below
+    freezing; energy is conserved. Excess ice never forms again: a freezing level freezes
+    only its own water, down to the supercooled water. Its melt becomes liquid water of the
+    level and subsidence ``exice_subs`` (m).
+
+    Not in CLM-ml v2. Not translated: snow layers, urban columns.
 
     Fortran reference: CTSM SoilTemperatureMod.F90::Phasechange_beta.
 
@@ -476,12 +501,21 @@ def phase_change(
     """
     top = jnp.arange(t_soisno.shape[0]) == 0
     wice0, wliq0 = h2osoi_ice, h2osoi_liq
-    wmass0 = h2osoi_ice + h2osoi_liq
+    has_excess = excess_ice is not None
+    if has_excess:
+        wexice0 = excess_ice
+        wmass0 = h2osoi_ice + h2osoi_liq + wexice0
+        water0 = wmass0 - wexice0  # the level's own water (CLM's arithmetic)
+    else:
+        wmass0 = h2osoi_ice + h2osoi_liq
+        water0 = wmass0
     snow = h2osno > 0.0
 
     # Which levels change phase; they are put at the freezing point
     supercool = supercooled_water(t_soisno, watsat, sucsat, bsw, dz)
     melting = (t_soisno > tfrz) & ((h2osoi_ice > 0.0) | (top & snow))
+    if has_excess:
+        melting = melting | ((t_soisno > tfrz) & (wexice0 > 0.0))
     freezing = (t_soisno < tfrz) & (h2osoi_liq > supercool)
     flagged = melting | freezing
     tinc = jnp.where(flagged, tfrz - t_soisno, 0.0)
@@ -515,10 +549,19 @@ def phase_change(
     melt = changing & (xm > 0.0)
     freeze = changing & (xm < 0.0)
     ice_melted = jnp.maximum(0.0, wice0 - xm)
-    ice_frozen = jnp.where(wmass0 < supercool, 0.0, jnp.minimum(wmass0 - supercool, wice0 - xm))
+    ice_frozen = jnp.where(water0 < supercool, 0.0, jnp.minimum(water0 - supercool, wice0 - xm))
     ice = jnp.where(melt, ice_melted, jnp.where(freeze, ice_frozen, wice0))
     heatr = jnp.where(melt | freeze, hm - HFUS * (wice0 - ice) / dtime, 0.0)
-    liq = jnp.where(changing, jnp.maximum(0.0, wmass0 - ice), wliq0)
+    if has_excess:
+        # below the top level, excess ice melts once the level's own ice is gone
+        xm2 = xm - ice
+        lens = melt & (ice == 0.0) & (wexice0 >= 0.0) & (xm2 > 0.0) & ~top
+        excess = jnp.where(lens, jnp.maximum(0.0, wexice0 - xm2), wexice0)
+        heatr = jnp.where(lens, hm - HFUS * (wexice0 - excess + wice0 - ice) / dtime, heatr)
+        liq = jnp.where(changing, jnp.maximum(0.0, wmass0 - ice - excess), wliq0)
+    else:
+        excess = jnp.zeros_like(wice0)
+        liq = jnp.where(changing, jnp.maximum(0.0, wmass0 - ice), wliq0)
 
     # The heat left over moves the temperature away from the freezing point
     feedback = jnp.where(top, 1.0 - (1.0 - frac_h2osfc) * fact * dhsdT, 1.0)
@@ -528,13 +571,13 @@ def phase_change(
     if derivative == "stabilized":
         # Levels frozen down to their supercooled water: the derivatives of the state whose
         # liquid water is the supercooled water of the temperature after the change
-        limited = freeze & (wmass0 >= supercool) & (wmass0 - supercool < wice0 - xm)
+        limited = freeze & (water0 >= supercool) & (water0 - supercool < wice0 - xm)
 
         def after(temperature):
             """Temperature after the change if the level kept the supercooled water of
             ``temperature`` as liquid; that water."""
             keeps = supercooled_water(temperature, watsat, sucsat, bsw, dz)
-            return tfrz + fact * (hm - HFUS * (wice0 - (wmass0 - keeps)) / dtime) / feedback, keeps
+            return tfrz + fact * (hm - HFUS * (wice0 - (water0 - keeps)) / dtime) / feedback, keeps
 
         def bisect(bounds, _):
             low, high = bounds
@@ -553,7 +596,7 @@ def phase_change(
         slope = jax.lax.stop_gradient(slope)
         consistent_t = root - (residual - jax.lax.stop_gradient(residual)) / slope
         consistent_liq = after(consistent_t)[1]
-        consistent_ice = wmass0 - consistent_liq
+        consistent_ice = water0 - consistent_liq
 
         def with_rule(value, consistent):
             # the bracket is exactly zero: the value is the routine's own
@@ -570,8 +613,19 @@ def phase_change(
     def add(total, x):
         return total + x, None
 
-    xmf, _ = jax.lax.scan(
-        add, HFUS * qflx_snomelt, jnp.where(changing, HFUS * (wice0 - ice) / dtime, 0.0)
-    )
+    own = jnp.where(changing, HFUS * (wice0 - ice) / dtime, 0.0)
+    if has_excess:
+
+        def add_both(total, x):
+            return total + x[0] + x[1], None
+
+        melted = jnp.where(changing, HFUS * (wexice0 - excess) / dtime, 0.0)
+        xmf, _ = jax.lax.scan(add_both, HFUS * qflx_snomelt, (own, melted))
+        exice_subs = jnp.where(changing, jnp.maximum(0.0, (wexice0 - excess) / denice), 0.0)
+    else:
+        xmf, _ = jax.lax.scan(add, HFUS * qflx_snomelt, own)
+        exice_subs = jnp.zeros_like(wice0)
     imelt = jnp.where(melting, 1, jnp.where(freezing, 2, 0))
-    return PhaseChange(t, liq, ice, h2osno, snow_depth, qflx_snomelt, xmf, imelt)
+    return PhaseChange(
+        t, liq, ice, h2osno, snow_depth, qflx_snomelt, xmf, imelt, excess, exice_subs
+    )

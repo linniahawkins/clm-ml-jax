@@ -1,0 +1,281 @@
+module test_excess_ice
+
+  ! Drivers of CLM's routines with excess ice (use_excess_ice), for a vegetated column
+  ! without snow layers:
+  !
+  ! soil_therm_prop_excess_ice: SoilThermProp with excess ice, the levels thickened by it as
+  !   SoilTemperature thickens them before the call.
+  ! phase_change_excess_ice: Phasechange_beta with excess ice, the levels thickened in the
+  !   same way.
+  ! soil_water_fractions_excess_ice: SetSoilWaterFractions with excess ice.
+  !
+  ! The thickening is copied from SoilTemperatureMod.F90::SoilTemperature (the block
+  ! "Vertical coordinates adjustment for excess ice calculations", a column of the soil land
+  ! unit); the levels are put back after each call, as SoilTemperature does.
+
+  use funit
+  use shr_kind_mod, only : r8 => shr_kind_r8
+  use unittestSubgridMod, only : bounds
+  use unittestTimeManagerMod, only : unittest_timemgr_setup, unittest_timemgr_teardown
+  use clm_varcon, only : denice
+  use clm_varpar, only : nlevgrnd, nlevsno, nlevmaxurbgrnd
+  use ColumnType, only : col
+  use SoilTemperatureMod, only : Phasechange_beta, SoilThermProp
+  use SoilHydrologyMod, only : SetSoilWaterFractions
+  use HarnessColumnMod, only : harness_column_type, harness_column_setup, &
+       harness_column_teardown, harness_nlevsoi, harness_nlevgrnd
+  use HarnessIOMod, only : open_cases, open_output, begin_case, put
+
+  implicit none
+
+  @TestCase
+  type, extends(TestCase) :: TestExcessIce
+     type(harness_column_type) :: column
+     integer :: dtime                     ! the model step the column is set up with (s)
+     real(r8), allocatable :: dz_0(:), z_0(:), zi_0(:)  ! the levels before the thickening
+   contains
+     procedure :: setUp
+     procedure :: tearDown
+     procedure :: set_step
+     procedure :: thicken
+     procedure :: restore
+  end type TestExcessIce
+
+contains
+
+  subroutine setUp(this)
+    class(TestExcessIce), intent(inout) :: this
+    this%dtime = 1800
+    call harness_column_setup(this%column, dtime=this%dtime, nbedrock=harness_nlevsoi)
+  end subroutine setUp
+
+  subroutine tearDown(this)
+    class(TestExcessIce), intent(inout) :: this
+    call harness_column_teardown(this%column)
+  end subroutine tearDown
+
+  subroutine set_step(this, dtime)
+    class(TestExcessIce), intent(inout) :: this
+    integer, intent(in) :: dtime
+
+    if (dtime /= this%dtime) then
+       call unittest_timemgr_teardown()
+       call unittest_timemgr_setup(dtime=dtime)
+       this%dtime = dtime
+    end if
+  end subroutine set_step
+
+  subroutine thicken(this, excess_ice)
+    ! Copied from SoilTemperatureMod.F90::SoilTemperature (one column of the soil land unit)
+    class(TestExcessIce), intent(inout) :: this
+    real(r8), intent(in) :: excess_ice(1:nlevmaxurbgrnd)
+    integer :: c, j
+
+    c = this%column%c
+    this%dz_0 = col%dz(c,-nlevsno+1:nlevmaxurbgrnd)
+    this%zi_0 = col%zi(c,-nlevsno+0:nlevmaxurbgrnd)
+    this%z_0 = col%z(c,-nlevsno+1:nlevmaxurbgrnd)
+    col%dz(c,1:nlevmaxurbgrnd) = col%dz(c,1:nlevmaxurbgrnd) + excess_ice(1:nlevmaxurbgrnd) / denice
+    do j = 1, nlevmaxurbgrnd
+       col%zi(c,j) = col%zi(c,j) + sum(excess_ice(1:j)) / denice
+       col%z(c,j) = (col%zi(c,j-1) + col%zi(c,j)) * 0.5_r8
+    end do
+  end subroutine thicken
+
+  subroutine restore(this)
+    class(TestExcessIce), intent(inout) :: this
+    integer :: c
+
+    c = this%column%c
+    col%dz(c,-nlevsno+1:nlevmaxurbgrnd) = this%dz_0
+    col%zi(c,-nlevsno+0:nlevmaxurbgrnd) = this%zi_0
+    col%z(c,-nlevsno+1:nlevmaxurbgrnd) = this%z_0
+  end subroutine restore
+
+  @Test
+  subroutine drive_soil_therm_prop_excess_ice(this)
+    class(TestExcessIce), intent(inout) :: this
+    integer :: nbedrock
+    real(r8) :: h2osfc, h2osno_no_layers
+    real(r8), dimension(harness_nlevgrnd) :: t_soisno, h2osoi_liq, h2osoi_ice, excess_ice, &
+         watsat, tkmg, tkdry, csol
+    real(r8) :: excess(1:nlevmaxurbgrnd)
+    real(r8) :: tk(bounds%begc:bounds%endc,-nlevsno+1:nlevmaxurbgrnd)
+    real(r8) :: cv(bounds%begc:bounds%endc,-nlevsno+1:nlevmaxurbgrnd)
+    real(r8) :: tk_h2osfc(bounds%begc:bounds%endc)
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ nbedrock, h2osfc, h2osno_no_layers, t_soisno, h2osoi_liq, h2osoi_ice, &
+         excess_ice, watsat, tkmg, tkdry, csol
+
+    call open_cases('soil_therm_prop_excess_ice', nin, found)
+    if (.not. found) return
+    call open_output('soil_therm_prop_excess_ice', nout)
+    c = this%column%c
+    i = 0
+    associate(column => this%column, &
+         soilstate => this%column%soilstate_inst, &
+         temperature => this%column%temperature_inst, &
+         wsb => this%column%water_inst%waterstatebulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       col%snl(c) = 0
+       col%nbedrock(c) = nbedrock
+       soilstate%watsat_col(c,:) = watsat
+       soilstate%tkmg_col(c,:) = tkmg
+       soilstate%tkdry_col(c,:) = tkdry
+       soilstate%csol_col(c,:) = csol
+       temperature%t_soisno_col(c,1:nlevgrnd) = t_soisno
+       wsb%h2osoi_liq_col(c,1:nlevgrnd) = h2osoi_liq
+       wsb%h2osoi_ice_col(c,1:nlevgrnd) = h2osoi_ice
+       wsb%excess_ice_col(c,:) = 0._r8
+       wsb%excess_ice_col(c,1:nlevgrnd) = excess_ice
+       wsb%h2osfc_col(c) = h2osfc
+       wsb%h2osno_no_layers_col(c) = h2osno_no_layers
+       wdb%frac_sno_eff_col(c) = 0._r8
+       excess(:) = wsb%excess_ice_col(c,1:nlevmaxurbgrnd)
+
+       call this%thicken(excess)
+       call SoilThermProp(bounds, column%num_urbanc, column%filter_urbanc, &
+            column%num_hydrologyc, column%filter_hydrologyc, tk, cv, tk_h2osfc, &
+            column%urbanparams_inst, temperature, wsb, wdb, soilstate)
+
+       call begin_case(nout, i)
+       call put(nout, 'dz', col%dz(c,1:nlevgrnd))
+       call put(nout, 'z', col%z(c,1:nlevgrnd))
+       call put(nout, 'zi', col%zi(c,1:nlevgrnd))
+       call put(nout, 'thk', soilstate%thk_col(c,1:nlevgrnd))
+       call put(nout, 'tk', tk(c,1:nlevgrnd))
+       call put(nout, 'cv', cv(c,1:nlevgrnd))
+       call this%restore()
+    end do
+    wsb%excess_ice_col(c,:) = 0._r8
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_soil_therm_prop_excess_ice
+
+  @Test
+  subroutine drive_phase_change_excess_ice(this)
+    ! As drive_phase_change of test_frozen_soil.pf, with excess ice in the soil levels.
+    class(TestExcessIce), intent(inout) :: this
+    integer :: dtime
+    real(r8) :: dhsdT, frac_h2osfc, h2osno_no_layers, snow_depth
+    real(r8), dimension(harness_nlevsoi) :: t_soisno, h2osoi_liq, h2osoi_ice, excess_ice, &
+         watsat, sucsat, bsw, fact
+    real(r8) :: excess(1:nlevmaxurbgrnd)
+    real(r8) :: dhsdT_col(bounds%begc:bounds%endc)
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ dtime, dhsdT, frac_h2osfc, h2osno_no_layers, snow_depth, t_soisno, &
+         h2osoi_liq, h2osoi_ice, excess_ice, watsat, sucsat, bsw, fact
+
+    call open_cases('phase_change_excess_ice', nin, found)
+    if (.not. found) return
+    call open_output('phase_change_excess_ice', nout)
+    c = this%column%c
+    i = 0
+    associate(column => this%column, &
+         soilstate => this%column%soilstate_inst, &
+         temperature => this%column%temperature_inst, &
+         wsb => this%column%water_inst%waterstatebulk_inst, &
+         wfb => this%column%water_inst%waterfluxbulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_step(dtime)
+       col%snl(c) = 0
+       soilstate%watsat_col(c,1:harness_nlevsoi) = watsat
+       soilstate%sucsat_col(c,1:harness_nlevsoi) = sucsat
+       soilstate%bsw_col(c,1:harness_nlevsoi) = bsw
+       temperature%t_soisno_col(c,:) = 285._r8
+       temperature%t_soisno_col(c,1:harness_nlevsoi) = t_soisno
+       temperature%fact_col(c,:) = 1.e-3_r8
+       temperature%fact_col(c,1:harness_nlevsoi) = fact
+       wsb%h2osoi_liq_col(c,:) = 0._r8
+       wsb%h2osoi_ice_col(c,:) = 0._r8
+       wsb%h2osoi_liq_col(c,1:harness_nlevsoi) = h2osoi_liq
+       wsb%h2osoi_ice_col(c,1:harness_nlevsoi) = h2osoi_ice
+       wsb%excess_ice_col(c,:) = 0._r8
+       wsb%excess_ice_col(c,1:harness_nlevsoi) = excess_ice
+       wsb%h2osno_no_layers_col(c) = h2osno_no_layers
+       wdb%snow_depth_col(c) = snow_depth
+       wdb%frac_sno_eff_col(c) = 0._r8
+       wdb%frac_h2osfc_col(c) = frac_h2osfc
+       wdb%snomelt_accum_col(c) = 0._r8
+       dhsdT_col(:) = dhsdT
+       excess(:) = wsb%excess_ice_col(c,1:nlevmaxurbgrnd)
+
+       call this%thicken(excess)
+       call Phasechange_beta(bounds, column%num_hydrologyc, column%filter_hydrologyc, &
+            dhsdT_col, soilstate, wsb, wdb, wfb, column%energyflux_inst, temperature)
+
+       call begin_case(nout, i)
+       call put(nout, 't_soisno', temperature%t_soisno_col(c,1:harness_nlevsoi))
+       call put(nout, 'h2osoi_liq', wsb%h2osoi_liq_col(c,1:harness_nlevsoi))
+       call put(nout, 'h2osoi_ice', wsb%h2osoi_ice_col(c,1:harness_nlevsoi))
+       call put(nout, 'excess_ice', wsb%excess_ice_col(c,1:harness_nlevsoi))
+       call put(nout, 'exice_subs', wdb%exice_subs_col(c,1:harness_nlevsoi))
+       call put(nout, 'imelt', real(temperature%imelt_col(c,1:harness_nlevsoi), r8))
+       call put(nout, 'xmf', temperature%xmf_col(c))
+       call put(nout, 'h2osno_no_layers', wsb%h2osno_no_layers_col(c))
+       call put(nout, 'qflx_snomelt', wfb%qflx_snomelt_col(c))
+       call this%restore()
+    end do
+    wsb%h2osno_no_layers_col(c) = 0._r8
+    wsb%excess_ice_col(c,:) = 0._r8
+    temperature%t_soisno_col(c,:) = 285._r8
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_phase_change_excess_ice
+
+  @Test
+  subroutine drive_soil_water_fractions_excess_ice(this)
+    class(TestExcessIce), intent(inout) :: this
+    real(r8), dimension(harness_nlevsoi) :: h2osoi_liq, h2osoi_ice, excess_ice, watsat
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ h2osoi_liq, h2osoi_ice, excess_ice, watsat
+
+    call open_cases('soil_water_fractions_excess_ice', nin, found)
+    if (.not. found) return
+    call open_output('soil_water_fractions_excess_ice', nout)
+    c = this%column%c
+    i = 0
+    associate(column => this%column, &
+         soilstate => this%column%soilstate_inst, &
+         soilhydrology => this%column%soilhydrology_inst, &
+         wsb => this%column%water_inst%waterstatebulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       soilstate%watsat_col(c,1:harness_nlevsoi) = watsat
+       wsb%h2osoi_liq_col(c,1:harness_nlevsoi) = h2osoi_liq
+       wsb%h2osoi_ice_col(c,1:harness_nlevsoi) = h2osoi_ice
+       wsb%excess_ice_col(c,:) = 0._r8
+       wsb%excess_ice_col(c,1:harness_nlevsoi) = excess_ice
+
+       call SetSoilWaterFractions(bounds, column%num_hydrologyc, column%filter_hydrologyc, &
+            soilhydrology, soilstate, wsb)
+
+       call begin_case(nout, i)
+       call put(nout, 'eff_porosity', soilstate%eff_porosity_col(c,1:harness_nlevsoi))
+       call put(nout, 'icefrac', soilhydrology%icefrac_col(c,1:harness_nlevsoi))
+    end do
+    wsb%excess_ice_col(c,:) = 0._r8
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_soil_water_fractions_excess_ice
+
+end module test_excess_ice

@@ -386,7 +386,13 @@ def step_options(run):
             root_conductance=run.config.soil.root_conductance,
             root_biomass=run.config.soil.root_biomass,
             freeze_thaw=bool(run.config.soil.water == "predicted" and run.config.soil.freeze_thaw),
+            excess_ice=bool(
+                run.config.soil.water == "predicted"
+                and run.config.soil.freeze_thaw
+                and run.config.soil.excess_ice
+            ),
             phase_change_derivative=run.config.numerics.phase_change_derivative,
+            soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
             ),
@@ -419,6 +425,17 @@ def simulation(run) -> Simulation:
             "reader": TowerReader(sources, gi, run.run_file.forcing.meteorology.snowfall),
             "land_fn": None,
         }
+    clm_start = None
+    if run.run_file.initial_conditions.source == "clm_restart":
+        from clm_ml.io.clm_restart import read_clm_restart
+
+        g = run.domain.gridcells
+        clm_start = read_clm_restart(
+            run.path(run.run_file.initial_conditions.clm_restart_file),
+            g.latitude, g.longitude, exact=run.is_grid,
+        )  # fmt: skip
+        gi = np.asarray(run.domain.patches.gridcell_index, dtype=int)
+        parts["first"]["tsoi"] = clm_start.t_soisno[gi]
     options, opts, _ = step_options(run)
     if opts.mlcan_to_clm != 0:
         raise NotImplementedError("mlcan_to_clm = 1 (fluxes passed to CLM) is not supported")
@@ -474,8 +491,94 @@ def simulation(run) -> Simulation:
                     + f"of every soil column; not given for {missing[:5]}"
                     + ("" if run.is_grid else f" (domain.yaml towers.<name>.soil.{key})")
                 )
-        sim.state0 = initial_soil_water(sim, parts["first"].get("ice_fraction"))
+        if clm_start is None:
+            sim.state0 = initial_soil_water(sim, parts["first"].get("ice_fraction"))
+        else:
+            sim.state0 = initial_soil_from_clm_restart(sim, clm_start)
+        # a run continued from its own restart takes the excess ice from that restart
+        if options.excess_ice and run.run_file.initial_conditions.source != "restart":
+            sim.state0 = initial_excess_ice(run, sim, clm_start)
+        elif clm_start is not None and clm_start.has_excess_ice:
+            dropped = clm_start.excess_ice[np.asarray(sim.gridcell_index, dtype=int)]
+            if np.any(dropped > 0.0):
+                print(
+                    "note: the CLM restart holds excess ice (up to "
+                    f"{float(np.max(np.sum(dropped, axis=1))):.0f} kg m-2 in a column) and "
+                    "model.yaml soil.excess_ice is false: it is not part of this run"
+                )
     return sim
+
+
+def initial_excess_ice(run, sim: Simulation, clm_start=None):
+    """``sim``'s initial state with excess ice: a CLM restart's ``EXCESS_ICE`` when the run
+    starts from one that holds it; otherwise CLM's cold start from the excess ice
+    concentration of ``run.yaml`` ``initial_conditions.excess_ice_file`` in the levels that
+    are frozen at the start (:func:`clm_ml.io.excess_ice.cold_start_excess_ice`)."""
+    from clm_ml.io.excess_ice import cold_start_excess_ice, excess_ice_concentration
+    from clm_ml.setup.soil import soil_layers
+
+    n_soil = sim.options.n_soil
+    gi = np.asarray(sim.gridcell_index, dtype=int)
+    soil = sim.state0.soil
+    if clm_start is not None and clm_start.has_excess_ice:
+        excess = clm_start.excess_ice[gi][:, :n_soil]
+    else:
+        path = run.run_file.initial_conditions.excess_ice_file
+        if path is None:
+            raise ConfigError(
+                "model.yaml soil.excess_ice needs run.yaml initial_conditions.excess_ice_file "
+                "(CLM's exice_init dataset) unless the run starts from a CLM restart with "
+                "EXCESS_ICE"
+            )
+        g = run.domain.gridcells
+        conc = excess_ice_concentration(run.path(path), g.latitude, g.longitude)[gi]
+        _, _, zi = soil_layers()
+        excess = cold_start_excess_ice(
+            conc, soil.temperature, np.asarray(sim.constants.dz), np.asarray(zi)[1:],
+            np.asarray(sim.constants.nbedrock), n_soil,
+        )  # fmt: skip
+    return sim.state0._replace(soil=soil._replace(excess_ice=np.asarray(excess, dtype=float)))
+
+
+def initial_soil_from_clm_restart(sim: Simulation, columns):
+    """``sim``'s initial state with the soil water of a CLM restart (``columns``:
+    :class:`clm_ml.io.clm_restart.ClmRestartColumns` per gridcell): each patch takes its
+    gridcell's liquid water, ice, water table and ponded water; with soil that freezes also
+    the frost table and the perched water table (diagnosed from the state where the file
+    has none). Without freeze and thaw the ice is counted as liquid water (the water is
+    kept; the tables stay 0). The snowpack is not read: no snow on the ground."""
+    from clm_ml.processes.drainage import perched_water_table
+
+    gi = np.asarray(sim.gridcell_index, dtype=int)
+    n_soil = sim.options.n_soil
+    liq = columns.h2osoi_liq[gi][:, :n_soil]
+    ice = columns.h2osoi_ice[gi][:, :n_soil]
+    soil = sim.state0.soil
+    fields = dict(
+        water_table_depth=columns.zwt[gi].astype(float),
+        surface_water=columns.h2osfc[gi].astype(float),
+    )
+    if not sim.options.freeze_thaw:
+        fields["liquid_water"] = liq + ice
+        return sim.state0._replace(soil=soil._replace(**fields))
+    frost, perched = columns.frost_table[gi].copy(), columns.zwt_perched[gi].copy()
+    missing = ~(np.isfinite(frost) & np.isfinite(perched))
+    if missing.any():
+        k = sim.constants
+        interfaces = np.concatenate([np.zeros((gi.size, 1)), np.asarray(k.zi)[:, :n_soil]], axis=1)
+        diagnosed = jax.vmap(perched_water_table)(
+            *(jnp.asarray(x) for x in (np.asarray(soil.temperature)[:, :n_soil], liq, ice,
+                                       fields["water_table_depth"],
+                                       np.asarray(k.watsat)[:, :n_soil],
+                                       np.asarray(k.dz)[:, :n_soil],
+                                       np.asarray(k.z)[:, :n_soil], interfaces))
+        )  # fmt: skip
+        frost = np.where(missing, np.asarray(diagnosed[0]), frost)
+        perched = np.where(missing, np.asarray(diagnosed[1]), perched)
+    fields.update(
+        liquid_water=liq, ice=ice, frost_table_depth=frost, perched_water_table_depth=perched
+    )
+    return sim.state0._replace(soil=soil._replace(**fields))
 
 
 def initial_soil_water(sim: Simulation, ice_fraction=None):

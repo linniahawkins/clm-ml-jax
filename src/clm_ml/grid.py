@@ -30,12 +30,15 @@ What the loader takes from the surface data:
   ``forc_hgt_u_patch = forc_hgt_u + z0m + displa``, ``Sa_z = 30 m`` in CLM's data
   atmosphere), with ``z0mr`` and ``displar`` the PFT's ``z0m_to_height_ratio`` and
   ``displacement_to_height_ratio`` in params.yaml (e.g. the built-in ``clm6``).
-- **Soil column** (one per patch, ``soil.columns: per_patch``): the top level of
-  ``PCT_SAND``, ``PCT_CLAY``, ``ORGANIC``; ``SOIL_COLOR``; ``zbedrock``; for predicted soil
-  water ``FMAX`` (the largest saturated fraction) and ``SLOPE`` (degrees). Organic matter
-  is capped at CLM-ml's ``organic_max`` (130 kg m-3): CLM caps the organic fraction at 1
-  (``om_frac = min(organic / organic_max, 1)``), CLM-ml's setup formula has no cap (its
-  towers never exceed it), and some peat soils of the surface data reach 318 kg m-3.
+- **Soil column** (one per patch, ``soil.columns: per_patch``): ``PCT_SAND``, ``PCT_CLAY``,
+  ``ORGANIC`` of every surface-data layer, mapped to the soil levels as CLM maps them
+  (``grid.soil_texture: layers``, the default; :func:`clm_ml.setup.soil.texture_profile`),
+  or the top layer for every level (``top_layer``); ``SOIL_COLOR``; ``zbedrock``; for
+  predicted soil water ``FMAX`` (the largest saturated fraction) and ``SLOPE`` (degrees).
+  Organic matter is capped at CLM-ml's ``organic_max`` (130 kg m-3): CLM caps the organic
+  fraction at 1 (``om_frac = min(organic / organic_max, 1)``), CLM-ml's setup formula has
+  no cap (its towers never exceed it), and some peat soils of the surface data reach
+  318 kg m-3.
 - **Root biomass**: not in a CLM surface dataset (CLM has no fine-root biomass in
   satellite-phenology mode); ``grid.root_biomass`` for every patch (default 500 g m-2, the
   value of every CLM-ml forest tower). Leaf and stem area profiles: the PFT defaults.
@@ -93,6 +96,11 @@ class GridSection:
         "global",
         "The gridcells used: global, or those in a box {lat: [south, north], "
         "lon: [west, east]}.",
+    )
+    soil_texture: Literal["layers", "top_layer"] = option(
+        "layers",
+        "Sand, clay and organic matter of the soil levels: layers (each level from the "
+        "surface-data layer at its depth, as CLM) or top_layer (the top layer at every level).",
     )
     root_biomass: float = option(500.0, "Root biomass of every patch (g m-2).")
     forcing_height: float = option(
@@ -254,6 +262,12 @@ def load_grid_domain(
         htop, hbot = monthly("MONTHLY_HEIGHT_TOP"), monthly("MONTHLY_HEIGHT_BOT")
         sand, clay = at_cells("PCT_SAND", 0), at_cells("PCT_CLAY", 0)
         organic = np.minimum(at_cells("ORGANIC", 0), ORGANIC_MAX)  # CLM: om_frac <= 1
+        layers = None
+        if section.soil_texture == "layers":  # (cells, surface-data layers), top to bottom
+            layers = tuple(
+                np.ma.filled(ds.variables[name][:], np.nan)[:, rows, cols].T.astype(float)
+                for name in ("PCT_SAND", "PCT_CLAY", "ORGANIC")
+            )
         color = np.ma.filled(ds.variables["SOIL_COLOR"][:], 0)[rows, cols].astype(int)
         zbed = np.ma.filled(ds.variables["zbedrock"][:], np.nan)[rows, cols].astype(float)
 
@@ -329,16 +343,21 @@ def load_grid_domain(
         bedrock_depth=zbed[g_of],
         max_saturated_fraction=fmax[g_of],
         slope=slope[g_of],
+        sand_percent_layers=None if layers is None else layers[0][g_of],
+        clay_percent_layers=None if layers is None else layers[1][g_of],
+        organic_matter_layers=None if layers is None else layers[2][g_of],
     )
     domain = Domain(gridcells, patches, columns, towers={})
     missing = params.missing_for(sorted(set(pft.tolist())))
     if missing:
         raise ConfigError(f"params: no value for {missing[:5]} (used by the domain)")
     bad_soil = (sand + clay <= 0.0) | ~np.isfinite(sand + clay + organic + zbed)
+    if layers is not None:
+        bad_soil |= ~np.all(np.isfinite(layers[0] + layers[1] + layers[2]), axis=1)
     if bad_soil.any():
         raise ConfigError(
             f"{surf}: {int(bad_soil.sum())} gridcells have no top-level sand/clay, organic "
-            f"matter or bedrock depth, e.g. {names[int(np.flatnonzero(bad_soil)[0])]}"
+            f"matter or bedrock depth (or a layer without them), e.g. {names[int(np.flatnonzero(bad_soil)[0])]}"
         )
     c = config.canopy_layers
     if isinstance(c.layer_counts, str):

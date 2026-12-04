@@ -42,15 +42,15 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
 | O8 | Minimum plant area protects radiation only for clumping above ~0.55 | science issue | after 8 | M |
 | O9 | Frozen soil: all prescribed soil water is liquid (with predicted soil water it freezes and thaws as an option: `soil.freeze_thaw`, Phase 12, decisions 152-167) | science issue | prescribed runs, and the default: open | M |
-| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153) | science issue | after Phase 12 | M |
+| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153; planned as Phase 14, `snow_plan.md`) | science issue | Phase 14 | M |
 | O11 | Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs) | science issue | after 8 | M |
-| O12 | Initial state from monthly means, not a spun-up restart (grid runs) | science issue | after 8 | M |
+| O12 | Initial state from monthly means, not a spun-up restart (grid runs; a CLM restart start decided for Phase 13, decision 172) | science issue | Phase 13 | M |
 | O13 | Forcing height fixed at setup; CLM6 uses Meier2022 roughness (varies with LAI) | science issue | after 8 | M |
 | O14 | Very short canopies (down to 5 mm) not filtered | science issue | after 8 | M |
 | O15 | Wet needleleaf canopies: large latent heat with CLM6's `dleaf` | science issue | after 8 | M |
 | O16 | CO₂ profile reset covers the wrong levels (no effect today) | science issue (latent) | after 8 | M |
 | O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
-| O88 | One soil texture per column; CLM's soil varies with depth (towers: closed by decision 137; grids: open) | science issue | grids: after Phase 10 | M |
+| O88 | One soil texture per column; CLM's soil varies with depth (towers: decision 137; grids: decisions 171, 173) | science issue | closed | M |
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
@@ -83,11 +83,14 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
 | O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | behaviour to decide | after Phase 10 | M |
-| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8) | bug or known difference, not diagnosed | after Phase 10 | M |
+| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | bug, not diagnosed | to bisect Phases 1-5 | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
-| O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
-| O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
-| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing) | robustness, not diagnosed | after Phase 12 | I |
+| O93 | ~~US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots; with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less~~ (closed 2026-12-04: decision 180, the GPP difference is expected) | science question | closed | M |
+| O94 | ~~CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (found in Phase 12.5)~~ (closed 2026-12-04: decision 180, CLM's scheme and the stabilized derivative kept) | science question | closed | M |
+| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
+| O96 | ~~CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved)~~ (closed 2026-12-04: decision 180, kept as CLM) | science question | closed | M |
+| O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177; left on scratch for now, decision 180) | maintainer decision | deferred | M |
+| O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the forward model is kinked by the overflow of a level perched brim-full on the ice (a smoothed derivative, decision 179); some porosity derivatives still off (documented, to come back to: decision 180) | robustness, mostly addressed | deferred | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -277,6 +280,11 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   temperature drift over the first weeks.
 - **Now:** as G11.
 - **Next:** spin-up procedure (restarts exist since 7.5) or a CLM restart reader.
+- **2026-12-03, Phase 13 (decisions 172, 174, 177):** grid runs (and towers) can start from a
+  CLM restart's natural column (`initial_conditions.source: clm_restart`): on the January
+  globe 1.2 % of the patches exchange more than 300 W m⁻² of phase-change heat in a step of
+  day 1, against 24 % from monthly means (33 % in Phase 12). Which restart file: O97.
+  Still open: the spin-up of CLM-ML itself (a recipe with its own restarts, decision 172).
 - **Source:** `global_input.md` issue 6, G11.
 
 ### O13. Forcing height fixed at setup; CLM6 roughness is Meier2022
@@ -348,6 +356,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   equals CLM at every level. **Still open for grids:** grid runs take the surface dataset's
   top level (`grid.py`); the same mapping could serve them (a change of global results, the
   maintainer's decision).
+- **Closed for grids 2026-12-03 (decisions 171, 173):** grid runs take every surface-data
+  layer by default (`grid.soil_texture: layers`), equal to CLM's properties on the f09 globe.
 - **Source:** Phase 10 step 10.1 (US-MMS set up), 2026-11-24.
 
 ### O89. Canopy interception counts unused layer slots
@@ -872,6 +882,15 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Next:** find the change that introduced it (bisect the May 2007 run), then decide
   whether it is a defect or a recorded departure (for example the wetted fraction or the
   minimum plant area, which this configuration sets as Fortran).
+- **2026-12-03 (Phase 13, decision 168):** the column is below 0.9999 at Phase 8a (`e915db1`,
+  0.999862) and on `main` (0.999854), and Phase 5's and Phase 6's logs already record 0.99984
+  (`git show 7b08168`). The original translation passed: its own May 2007 outputs, committed
+  in March 2026 (`94e1ba6`, `src/output_files/JAX_outputs_05_2007_31days`), correlate at
+  0.999979 in this column and at least 0.999979 in every flux column. So the drop came in
+  the modernization's Phases 1-5 (2026-10). A rerun of the original code (commit `92f85ba`)
+  takes 10 s per step (4 hours for May) and was stopped at 88 % with its output unwritten.
+- **Next:** bisect Phases 1-5 (the runner interface changes several times in that range;
+  each run is 15 min to 4 hours), then decide whether it is a defect.
 - **Source:** Phase 10 step 10.8, 2026-11-25.
 
 ### O92. A run stops at the first 31 December
@@ -903,6 +922,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 10 step 10.8 (the five-year run at US-MMS), 2026-11-25.
 
 ### O93. CLM-ML's transpiration hardly responds to the 2012 drought at US-MMS
+- **Closed 2026-12-04** (decision 180): the maintainer: the GPP difference is expected (the
+  stomata and xylem are CLM-ml's); CLM's roots stay the default. The text below is the record.
 - **Kind:** science question · **Target:** after Phase 10 · **Decides:** M
 - **What:** in July 2012 CLM's latent heat falls to 59 W m⁻² (from 96 in June); CLM-ML's
   stays at 92, with CLM's soil water and with its own predicted soil water alike: the
@@ -953,6 +974,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   not in the repository: `git show 495442e:experiments/us_mms_2012/README.md`).
 
 ### O94. CLM's phase change overshoots where a level freezes to its supercooled water
+- **Closed 2026-12-04** (decision 180): CLM's scheme is kept, with the stabilized derivative
+  rule as the default. The text below is the record.
 - **Kind:** science question · **Target:** after Phase 12 · **Decides:** M
 - **What:** `Phasechange_beta` takes the liquid water that may stay unfrozen at the
   temperature *before* the change, freezes the rest, and then warms the level with the heat
@@ -977,7 +1000,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   test_golden_frozen_sequences.py`.
 
 ### O95. Padding with predicted soil water: equal to round-off, not bit for bit
-- **Kind:** robustness, not diagnosed · **Target:** after Phase 12 · **Decides:** I
+- **Kind:** robustness, diagnosed · **Target:** the maintainer's choice · **Decides:** M
 - **What:** a tower run with two padding patches on a padding gridcell (`execution.
   patch_count`, `gridcell_count`) gives the unpadded run's results bit for bit with
   prescribed soil water (`tests/regression/test_patch_padding.py`). With predicted soil
@@ -990,6 +1013,129 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   than a single column; the hydrology's own sums are sequential.
 - **Found:** Phase 12 step 12.8, while testing padding with freezing soil
   (`tests/regression/test_frozen_soil.py`, which compares to round-off).
+- **Diagnosis (Phase 13, 2026-12-03, probes in `/glade/derecho/scratch/linnia/tmp/p13/`,
+  no code change):** the likely cause above is ruled out. At the first step (CHATS,
+  predicted soil water, without freezing) 45 outputs differ by 1e-11 to 1e-13 (relative),
+  but the initial state, the constants and the soil water potential the canopy sees are
+  identical; the first differences are inside the canopy's sub-steps (leaf sensible heat),
+  whose code is the same with prescribed soil water, which is bit for bit under padding.
+  `root_zone_by_conductance` and `soil_resistance` compiled alone give the same bits for one
+  column and for a batch of four; the Richards solver already runs its fixed-length loop.
+  So the difference comes from how XLA compiles the whole step for the two batch sizes
+  (fusion of the canopy's arithmetic with the larger program), not from an order of sums in
+  the model's code. Not fixed: a fix would mean controlling XLA's fusion (or making each
+  sum and product order-independent), out of proportion to a 1e-13 effect; padded runs stay
+  equal to round-off, as tested.
+
+### O96. CLM's excess ice melt counts the melt twice when a level's own ice runs out
+- **Closed 2026-12-04** (decision 180): kept as CLM has it. The text below is the record.
+- **Kind:** science question (possible defect in CLM) · **Target:** after Phase 13 · **Decides:** M
+- **What:** in `Phasechange_beta` (CTSM 5.4), once a melting level's own ice is gone, its excess
+  ice melts by `xm2 = xm − h2osoi_ice`, and `h2osoi_ice` is then 0, so by the whole step's melt
+  `xm`, though part of `xm` already melted the level's own ice. More ice melts than the heat
+  allows; the heat left over is negative and cools the level below freezing; energy is
+  conserved. `xm − wice0` (the melt left after the own ice) looks intended.
+- **Measured (CLM's Fortran, the 320 golden cases of decision 175):** in 236 levels both melt
+  in one step; 206 end below freezing (down to −22 K in idealized cases); the extra melt is
+  4.4 kg m⁻² (median).
+- **Now:** CLM's arithmetic (decision 175).
+- **Options:** keep CLM's; or melt the excess ice by what is left (`xm − wice0`), a departure
+  from CLM; or ask CTSM's developers.
+- **Source:** Phase 13 step 13.4, 2026-12-03.
+
+### O97. Which CLM restart starts the globe
+- **Deferred 2026-12-04** (decision 180): the restart stays on scratch for now.
+- **Kind:** maintainer decision · **Target:** Phase 13 · **Decides:** M
+- **What:** decision 172 chose CTSM's `initdata` restart `ctsm53n04ctsm52028_f09_g17_
+  BgcCrop_exice_hist.clm60.r.2000-01-01.nc` (permanent storage). Its land mask is older than
+  the grid's (the grid takes `landmask` from the history of `wetlands.n04.ctsm5.4.044_
+  f09BgcCrop_flat_174_Hist`): 452 of the 14 346 gridcells (2 116 patches, 3 %; coastal, median
+  land fraction 6 %) have no column in it, and a run from it stops with an error naming them.
+- **Options:** (1) copy a restart of the CLM run the grid uses (`rest/1995-01-01-00000` or
+  `2005-01-01-00000`, 12 GB, on scratch) to permanent storage and start from it: every
+  gridcell matches, same CTSM version as the soil histories (decision 177 used 1995);
+  (2) keep the `initdata` file and start the 452 gridcells from monthly means (a code change;
+  a mixed start); (3) the scratch restart as it is (may be purged).
+- **Recommendation:** (1).
+- **Source:** Phase 13 step 13.6, 2026-12-03.
+
+### O98. Gradient windows with the defaults of predicted soil water or with excess ice
+- **Deferred 2026-12-04** (decision 180): documented as it is; to come back to later.
+- **Kind:** robustness, diagnosed · **Target:** the maintainer's · **Decides:** M
+- **What:** the review (decision 178) asked for a gradient test with the defaults (CLM's
+  roots, freezing) and excess ice. In the cold CHATS windows of
+  `test_gradient_accuracy_frozen_soil.py`, exact forward derivatives disagree with central
+  finite differences: with CLM's roots and no excess ice the thawing morning agrees and the
+  freezing night does not (derivatives of 1e2-5e4, finite differences changing sign between
+  steps of 1e-5 and 2e-5: the signature of O94); with excess ice both windows disagree by
+  factors of 1.2-3 (mostly with respect to porosity, ice and liquid water at the start).
+- **Next:** compare the exact with the stabilized rule in these windows (they are equal
+  unless a level freezes down to its supercooled water); if they differ, choose windows
+  without that freezing or compare the stabilized rule as the three-day test does; if they
+  do not, look for an error in the derivative with excess ice.
+- **Diagnosed (probes 2 and 3, same folder, no code change):**
+  - *CLM's roots, no excess ice, freezing night:* the exact and stabilized rules differ (38
+    entries, up to 123 %): a level freezes down to its supercooled water. O94; the window is
+    unsuitable for exact derivatives with these settings (test design).
+  - *With excess ice (either roots):* the two rules are identical (not O94), and the
+    derivative is right: sweeping porosity over ±1e-4 (relative, 81 points) the outputs have
+    no jumps but their local slope changes all along the sweep (phase-change heat −1.6 to
+    +5.9; ice at the end −0.26 to +0.20); the exact derivative is the local slope at the
+    centre. The forward model with excess ice in freezing soil is piecewise, with many small
+    kinks; a finite difference of 1e-5 crosses several. Without excess ice the same sweep is
+    smooth (exact derivative = fitted slope to 6 digits).
+- **The switch (probe 4, 2026-12-03):** the level just above the first level with excess ice
+  (the 6th, 0.32-0.48 m) is held exactly at saturation: the excess ice below fills the pores,
+  water perches on it, and CLM's hard caps hold the level brim-full. As porosity moves by
+  1e-6 (relative) the caps switch on and off at one step or another: the saturation cap of
+  the thermal conductivity (`min(1, satw)`) flips beside every kink (20 of 20 in the thawing
+  morning, 17 of 17 in the freezing night); the likely others are the overflow of water
+  above the pore space in the drainage (`min(eff_porosity dz, liq)`) and the perched water
+  table at 90 % saturation (not separated by the probe). Nothing else changes state: no
+  level freezes or thaws, none sits at 0 °C, none is at its supercooled limit, the Richards
+  sub-steps and the frost and water tables do not change.
+- **Built (decision 179):** probe 5 separated the caps: softening the overflow of water above
+  the pore space (drainage step 3) removes the kinks, the conductivity's cap does not matter.
+  `numerics.soil_overflow_derivative: smoothed` (default) gives that limit's derivative a
+  rounded corner; with it the derivatives follow the trend of the forward values (within
+  25 % for 95 % of the entries, at most about 3 times off).
+- **Still off with the smoothed rule (probe 6, 2026-12-03):** the largest differences from
+  the trend (least-squares slope over ±1e-4 relative changes; 8 inputs × 7 outputs per
+  window), all through the soil's water and ice:
+
+  | Window | Derivative | Smoothed | Trend | Exact |
+  |---|---|---|---|---|
+  | thawing morning | ice at the end / porosity | −0.036 | +0.025 | +0.189 |
+  | thawing morning | phase-change heat / porosity | +2.14 | +1.10 | −1.49 |
+  | thawing morning | ice at the end / liquid water at the start | −0.105 | −0.133 | |
+  | thawing morning | phase-change heat / ice at the start | +2.79 | +3.29 | |
+  | freezing night | liquid water at the end / porosity | +0.060 | +0.014 | −0.183 |
+  | freezing night | ice at the end / porosity | +0.118 | +0.164 | +0.360 |
+  | freezing night | phase-change heat / porosity | −2.29 | −3.15 | −6.86 |
+  | freezing night | phase-change heat / ice at the start | −2.83 | −2.31 | |
+
+  The derivatives with respect to porosity are the worst, and one has the wrong sign (a small
+  one: ice at the end on the thawing morning). The smoothed rule is much nearer the trend than
+  the exact one in each case, and right in sign in all but that one.
+- **Likely reasons (not separated):** porosity moves the limit itself (the level's capacity),
+  not only the water against it, and enters the other switches of a brim-full level that the
+  smoothing does not touch: the perched water table, found where saturation crosses 90 %
+  (`perched_water_table`, by interpolation between levels); the ice fraction and effective
+  porosity (`min(watsat, ice volume)`, `max(0.01, watsat − ice volume)`); the supercooled
+  water (proportional to porosity) in the phase change. A trend over ±1e-4 also includes
+  curvature that a derivative at one point does not see.
+- **What it means for use:** forward values are unaffected. Gradients with respect to
+  porosity (and to the water and ice at the start) in freezing soil with excess ice are
+  indicative within a factor of about 3, occasionally of the wrong sign when small; the
+  other inputs (hydraulic conductivity, `b`, suction, ice impedance, Vcmax) follow the trend.
+  For a calibration of porosity in permafrost, check gradients against finite changes of the
+  size the calibration will take.
+- **Next, if wanted:** a probe softening each of the remaining switches in turn (as probe 5
+  did for the overflow), to see which carries the porosity derivatives.
+- **Open:** whether that matters for calibration in
+  permafrost (the maintainer's); a gradient test of the defaults in windows where it can be
+  compared (e.g. a thaw, or without excess ice outside a freezing night).
+- **Source:** probes `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe*.py`, 2026-12-03.
 
 ## 4. Housekeeping and repository organization (8a)
 

@@ -15,8 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged) and 131-179 by the
-  soil work (being merged in a series of PRs): the next is 180.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 181.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -46,8 +45,8 @@ Guidance for Claude (and other contributors) working in this repository.
   `phase9/docs`): a clean-up of comments and documents (decision 128) and a small
   documentation site for colleagues (decision 129; Sphinx in `docs/`, GitHub Pages from
   `main`). No release or version tag yet. Open work: `docs/design/open_items.md`.
-- **Phase 10, predicted soil water** (closed 2026-11-25, branch `phase10/soil_water`, not
-  merged yet; O64): a code translation of CLM's soil water (`ctsm5.4.004`), judged by
+- **Phase 10, predicted soil water** (closed 2026-11-25; merged to `main`
+  2026-12-04 with Phases 11-13; O64): a code translation of CLM's soil water (`ctsm5.4.004`), judged by
   agreement with CLM's Fortran on idealized sweeps, not by observations (decisions
   131-149). The option `model.yaml` `soil.water: predicted` (the default `prescribed` is
   bit for bit unchanged): the Richards solver with CLM's adaptive sub-steps
@@ -61,25 +60,22 @@ Guidance for Claude (and other contributors) working in this repository.
   commit `495442e` has them). Corrected on the way: canopy
   interception counted unused layer slots (decision 146); a run stopped at the first 31
   December (decision 149). The plan document is in git history
-  (`git show 0e8e907:docs/design/soil_water_plan.md`). Left open: O93 (CLM-ML barely
-  responds to the 2012 drought at US-MMS; under discussion), O91 (the May 2007 Fortran
+  (`git show 0e8e907:docs/design/soil_water_plan.md`). Left open: O91 (the May 2007 Fortran
   comparison fails in one column, as on `main`), O90 (end-of-run restarts), and what the
   predicted mode lacks (O64). CPU jobs on P93300041.
-- **Phase 11, drought response** (closed 2026-11-25, branch `phase11/drought_response`,
-  built on `phase10/soil_water`; O93): with predicted soil water the canopy sees the soil levels weighted by their
+- **Phase 11, drought response** (closed 2026-11-25; O93): with predicted soil water the canopy sees the soil levels weighted by their
   conductance (CLM's root water potential) and the roots can redistribute water
   (`soil.root_redistribution`); prescribed runs keep CLM-ml v2's weighting (decision 150).
   Options `soil.root_conductance: clm_ml | clm` and `soil.root_biomass: prescribed |
   from_leaf_area`, with CLM's four root parameters in `params.yaml` (decision 151): with
   CLM's roots US-MMS follows CLM through the 2012 drought (July latent heat 55 W m⁻²
   against CLM's 59; 92 before).
-  Both options default to CLM-ml's. The US-MMS experiment folder is outside the
-  repository (`/glade/work/linnia/phase10_us_mms/from_repo_495442e`). Left open (O93):
-  July GPP falls less than CLM's (the stomata and the xylem are CLM-ml's); the five years
-  and the globe were not run with CLM's roots.
-- **Phase 12, frozen soil** (closed 2026-11-26, branch `phase12/frozen_soil`, built on
-  `phase11/drought_response`; O9): soil water that freezes and thaws, an option of
-  predicted soil water (`model.yaml` `soil.freeze_thaw`, off by default; decisions
+  Both options defaulted to CLM-ml's; CLM's since Phase 13 (decision 169). The US-MMS experiment folder is outside the
+  repository (`/glade/work/linnia/phase10_us_mms/from_repo_495442e`). July GPP falls less
+  than CLM's (the stomata and the xylem are CLM-ml's): expected, O93 closed (decision 180).
+  The five years and the globe were not run with CLM's roots.
+- **Phase 12, frozen soil** (closed 2026-11-26; O9): soil water that freezes and thaws, an option of
+  predicted soil water (`model.yaml` `soil.freeze_thaw`, on by default since Phase 13; decisions
   152-167). A translation of CLM (`ctsm5.4.004`), judged against CLM's Fortran: the phase
   change with supercooled water (`processes/soil.py::phase_change`, CLM's routine called in
   place by the harness), the frost table, the perched water table and its drainage
@@ -97,7 +93,22 @@ Guidance for Claude (and other contributors) working in this repository.
   runs: US-MMS 2010-2014 and the 1° globe (decision 167); outputs in
   `/glade/work/linnia/phase12_us_mms/`. The plan is in git history
   (`git show 6d1f41b:docs/design/frozen_soil_plan.md`). Left open: O9 (prescribed runs, the
-  default, the canopy's side), O10 (snowpack), O94.
+  default, the canopy's side), O10 (snowpack); O94 closed, CLM's scheme kept (decision 180).
+- **Phase 13, the rest of the soil** (closed 2026-12-03; decisions 168-179): grid runs take the soil of every surface-data
+  layer (`domain.yaml` `grid.soil_texture: layers`, default; equal to CLM's properties on the
+  whole globe); runs can start from a CLM restart's natural column (`run.yaml`
+  `initial_conditions.source: clm_restart`; the January globe starts nearly balanced, O12);
+  CLM's excess ice (`model.yaml` `soil.excess_ice`, off by default; the levels thickened in
+  the heat solve as CLM; cold start from CLM's 0.125° dataset; restart format 9); with
+  predicted soil water CLM's roots and freeze and thaw are now the defaults (decisions 169,
+  176). Excess ice is tested against CLM's Fortran with the harness (driver
+  `test_excess_ice.pf`). Closed: O96 (CLM melts excess ice twice when a level's own ice runs
+  out; kept as CLM, decision 180). Left open: O97 (which CLM restart for the globe; left on
+  scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
+  diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
+  (`git show 5cf9a21:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack), not
+  started. A colleague's JAX port of CLM5.0 (`gentine/cesm-jax`) is a reference and
+  cross-check for Phase 14, not imported code.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.

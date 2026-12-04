@@ -78,16 +78,23 @@ def _level_below(x: Array) -> Array:
     return jnp.concatenate([x[1:], x[-1:]])
 
 
-def soil_water_fractions(h2osoi_ice: Array, watsat: Array, dz: Array) -> tuple[Array, Array]:
+def soil_water_fractions(
+    h2osoi_ice: Array, watsat: Array, dz: Array, excess_ice: Array | None = None
+) -> tuple[Array, Array]:
     """Fraction of the pore space filled with ice, and the effective porosity (the porosity
     less the ice volume, at least 0.01), of each level.
 
     ``h2osoi_ice``: (n,) ice (kg m⁻²); ``watsat``: (n,) porosity; ``dz``: (n,) thickness (m).
-    CLM's excess ice (ice beyond the pore space, which thickens a level) is not included.
+    ``excess_ice``: (n,) CLM's excess ice (kg m⁻²; ice beyond the pore space, which thickens
+    the level and counts with the level's own ice); ``None``: none.
 
     Fortran reference: SoilHydrologyMod.F90::SetSoilWaterFractions.
     """
-    vol_ice = jnp.minimum(watsat, h2osoi_ice / (dz * denice))
+    if excess_ice is None:
+        vol_ice = jnp.minimum(watsat, h2osoi_ice / (dz * denice))
+    else:
+        dz_ext = dz + excess_ice / denice
+        vol_ice = jnp.minimum(watsat, (h2osoi_ice + excess_ice) / (dz_ext * denice))
     return jnp.minimum(1.0, vol_ice / watsat), jnp.maximum(0.01, watsat - vol_ice)
 
 

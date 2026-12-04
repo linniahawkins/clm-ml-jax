@@ -90,9 +90,11 @@ for p in range(d.n_patches):
     c = d.columns
     towers[f"P{{p}}"] = {{"latitude": float(d.gridcells.latitude[g]), "longitude": float(d.gridcells.longitude[g]),
         "measurement_height": float(d.patches.measurement_height[p]),
-        "soil": {{"texture": {{"given_as": "percentages", "sand_percent": float(c.sand_percent[p]),
-                              "clay_percent": float(c.clay_percent[p])}},
-                 "organic_matter": float(c.organic_matter[p]), "color_class": int(c.color_class[p]),
+        "soil": {{"texture": {{"given_as": "layers",
+                              "sand_percent_layers": [float(x) for x in c.sand_percent_layers[p]],
+                              "clay_percent_layers": [float(x) for x in c.clay_percent_layers[p]]}},
+                 "organic_matter": [float(x) for x in c.organic_matter_layers[p]],
+                 "color_class": int(c.color_class[p]),
                  "bedrock_depth": float(c.bedrock_depth[p]),
                  "max_saturated_fraction": float(c.max_saturated_fraction[p]),
                  "slope": float(c.slope[p])}},
@@ -288,3 +290,50 @@ def test_thin_layers_keep_minimum_plant_area(tmp_path):
     assert 200.0 < t_min and t_max < 330.0, out
     added = out.split("stem area added max by patch")[1].split("]")[0]
     assert max(float(x) for x in added.strip(" [").split(",")) > 0.0, out
+
+
+#: CLM's soil properties of every level (single precision) in the first history file of the
+#: CLM run whose land mask the grid runs use
+CLM_SOIL = f"{HIST}.1850-01.nc"
+
+SOIL_SCRIPT = """
+import sys
+from pathlib import Path
+ROOT = Path({root!r}); sys.path.insert(0, str(ROOT / "src")); sys.path.insert(0, str(ROOT))
+import numpy as np, jax
+jax.config.update("jax_enable_x64", True)
+from tests.regression.test_grid_setup import grid_run_files
+from clm_ml.experiment import load_experiment
+from clm_ml import driver
+tmp = Path({tmp!r})
+run = load_experiment(grid_run_files(tmp, {region}, "2000-07-01T00:00"))
+sim = driver.simulation(run)
+c = sim.constants
+g = run.domain.gridcells.grid_index[np.asarray(run.domain.patches.gridcell_index)]
+np.savez(tmp / "soil.npz", watsat=np.asarray(c.watsat), sucsat=np.asarray(c.sucsat),
+         bsw=np.asarray(c.bsw), hksat=np.asarray(c.hksat), row=g[:, 0], col=g[:, 1],
+         organic=np.asarray(run.domain.columns.organic_matter_layers))
+print("saved")
+"""
+
+
+@needs_data
+@pytest.mark.skipif(not Path(CLM_SOIL).exists(), reason="CLM history with soil properties absent")
+def test_grid_soil_levels_equal_clm(tmp_path):
+    """With ``grid.soil_texture: layers`` (the default) every soil level of a grid run has
+    CLM's porosity, saturated suction, Clapp-Hornberger b and saturated conductivity (CLM's
+    ``WATSAT``, ``SUCSAT``, ``BSW``, ``HKSAT``, single precision): the surface-data layers
+    mapped to the levels as CTSM maps them. Gridcells of the Hudson Bay lowlands, whose peat
+    changes with depth and exceeds ``organic_max`` in places."""
+    import netCDF4
+    import numpy as np
+
+    _python(SOIL_SCRIPT.format(root=str(ROOT), tmp=str(tmp_path),
+                               region={"lat": [54.0, 56.0], "lon": [-88.0, -84.0]}))  # fmt: skip
+    ours = np.load(tmp_path / "soil.npz")
+    assert ours["organic"].max() > 130.0 and np.ptp(ours["organic"], axis=1).max() > 10.0
+    with netCDF4.Dataset(CLM_SOIL) as h:
+        for name in ("watsat", "sucsat", "bsw", "hksat"):
+            clm = np.ma.filled(h[name.upper()][:20], np.nan)[:, ours["row"], ours["col"]].T
+            mine = np.abs(ours[name][:, :20])  # CLM-ml's suction is negative, CLM's positive
+            np.testing.assert_allclose(mine, clm, rtol=2e-7, err_msg=name)

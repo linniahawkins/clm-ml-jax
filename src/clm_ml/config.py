@@ -241,6 +241,20 @@ class NumericsOptions:
         "derivative.",
         "",
     )
+    soil_overflow_derivative: Literal["smoothed", "exact"] = option(
+        "smoothed",
+        "Derivative of the overflow of water above a soil level's pore space to the level "
+        "above (CLM's hard limit; gradients only; forward results are the same either way; "
+        "used with predicted soil water). A level held "
+        "brim-full, typically water perched on frozen soil or on excess ice, flips between "
+        "overflowing and not as its inputs change by tiny amounts: the forward values are "
+        "then piecewise with many small kinks, and the exact derivative (the slope of one "
+        "piece) can be several times off the trend over a change of 1e-4. smoothed: the "
+        "derivative of the limit with its corner rounded over 0.05 mm of water (no cost), "
+        "an approximation: not the exact derivative of the forward values next to the "
+        "limit. exact: the exact derivative.",
+        "Not in CLM.",
+    )
     checkpoint_steps: bool = option(
         True,
         "Recompute each step when taking gradients instead of storing its intermediate values "
@@ -370,13 +384,13 @@ class SoilOptions:
         "the water table are part of the model state, moved by CLM's soil hydrology "
         "(runoff, infiltration, the Richards equation, drainage) from the canopy's "
         "throughfall, soil evaporation and root uptake; the forcing gives only the soil "
-        "water at the start. Without a snowpack; unfrozen unless freeze_thaw is set. Needs "
+        "water at the start. Without a snowpack; freezes and thaws unless freeze_thaw is false. Needs "
         "each tower's soil.max_saturated_fraction and soil.slope in domain.yaml (grids: "
         "FMAX and SLOPE of the surface data).",
         "Not in CLM-ml v2: CLM's soil hydrology (CTSM 5.4).",
     )
     freeze_thaw: bool = option(
-        False,
+        True,
         "With predicted soil water. false: all soil water is liquid (as CLM-ml v2), and snow "
         "reaching the ground enters the soil as liquid water at once. true: soil water "
         "freezes and thaws as in CLM (the ice is part of the model state, the soil stays at "
@@ -389,6 +403,17 @@ class SoilOptions:
         "Not in CLM-ml v2: CLM's phase change and perched water table (CTSM 5.4).",
         when={"water": "predicted"},
     )
+    excess_ice: bool = option(
+        False,
+        "With soil that freezes. true: CLM's excess ice (use_excess_ice): ice beyond the "
+        "pore space, in permafrost from 0.5 m down to the bedrock, which thickens the soil "
+        "levels, adds to their heat capacity and conductivity and fills their pores. It "
+        "only melts (its water joins the level's liquid water, the ground subsides); it "
+        "never forms again. At the start: a CLM restart's EXCESS_ICE, or CLM's cold start "
+        "from run.yaml initial_conditions.excess_ice_file in frozen levels.",
+        "Not in CLM-ml v2: CLM's excess ice (CTSM 5.4, on in its clm6_0 physics).",
+        when={"freeze_thaw": True},
+    )
     root_redistribution: bool = option(
         True,
         "With predicted soil water the canopy sees the soil levels weighted by their "
@@ -400,7 +425,7 @@ class SoilOptions:
         when={"water": "predicted"},
     )
     root_conductance: Literal["clm_ml", "clm"] = option(
-        "clm_ml",
+        "clm",
         "How easily each soil level gives water to the roots (predicted soil water). clm_ml: "
         "CLM-ml's soil and root resistances (Bonan et al. 2014; the root's by its biomass "
         "and params.yaml root_resistivity). clm: CLM's (CTSM 5.4 plant hydraulics): the "
@@ -411,7 +436,7 @@ class SoilOptions:
         when={"water": "predicted"},
     )
     root_biomass: Literal["prescribed", "from_leaf_area"] = option(
-        "prescribed",
+        "from_leaf_area",
         "The fine root biomass (predicted soil water). prescribed: the patch's root_biomass "
         "(domain.yaml), constant, as CLM-ml. from_leaf_area: CLM's without its carbon "
         "cycle, leaf area index / sla_top x root_to_leaf_ratio x 2 g biomass per g carbon "
@@ -535,7 +560,7 @@ class ModelConfig:
             and k not in ("numerics.checkpoint_steps", "numerics.checkpoint_substeps",
                           "numerics.table_search", "numerics.solver_loops",
                           "numerics.water_stress_derivative", "numerics.obukhov_derivative",
-                          "numerics.phase_change_derivative")
+                          "numerics.phase_change_derivative", "numerics.soil_overflow_derivative")
             and not (k == "processes.photosynthesis.temperature_acclimation"
                      and self.processes.photosynthesis.temperature_acclimation == "run_mean")
         ]  # fmt: skip
