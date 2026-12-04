@@ -57,9 +57,27 @@ def models():
     work = Path(tempfile.mkdtemp())
     tower, history = _cold_files(work / "inputs")
 
-    def model(rule):
+    import netCDF4
+
+    exice = work / "exice.nc"  # an excess ice concentration of 0.2 everywhere
+    with netCDF4.Dataset(exice, "w") as ds:
+        ds.createDimension("time", 1)
+        ds.createDimension("lat", 2)
+        ds.createDimension("lon", 2)
+        ds.createVariable("lat", "f8", ("lat",))[:] = [-90.0, 90.0]
+        ds.createVariable("lon", "f8", ("lon",))[:] = [0.0, 180.0]
+        ds.createVariable("EXICE", "f8", ("time", "lat", "lon"))[:] = 0.2
+
+    def model(rule, defaults=False):
+        # the windows were made for CLM-ml's roots; ``defaults``: the defaults of predicted
+        # soil water (CLM's roots), with excess ice
+        soil = {"water": "predicted", "freeze_thaw": True}
+        if defaults:
+            soil["excess_ice"] = True
+        else:
+            soil.update(root_conductance="clm_ml", root_biomass="prescribed")
         folder = make_experiment(
-            work / rule,
+            work / (rule + ("_defaults" if defaults else "")),
             namelist=ROOT / "data" / "namelists" / "nl.CHATS7.1day",
             run={
                 "time": {"length": "3 days"},
@@ -67,24 +85,21 @@ def models():
                     "meteorology": {"files": [str(tower)], "snowfall": "by_temperature"},
                     "clm_history": {"file": str(history)},
                 },
+                "initial_conditions": {"excess_ice_file": str(exice)},
             },
-            model={
-                "soil": {
-                    "water": "predicted",
-                    "freeze_thaw": True,
-                    "root_conductance": "clm_ml",
-                    "root_biomass": "prescribed",
-                }
-            },
+            model={"soil": soil},
             domain=lambda d: d["towers"]["CHATS7"]["soil"].update(SURFACE),
         )
         overrides = [
             "model.numerics.water_stress_derivative=exact",
+            f"model.numerics.soil_overflow_derivative={'smoothed' if defaults else 'exact'}",
             f"model.numerics.phase_change_derivative={rule}",
         ]
         return Model.from_experiment(load_experiment(folder, overrides))
 
-    return {rule: model(rule) for rule in ("exact", "stabilized")}
+    models = {rule: model(rule) for rule in ("exact", "stabilized")}
+    models["defaults"] = model("stabilized", defaults=True)
+    return models
 
 
 def _values(model, first: int, steps: int):
@@ -133,7 +148,8 @@ def _values(model, first: int, steps: int):
 def test_derivatives_match_finite_differences(models, window):
     zero, eye = jnp.zeros(len(INPUTS)), jnp.eye(len(INPUTS))
     derivatives = {}
-    for rule, model in models.items():
+    for rule in ("exact", "stabilized"):
+        model = models[rule]
         values = _values(model, WINDOWS[window], 10)
         jvp = jax.jit(jax.vmap(lambda d, f=values: jax.jvp(f, (zero,), (d,))[1]))
         derivatives[rule] = np.asarray(jvp(eye))  # (input, output)
@@ -156,11 +172,46 @@ def test_derivatives_match_finite_differences(models, window):
         assert abs(ad[INPUTS.index(name), heat]) > 1e-3, name
 
 
+@pytest.mark.parametrize("window", list(WINDOWS))
+def test_derivatives_with_the_default_settings_follow_the_trend(models, window):
+    """The defaults of predicted soil water (CLM's roots, which keep frozen levels and lower
+    their conductivity by the ice; the stabilized phase change and the smoothed overflow of
+    saturated levels) with excess ice below 0.5 m (CLM's cold start, a concentration of 0.2).
+    Water perches brim-full on the excess ice, and the forward values are piecewise with
+    many small kinks: a finite difference of 1e-5 crosses several. The derivatives are
+    compared with the trend of the forward values instead (the least-squares slope over
+    changes of the input of ±1e-4): within 25 % for 90 % of the entries (the exact
+    derivatives: 89 %, the worst 6 to 13 times off; the smoothed: at most about 3 times)."""
+    model = models["defaults"]
+    state = model.initial_state()
+    assert float(state.soil.excess_ice.sum()) > 0.0  # the cold start put excess ice
+    zero, eye = jnp.zeros(len(INPUTS)), jnp.eye(len(INPUTS))
+    values = _values(model, WINDOWS[window], 10)
+    ad = np.asarray(jax.jit(jax.vmap(lambda d: jax.jvp(values, (zero,), (d,))[1]))(eye))
+    assert np.isfinite(ad).all()
+    run = jax.jit(values)
+    hs = np.linspace(-1e-4, 1e-4, 21)
+    trend = np.array(
+        [
+            [np.polyfit(hs, [float(np.asarray(run(h * eye[i]))[o]) for h in hs], 1)[0]
+             for o in range(len(OUTPUTS))]
+            for i in range(len(INPUTS))
+        ]
+    )  # fmt: skip
+    size = 1e-6 * (1.0 + np.abs(np.asarray(run(zero))))[None, :]
+    relative = np.abs(ad - trend) / (np.abs(trend) + size)
+    assert np.mean(relative <= 0.25) >= 0.9, np.mean(relative <= 0.25)
+    assert relative.max() < 5.0, relative.max()
+    # the phase change responds to the ice (by day and by night)
+    heat = OUTPUTS.index("soil_phase_change_heat")
+    assert abs(ad[INPUTS.index("ice"), heat]) > 1e-3
+
+
 def test_three_day_gradient_is_bounded_with_the_stabilized_rule(models):
     zero, eye = jnp.zeros(len(INPUTS)), jnp.eye(len(INPUTS))
     gradient = {}
-    for rule, model in models.items():
-        values = _values(model, 1, 143)
+    for rule in ("exact", "stabilized"):
+        values = _values(models[rule], 1, 143)
         gradient[rule] = np.asarray(jax.jit(jax.jacrev(values))(zero)).T  # (input, output)
         run = jax.jit(values)
     stabilized, exact = gradient["stabilized"], gradient["exact"]

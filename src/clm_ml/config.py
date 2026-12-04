@@ -241,6 +241,20 @@ class NumericsOptions:
         "derivative.",
         "",
     )
+    soil_overflow_derivative: Literal["smoothed", "exact"] = option(
+        "smoothed",
+        "Derivative of the overflow of water above a soil level's pore space to the level "
+        "above (CLM's hard limit; gradients only; forward results are the same either way; "
+        "used with predicted soil water). A level held "
+        "brim-full, typically water perched on frozen soil or on excess ice, flips between "
+        "overflowing and not as its inputs change by tiny amounts: the forward values are "
+        "then piecewise with many small kinks, and the exact derivative (the slope of one "
+        "piece) can be several times off the trend over a change of 1e-4. smoothed: the "
+        "derivative of the limit with its corner rounded over 0.05 mm of water (no cost), "
+        "an approximation: not the exact derivative of the forward values next to the "
+        "limit. exact: the exact derivative.",
+        "Not in CLM.",
+    )
     checkpoint_steps: bool = option(
         True,
         "Recompute each step when taking gradients instead of storing its intermediate values "
@@ -546,7 +560,7 @@ class ModelConfig:
             and k not in ("numerics.checkpoint_steps", "numerics.checkpoint_substeps",
                           "numerics.table_search", "numerics.solver_loops",
                           "numerics.water_stress_derivative", "numerics.obukhov_derivative",
-                          "numerics.phase_change_derivative")
+                          "numerics.phase_change_derivative", "numerics.soil_overflow_derivative")
             and not (k == "processes.photosynthesis.temperature_acclimation"
                      and self.processes.photosynthesis.temperature_acclimation == "run_mean")
         ]  # fmt: skip

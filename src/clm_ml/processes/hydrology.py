@@ -99,6 +99,7 @@ def soil_hydrology(
     pond=None,
     excess_ice: Array | None = None,
     fixed_trials: int | None = None,
+    soil_overflow_derivative: str = "exact",
 ) -> SoilHydrology:
     """One model step of the soil hydrology of a column.
 
@@ -142,6 +143,8 @@ def soil_hydrology(
             of the levels; it does not move and is not part of the balance (only the phase
             change melts it). None: none.
         fixed_trials: see :func:`clm_ml.processes.soil_water.soil_water_movement`.
+        soil_overflow_derivative: the derivative of the overflow of saturated levels
+            (``drainage.subsurface_drainage``'s ``overflow_derivative``).
 
     The water balance error is the change of soil water, ice and pond over the step minus
     (water reaching the ground + dew and frost − evaporation and sublimation − root uptake
@@ -251,6 +254,7 @@ def soil_hydrology(
         params.n_baseflow,
         params.aq_sp_yield_min,
         params.e_ice,
+        overflow_derivative=soil_overflow_derivative,
     )
 
     ground = 1.0 - frac_h2osfc

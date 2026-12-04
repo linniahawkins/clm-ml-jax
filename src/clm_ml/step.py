@@ -91,6 +91,8 @@ class StepOptions(NamedTuple):
     excess_ice: bool = False
     #: "stabilized" | "exact": the derivative of the freezing (soil.phase_change)
     phase_change_derivative: str = "stabilized"
+    #: "smoothed" | "exact": the derivative of the overflow of saturated soil levels
+    soil_overflow_derivative: str = "smoothed"
     #: with predicted soil water, the functions of each soil level's soil-to-root
     #: conductance (model.yaml soil.root_conductance; plant_hydraulics.ROOT_CONDUCTANCE)
     root_conductance: str = "clm_ml"
@@ -571,6 +573,7 @@ def step(
                 zwt_perched=state.soil.perched_water_table_depth, pond=pond,
                 excess_ice=None if excess is None else change.excess_ice,
                 fixed_trials=options.richards_trials,
+                soil_overflow_derivative=options.soil_overflow_derivative,
             )  # fmt: skip
             soil_state = SoilState(
                 temperature=t_soil_new,
@@ -613,6 +616,7 @@ def step(
                 jnp.maximum(ground_evaporation, 0.0), ground_evaporation,
                 jnp.maximum(-ground_evaporation, 0.0), root_uptake, *soil_constants,
                 fixed_trials=options.richards_trials,
+                soil_overflow_derivative=options.soil_overflow_derivative,
             )  # fmt: skip
             soil_state = state.soil._replace(
                 temperature=t_soil_new,

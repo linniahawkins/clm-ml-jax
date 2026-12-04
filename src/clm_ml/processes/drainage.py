@@ -39,6 +39,9 @@ SAT_LEV = float(np.float32(0.9))
 WATMIN = 0.01
 #: Deepest water table (m).
 ZWT_MAX = 80.0
+#: Width (mm of water) over which the smoothed derivative of the overflow of a saturated
+#: level rounds its corner (``subsurface_drainage``, ``overflow_derivative="smoothed"``).
+OVERFLOW_WIDTH = 0.05
 
 
 def _sequential_sum(x: Array) -> Array:
@@ -270,6 +273,8 @@ def subsurface_drainage(
     n_baseflow,
     aq_sp_yield_min,
     e_ice,
+    *,
+    overflow_derivative: str = "exact",
 ) -> SubsurfaceDrainage:
     """Drain the saturated zone over a model step and restore the bounds of the soil water.
 
@@ -298,6 +303,14 @@ def subsurface_drainage(
         nbedrock: number of levels above the bedrock.
         topo_slope: topographic slope (degrees); dtime: model step (s).
         baseflow_scalar, n_baseflow, aq_sp_yield_min, e_ice: CLM parameters.
+        overflow_derivative (static): the derivative of step 3 (forward values are the same
+            either way). ``"exact"``: that of the hard limit ``max(water - capacity, 0)``.
+            ``"smoothed"``: that of ``w log(1 + exp((water - capacity)/w))`` with ``w`` =
+            :data:`OVERFLOW_WIDTH`, the limit with its corner rounded over 0.05 mm. A level
+            held brim-full (water perched on frozen soil or on excess ice) flips between
+            overflowing and not as its inputs change by tiny amounts, which makes the
+            forward values piecewise with many small kinks; the smoothed derivative follows
+            their trend. Not in CLM.
 
     Not translated: CLM's branch for a rising water table. It needs water flowing in from a
     neighbouring column, which only hillslope columns have.
@@ -362,7 +375,16 @@ def subsurface_drainage(
     def pass_up(from_below, row):
         liq_k, capacity_k = row
         liq_k = liq_k + from_below
-        return jnp.maximum(liq_k - capacity_k, 0.0), jnp.minimum(capacity_k, liq_k)
+        over, kept = jnp.maximum(liq_k - capacity_k, 0.0), jnp.minimum(capacity_k, liq_k)
+        if overflow_derivative == "smoothed":
+            # the values are the hard limit's; the derivative is the rounded limit's
+            soft = OVERFLOW_WIDTH * jnp.logaddexp((liq_k - capacity_k) / OVERFLOW_WIDTH, 0.0)
+            over = jax.lax.stop_gradient(over) + (soft - jax.lax.stop_gradient(soft))
+            soft_kept = liq_k - soft
+            kept = jax.lax.stop_gradient(kept) + (soft_kept - jax.lax.stop_gradient(soft_kept))
+        elif overflow_derivative != "exact":
+            raise ValueError(f"overflow derivative {overflow_derivative!r}: exact or smoothed")
+        return over, kept
 
     to_top, liq_lower = jax.lax.scan(
         pass_up, jnp.zeros((), liq.dtype), (liq[1:], capacity[1:]), reverse=True

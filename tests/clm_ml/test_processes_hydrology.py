@@ -298,3 +298,27 @@ def test_hydrology_gradients_are_finite_and_match_finite_differences():
                 forward[:, k], np.asarray(fd), rtol=2e-3, atol=1e-7 * scale,
                 err_msg=f"{name}, input {k}",
             )  # fmt: skip
+
+
+def test_smoothed_overflow_derivative_changes_no_value_and_rounds_the_limit():
+    """``overflow_derivative="smoothed"`` (``numerics.soil_overflow_derivative``): the forward
+    values are the hard limit's, bit for bit; the derivative of a level's water with respect
+    to its own water is that of the rounded limit: 1 well below the pore space, 0 well above
+    it, and in between at the limit (the exact derivative jumps from 1 to 0 there)."""
+    watsat, _, sucsat, bsw = _soil()
+
+    def drain(liq, rule):
+        out = drainage.subsurface_drainage(
+            liq, jnp.zeros(NLEVSOI), 8.5, 0.0, watsat, watsat, sucsat, bsw, DZ, ZI,
+            NLEVSOI, 5.0, 1800.0, *PARAMS[jnp.asarray([4, 5, 6, 0])], overflow_derivative=rule,
+        )  # fmt: skip
+        return out.h2osoi_liq
+
+    capacity = np.asarray(watsat * DZ * 1.0e3)
+    for over in (-5.0, -1e-3, 0.0, 1e-3, 5.0):  # level 6's water against its pore space
+        liq = jnp.asarray(_liquid(0.6)).at[6].set(capacity[6] + over)
+        exact, smooth = drain(liq, "exact"), drain(liq, "smoothed")
+        np.testing.assert_array_equal(np.asarray(exact), np.asarray(smooth))
+        d = np.asarray(jax.jacfwd(lambda x: drain(x, "smoothed"))(liq))[6, 6]
+        expected = 1.0 / (1.0 + np.exp(over / drainage.OVERFLOW_WIDTH))
+        np.testing.assert_allclose(d, expected, rtol=1e-6, atol=1e-12)

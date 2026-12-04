@@ -1395,6 +1395,29 @@ phase change and thermal properties are caught by the golden tests) and these, n
   not be caught).
 Source: review reports of 2026-12-03 (probes in `/glade/derecho/scratch/linnia/tmp/review13/`).
 
+**179. A smoothed derivative of the overflow of saturated soil levels (`numerics.soil_overflow_derivative`)**
+2026-12-03 · Phase 13 (review, O98) · maintainer · in force · Departure from Fortran: no (gradients only)
+`numerics.soil_overflow_derivative: smoothed | exact` (default `smoothed`; not in CLM): the
+derivative of step 3 of `drainage.subsurface_drainage` (water above a level's pore space passed
+to the level above, CLM's hard limit `max(water - capacity, 0)`) is that of the limit with its
+corner rounded over 0.05 mm of water (`w log(1 + exp((water - capacity)/w))`); forward values
+are the hard limit's, bit for bit (as `water_stress_derivative` and `phase_change_derivative`).
+Reason: with excess ice the level above the ice lenses is held brim-full (water perches on
+them) and flips between overflowing and not as inputs change by tiny amounts; the forward
+values become piecewise with many small kinks and the exact derivative is the slope of one
+piece. Probes (O98): softening this limit removes the kinks, the thermal conductivity's
+saturation cap does not matter. In the cold CHATS windows with the defaults and excess ice the
+smoothed derivative is within 25 % of the trend of the forward values (least-squares slope over
+±1e-4) for 95-96 % of the entries (exact: 89 %) and at most about 3 times off (exact: 6 to 13);
+what remains are derivatives with respect to porosity, which moves the capacity itself and
+enters other switches of a brim-full level (the thawing morning's ice at the end: −0.036
+against a trend of 0.025; the table and the likely reasons in O98). Tests: a unit test (values
+unchanged, the rounded limit's derivative); the gradient tier's window with the defaults
+compares with the trend (`test_gradient_accuracy_frozen_soil.py`); the older windows keep the
+exact rule.
+Source: maintainer, 2026-12-03 ("use soil_overflow_derivative"); probes
+`/glade/derecho/scratch/linnia/tmp/p13/graddef/probe{4,5,6}.py`.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

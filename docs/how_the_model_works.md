@@ -346,7 +346,11 @@ What differs is mostly how the code is written. The few science departures are l
   (`run.yaml` `initial_conditions.excess_ice_file`) in the levels frozen at the start.
   CLM's code melts more excess ice than the heat allows in the step a level's own ice
   runs out (the level ends below freezing; energy is conserved); kept as CLM has it
-  (open item O96).
+  (open item O96). Water perches brim-full on the ice lenses, and CLM's limit on water
+  above a level's pore space then makes results piecewise with many small kinks; gradients
+  use a smoothed derivative of that limit by default (`numerics.soil_overflow_derivative`;
+  results unchanged). Gradients with respect to porosity in freezing soil with excess ice
+  remain indicative only (within about a factor of 3; open item O98).
 - **Starting from a CLM restart** (`run.yaml` `initial_conditions.source: clm_restart`):
   each patch's soil (temperature; with predicted soil water its liquid water, ice, water
   tables, pond and excess ice) from its gridcell's natural vegetated column in a CLM

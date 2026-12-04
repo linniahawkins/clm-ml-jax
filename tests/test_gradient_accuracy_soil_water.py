@@ -95,7 +95,11 @@ def _model(**soil):
         ),
     )
     return Model.from_experiment(
-        load_experiment(folder, ["model.numerics.water_stress_derivative=exact"])
+        load_experiment(
+            folder,
+            ["model.numerics.water_stress_derivative=exact",
+             "model.numerics.soil_overflow_derivative=exact"],
+        )  # fmt: skip
     )
 
 

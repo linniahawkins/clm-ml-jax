@@ -392,6 +392,7 @@ def step_options(run):
                 and run.config.soil.excess_ice
             ),
             phase_change_derivative=run.config.numerics.phase_change_derivative,
+            soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
             ),

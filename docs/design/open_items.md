@@ -90,7 +90,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
 | O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
 | O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177) | maintainer decision | Phase 13 | M |
-| O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the derivative is right but the forward model is piecewise with many small kinks in freezing soil; no gradient test covers the defaults yet | robustness, diagnosed | the maintainer's | M |
+| O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the forward model is kinked by the overflow of a level perched brim-full on the ice (a smoothed derivative, decision 179); some porosity derivatives still off | robustness, mostly addressed | the maintainer's | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1087,9 +1087,44 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   table at 90 % saturation (not separated by the probe). Nothing else changes state: no
   level freezes or thaws, none sits at 0 °C, none is at its supercooled limit, the Richards
   sub-steps and the frost and water tables do not change.
-- **Proposed (not built):** a derivative-only rule that rounds these caps over a small width
-  (e.g. 0.1 % of saturation), forward values CLM's, as `numerics.water_stress_derivative`
-  and `phase_change_derivative` do; first a probe separating the caps.
+- **Built (decision 179):** probe 5 separated the caps: softening the overflow of water above
+  the pore space (drainage step 3) removes the kinks, the conductivity's cap does not matter.
+  `numerics.soil_overflow_derivative: smoothed` (default) gives that limit's derivative a
+  rounded corner; with it the derivatives follow the trend of the forward values (within
+  25 % for 95 % of the entries, at most about 3 times off).
+- **Still off with the smoothed rule (probe 6, 2026-12-03):** the largest differences from
+  the trend (least-squares slope over ±1e-4 relative changes; 8 inputs × 7 outputs per
+  window), all through the soil's water and ice:
+
+  | Window | Derivative | Smoothed | Trend | Exact |
+  |---|---|---|---|---|
+  | thawing morning | ice at the end / porosity | −0.036 | +0.025 | +0.189 |
+  | thawing morning | phase-change heat / porosity | +2.14 | +1.10 | −1.49 |
+  | thawing morning | ice at the end / liquid water at the start | −0.105 | −0.133 | |
+  | thawing morning | phase-change heat / ice at the start | +2.79 | +3.29 | |
+  | freezing night | liquid water at the end / porosity | +0.060 | +0.014 | −0.183 |
+  | freezing night | ice at the end / porosity | +0.118 | +0.164 | +0.360 |
+  | freezing night | phase-change heat / porosity | −2.29 | −3.15 | −6.86 |
+  | freezing night | phase-change heat / ice at the start | −2.83 | −2.31 | |
+
+  The derivatives with respect to porosity are the worst, and one has the wrong sign (a small
+  one: ice at the end on the thawing morning). The smoothed rule is much nearer the trend than
+  the exact one in each case, and right in sign in all but that one.
+- **Likely reasons (not separated):** porosity moves the limit itself (the level's capacity),
+  not only the water against it, and enters the other switches of a brim-full level that the
+  smoothing does not touch: the perched water table, found where saturation crosses 90 %
+  (`perched_water_table`, by interpolation between levels); the ice fraction and effective
+  porosity (`min(watsat, ice volume)`, `max(0.01, watsat − ice volume)`); the supercooled
+  water (proportional to porosity) in the phase change. A trend over ±1e-4 also includes
+  curvature that a derivative at one point does not see.
+- **What it means for use:** forward values are unaffected. Gradients with respect to
+  porosity (and to the water and ice at the start) in freezing soil with excess ice are
+  indicative within a factor of about 3, occasionally of the wrong sign when small; the
+  other inputs (hydraulic conductivity, `b`, suction, ice impedance, Vcmax) follow the trend.
+  For a calibration of porosity in permafrost, check gradients against finite changes of the
+  size the calibration will take.
+- **Next, if wanted:** a probe softening each of the remaining switches in turn (as probe 5
+  did for the overflow), to see which carries the porosity derivatives.
 - **Open:** whether that matters for calibration in
   permafrost (the maintainer's); a gradient test of the defaults in windows where it can be
   compared (e.g. a thaw, or without excess ice outside a freezing night).
