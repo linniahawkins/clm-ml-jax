@@ -775,6 +775,431 @@ derivatives with `clm` and `from_leaf_area` against finite differences on a drie
 `tests/test_gradient_accuracy_soil_water.py`.
 Source: maintainer, 2026-11-25; open item O93.
 
+**152. Freeze and thaw of soil water is an option of predicted soil water, off by default**
+2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from Fortran: yes (not in CLM-ml v2; optional)
+`model.yaml` `soil.freeze_thaw: false | true` (static), allowed only with `soil.water:
+predicted`: liquid water and ice are then both the model's own. `false` (the default) is the
+model of Phase 11, bit for bit, prescribed and predicted. Whether it becomes the default of
+predicted soil water is decided later (with a snowpack). Prescribed soil water keeps all its
+water liquid (O9 stays open for prescribed runs).
+The phase is a translation of CLM (`ctsm5.4.004`), judged as Phase 10 was (decision 136):
+by agreement with CLM's Fortran on the same inputs, not by winter results, which need snow.
+Reason: the maintainer's choice ("accept all recommendations", choices 1 and 9 of the plan).
+Source: maintainer, 2026-11-26; the plan's section 8 (`git show 6d1f41b:docs/design/frozen_soil_plan.md`).
+
+**153. Until there is a snowpack, snow reaching the ground lies in CLM's store for snow without layers**
+2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from CLM: yes (temporary)
+With `soil.freeze_thaw: true` the snow that reaches the ground is added to a store
+(`h2osno_no_layers` in CLM, kg m⁻²), as CLM's `UpdateState_AddNewSnow` does for a column
+without snow layers (when in the step: decision 164). The phase change routine
+melts it with the heat of the top soil level before that level's own ice (CLM's code in
+`Phasechange_beta`), the melt reaches the soil as liquid water, and the store's heat capacity
+is added to the top level's (CLM's `SoilThermProp`, already in the translation). Water and
+energy are conserved.
+Departure from CLM: CLM uses this store only until the snow is 1 cm deep and then builds
+snow layers; here it holds all the snow. It has no albedo, covers no fraction of the ground
+(CLM gives even unlayered snow a covered fraction with its own surface fluxes), does not
+insulate, does not sublimate (in CLM too the vapour flux of a column without snow layers
+is taken from the top soil level), and its depth is not tracked. Winter soil temperatures
+are therefore those of bare ground. O10 stays open.
+With `freeze_thaw: false`, as before (decision 145): snow enters the soil as liquid at once.
+Reason: liquid water put on freezing ground would freeze in the top level and release heat
+of fusion that the snow never had (5 mm of snowfall in a day: 19 W m⁻² that day); adding it
+to the top level as ice would send most of the winter's snowfall to ice runoff. The store is
+CLM's own code in the routine being translated, and the snowpack will replace it.
+Source: maintainer, 2026-11-26 (choice 2).
+
+**154. Ice at the start of a run**
+2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from CLM: n/a (initial state)
+With `soil.freeze_thaw: true` a run starts from the liquid water and ice of the CLM history
+(`SOILLIQ`, `SOILICE`) where the file has them; otherwise the total water (`H2OSOI`) is
+divided by CLM's supercooled-water curve at the initial soil temperature: liquid up to the
+amount that stays unfrozen at that temperature, the rest ice; all liquid above freezing. Or
+a restart.
+Reason: a start with all water liquid in frozen soil would free the heat of fusion of the
+whole column in the first steps.
+Source: maintainer, 2026-11-26 (choice 3).
+
+**155. The canopy is not changed for frozen soil: heat of vaporization at the ground, CLM-ml's surface humidity**
+2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from CLM: yes
+Two places where CLM treats a frozen surface differently are inside the multilayer canopy's
+flux solution and stay CLM-ml v2's:
+- *Latent heat of the ground's vapour flux.* CLM uses the heat of sublimation when the top
+  level holds ice and no liquid water (`BiogeophysPreFluxCalcsMod`); here always the heat of
+  vaporization. The water is still taken from ice and liquid as CLM takes it (decision 161),
+  so the energy of sublimed ice is under-counted by the heat of fusion (12 % of that flux).
+- *Humidity of the pore air at the surface.* CLM computes it from the matric potential of
+  the top level's liquid water plus ice (`SurfaceHumidityMod`); here from its liquid water
+  only (`soil.soil_hydraulic_properties`, `canopy.soil_surface_humidity`), which in a frozen
+  level is the supercooled water: the pore air is drier and the evaporation smaller.
+Reason: the soil is translated, the canopy model is not changed in this phase; the effect is
+measured in the coupled runs.
+Source: maintainer, 2026-11-26 (choices 4 and 5).
+
+**156. Roots and ice**
+2026-11-26 · Phase 12 (scoping, 12.1c) · maintainer · in force · Departure from CLM: yes with CLM-ml's roots, no with CLM's
+With CLM-ml's roots (`soil.root_conductance: clm_ml`, the default, and every prescribed run):
+CLM-ml v2's rule, no uptake from a level that holds any ice.
+With CLM's roots (`clm`) and `freeze_thaw: true`: what CLM does. CLM has no such rule: a
+freezing level counts through its matric potential (that of its liquid water, which in
+frozen soil is the freezing-point depression, about −1.2 MPa per degree below freezing, so
+that the root's vulnerability curve closes it) and through its conductivity, reduced by the
+ice (`10^(−e_ice × ice fraction)`, in CLM the value of the soil water solution). Here the
+level's conductivity for the plants is multiplied by that factor of the level's own ice
+fraction (CLM: the mean of two levels, decision 145), and no level is excluded.
+Reason: the maintainer's choice; the probe of CLM's `k_soil_root` (12.1c).
+Source: maintainer, 2026-11-26 (choice 6); `PhotosynthesisMod.F90`,
+`SoilWaterMovementMod.F90::compute_hydraulic_properties`.
+
+**157. Phase 12 is evaluated at US-MMS and on the globe; soil properties on grids and a spun-up start stay out**
+2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from Fortran: n/a
+Coupled runs: the winters of 2010-2014 at US-MMS beside CLM's soil ice, liquid water,
+temperature and perched water table (the CLM case of Phase 10), and days of the 1° globe; no
+new cold tower until there is snow. Soil properties per level on grids (O88) and a spun-up
+initial state (O12) are not part of this phase.
+Source: maintainer, 2026-11-26 (choices 7 and 8).
+
+**158. The harness calls CLM's phase change and thermal properties in place**
+2026-11-26 · Phase 12 (12.1a) · implementation · in force · Departure from Fortran: n/a (testing)
+`SoilTemperatureMod.F90` is built in the harness's copy of CTSM's unit-test build (it was
+not part of that build), with `BandDiagonalMod` and `UrbBuildTempOleson2015Mod`, and a
+twelve-line stand-in for `UrbanTimeVarType` (CLM's reads urban data streams through ESMF;
+only the type's two fields are named, and never read without an urban column).
+`Phasechange_beta` and `SoilThermProp` are private: two more lines on which `private`
+becomes `public`. No science line changes; `build.py` checks the copy against the checkout
+as before. So the plan's fallback (a copy of the routine's statements) was not needed for
+these two.
+Statements are copied only where CLM's routine cannot be called for one column: the
+division of the ground's vapour flux (inside `SoilFluxes`), the addition of new snow
+(`UpdateState_AddNewSnow`) and the water reaching the soil without snow layers
+(`SumFlux_AddSnowPercolation`), a few lines each, marked as copies in the drivers.
+New golden data (`tests/fortran_validation/golden_IO/`), all compared at 1e-9:
+| Routine | Cases | Bit for bit | Largest relative difference |
+|---|---|---|---|
+| `SoilThermProp` | 240 | 87 % | 3e-15 |
+| `Phasechange_beta` | 448 | 98 % | 2e-14 |
+| `PerchedWaterTable` | 392 | 96 % | 2e-14 |
+| `SaturatedExcessRunoff` with a frost table | 127 | 91 % | 4e-16 |
+| `PerchedLateralFlow` | 330 | 100 % | 0 |
+| division of the vapour flux | 200 | 100 % | 0 |
+Each test also checks that its sweep reaches the routine's branches
+(`tests/fortran_validation/test_golden_frozen_soil.py`).
+Source: plan 6.1, 9; probe of 2026-11-26.
+
+**159. Freeze and thaw: CLM's routine as written, given CLM-ml's heat capacity factor and no surface feedback**
+2026-11-26 · Phase 12 (12.2) · implementation · in force · Departure from CLM: in the two inputs named
+`soil.phase_change` and `soil.supercooled_water` translate the soil part of
+`Phasechange_beta` (melting, freezing down to the supercooled water of Niu and Yang 2006,
+snow without layers, the "heat of the wrong sign" rule), with CLM's two inputs from its
+temperature solution kept as arguments: `fact` (temperature change of a level per unit of
+heat flux) and `dhsdT` (derivative of the surface heat flux with respect to the ground
+temperature). The golden data sweep both over CLM's ranges. The model passes `fact = step /
+heat capacity` and `dhsdT = 0`.
+Reason for the two values: CLM's top soil level is also its surface, so that resetting its
+temperature to the freezing point changes the surface fluxes (`dhsdT`), and CLM's `fact`
+has a geometric factor in the top level that belongs to that solution. In CLM-ml the ground
+heat flux is a result of the canopy's flux-profile solution, given to the soil, and the
+surface has its own temperature. With these values the routine conserves energy exactly:
+the heat lost by the levels equals the latent heat (`xmf`), every step. The soil energy
+check of the step becomes ground heat flux − (change of heat content + latent heat).
+Copied from CLM as they stand: the latent heat of fusion 3.337e5 J kg⁻¹ and CLM's gravity
+9.80616 m s⁻² in the freezing-point depression (CLM-ml v2's `grav` is 9.80665); the
+supercooled water taken at the temperature before the change (decision 163).
+Not translated: snow layers, excess ice (off in CLM's defaults), urban columns, and the
+freezing of the pond (`PhaseChangeH2osfc` moves the pond's ice to a snow layer; the pond
+has no temperature here, decision 133, and stays liquid).
+Checks without a reference (`tests/clm_ml/test_processes_frozen_soil.py`): water of every
+level and energy conserved on 400 random columns; Stefan's problem (a wet column at 0 °C
+under a surface at −5 °C, CLM-ml's heat diffusion with CLM's phase change and frozen
+thermal properties): the frozen depth within 7 % of the analytical solution over 40 days
+(0.80 m against 0.84 m at the end; the levels there are 0.2 to 0.3 m thick) and growing as
+the square root of time; derivatives against finite differences in nine regimes.
+Source: plan 3.3; `SoilTemperatureMod.F90::Phasechange_beta`.
+
+**160. Thermal properties of frozen soil: CLM-ml v2's copy equals CLM's**
+2026-11-26 · Phase 12 (12.1b) · implementation · in force · Departure from Fortran: no
+`soil.soil_thermal_properties` (from CLM-ml v2's `MLSoilTemperatureMod::SoilThermProp`,
+which had no golden test of its own and was never run with ice) equals `ctsm5.4.004`'s
+`SoilThermProp` for soil levels with liquid water, ice, bedrock, ponded water and snow
+without layers: 240 cases at 1e-9. One constant was made CLM's: the factor 1e-3 in the
+conductivity of the ponded water is written without a kind in CLM, a single-precision
+number (the difference was 3e-8; that conductivity is not used by the model, which gives the
+pond no temperature).
+Source: plan 12.1(b).
+
+**161. Frost table, perched water table, its drainage, and the ground's vapour flux divided between liquid and ice**
+2026-11-26 · Phase 12 (12.3, 12.4) · implementation · in force · Departure from CLM: one case, named
+Translated routine by routine and equal to CLM's Fortran (decision 158):
+- `drainage.perched_water_table` (`PerchedWaterTable`): uses the water table of the step
+  before, as CLM (it is called before `ThetaBasedWaterTable`), CLM's single-precision
+  saturation threshold, and CLM's rule that a level exactly at freezing is frozen. It looks
+  at all soil levels, below the bedrock too, as CLM.
+- `surface_runoff.saturated_fraction` (`ComputeFsatTopmodel`): the perched water table of
+  the step before where the frost table lies between it and the water table.
+- `drainage.perched_drainage` (`PerchedLateralFlow`, the branch of a column that is not a
+  hillslope), with the new parameter `perched_baseflow_scalar` in the `hydrology` section of
+  `params.yaml` (1e-5, CLM's parameter file; `clm-ml upgrade` adds it, `clm-ml params` reads
+  it).
+- `surface_runoff.ground_vapor_fluxes` (`SoilFluxes`): evaporation taken from liquid water
+  and ice of the top level in their proportion, sublimation at most the ice, frost instead
+  of dew where the ground is below freezing.
+`hydrology.soil_hydrology` calls them in CLM's order when given the soil temperature.
+Differs from CLM in one case: where the two levels between which the perched water table
+is interpolated are equally saturated, CLM divides by zero (in a run without floating-point
+traps the result would be not-a-number); here the perched water table is then put at the
+top of the upper level, CLM's result when that level is the wetter one.
+Two things about the golden data: the drainage of the perched zone in a step is a small
+fraction of a millimetre, so that it comes from more than one level only where the perched
+water table lies a sliver above a level's bottom (covered by idealized cases); a number
+written by `clm-ml params` or `upgrade` now keeps a decimal point before its exponent
+(`1.0e-05`: YAML reads `1e-05` as text).
+Source: plan 3.1 rows 8-12; `SoilHydrologyMod.F90`, `SaturatedExcessRunoffMod.F90`,
+`SoilFluxesMod.F90`.
+
+**162. Sequences of a freezing soil against CLM, and how the temperature solution is stood for**
+2026-11-26 · Phase 12 (12.5) · implementation · in force · Departure from Fortran: n/a (testing)
+A harness driver (`test_frozen_sequence.pf`) calls CLM's routines step after step in the
+order of `clm_driver`: new snow, `UpdateFracH2oSfc`, `SoilThermProp`, the temperature
+solution, `Phasechange_beta` (with `dhsdT = 0`, `fact = step / heat capacity`), the
+division of the vapour flux, `HydrologyNoDrainage` (with `PerchedWaterTable`) and
+`HydrologyDrainage` (`PerchedLateralFlow`, `SubsurfaceLateralFlow`). The temperature
+solution is the multilayer canopy's own, so it is stood for by a relaxation of every level
+toward a temperature given for each step, faster near the surface (`heat_rate exp(−z /
+heat_depth) (target − T)`); the plan's first form, a given temperature change per step, let
+temperatures run away once a level had frozen. Eight scenarios of 240 steps at each of 1800 s
+and 3600 s (`golden_IO/test_FrozenSoil_sequence.json`, 5 MB): a wet loam freezing and
+thawing from the top under rain (a perched water table forms, drains, disappears); rain on
+frozen clay; cycles over ground frozen below 0.5 m; a nearly dry sand cooled to −25 °C (all
+its water stays supercooled); a saturated organic soil freezing with frost (ice runoff);
+frost and sublimation for days; daily cycles across freezing with snow at night; shallow
+bedrock with snow at the start and rain on snow.
+`tests/fortran_validation/test_golden_frozen_sequences.py`:
+- *One step ahead* (the acceptance test): each of the 3 840 steps starts from the Fortran's
+  state. Every one of 291 840 values within 1e-9 (96 % bit for bit), the Richards solver's
+  sub-step count equal in every step (1 to 31), water balance closed to 2e-12 mm and the
+  phase change's energy to 2e-11 W m⁻².
+- *Free running*: 14 of the 16 sequences stay within 1e-8 over the 240 steps (most at 1e-15);
+  the two others (frozen clay under rain and the saturated soil, at 3600 s) differ by up to
+  1e-6 in a level's ice while it freezes. This is not a difference of the codes: a start
+  perturbed by 1e-12 changes the same sequences by up to 7e-3 (decision 163), and the test
+  requires the difference to stay under a tenth of that.
+To do this the hydrology step takes the ponded fraction computed at the start of the step
+(`soil_hydrology(pond=...)`): CLM computes it before the temperature solution, and it moves
+a pond too small to keep into the top level, whose water the phase change then sees.
+Source: plan 6.3.
+
+**163. CLM's phase change amplifies small differences while a soil freezes; its derivative gets a stabilized rule**
+2026-11-26 · Phase 12 (12.5) · implementation · in force (the maintainer may revise the default) · Departure from CLM: none in the results
+*What was found.* When a level freezes down to its supercooled water, CLM takes the
+supercooled amount at the temperature before the change and then warms the level with the
+heat of fusion. The level ends warmer than the temperature its liquid water belongs to,
+cannot melt again below freezing, and waits a step: a two-step overshoot. With respect to
+the temperature before, the temperature after has the slope `1 − gain`, where `gain` is the
+heat of fusion of the change of supercooled water per degree over the heat capacity: about 3
+at −1 °C and 18 at −0.2 °C in a clay, below 1 only under about −3 °C. Consequences, the same
+in CLM's Fortran and here (the one-step-ahead agreement is at round-off):
+- *Forward:* a difference of 1e-9 K in the starting temperature changes later temperatures
+  by up to 1e-2 K in a freezing clay, and a perturbation of 1e-12 changes a level's ice by up
+  to 0.7 % within a hundred steps; afterwards the runs come together again. The size is
+  bounded by the overshoot (hundredths of a degree). The noise-twin tolerance of the
+  regression policy (4e-11) cannot hold for a run with freezing soil; the committed
+  reference (CHATS in May) has none.
+- *Derivatives:* the exact derivative of the forward values multiplies by `1 − gain` at
+  every such step and grows without bound: up to 1e21 in the sequences of frozen clay.
+*The rule.* `model.yaml` `numerics.phase_change_derivative: stabilized | exact` (default
+`stabilized`; derivatives only, the forward values are bit for bit the same): for a level
+frozen down to its supercooled water, the derivative is that of the state in which the
+liquid water is the supercooled water of the temperature after the change (found by 50
+bisections; slope `1 / (1 + gain)`, between 0 and 1). Every other regime keeps its exact
+derivative. It is an approximation, in the manner of decision 124.
+*Measured* (sequence means of total ice and of the temperature of the upper ten levels,
+with respect to the driving temperature and `bsw`): the stabilized derivative is within 25 %
+of finite changes of 0.01 to 0.05 (typically 3 to 10 %: −6.1 against −5.7 to −6.6 kg m⁻²
+K⁻¹; −159 against −161; −175 against −176) where the exact derivative is 1e3 to 1e20 times
+too large; in sequences that do not amplify, the two differ by 3 to 14 %.
+In the model (three days of a cold tower): decision 166.
+Tests: `test_golden_frozen_sequences.py` (the rule changes no value, is bounded, follows
+finite changes; exact derivatives against finite differences in five quieter windows),
+`tests/clm_ml/test_processes_frozen_soil.py` (the slope in the supercooled limit, the other
+regimes unchanged).
+Not done: a phase change without the overshoot (the supercooled water taken at the
+temperature after the change) would be a different forward scheme from CLM's; open item O94.
+Reason: the objective is CLM's soil as it is; a derivative of 1e21 is of no use, and the
+repository's rule for such cases is a stated derivative-only approximation (decision 124).
+Source: probes of 2026-11-26 (`test_golden_frozen_sequences.py` reproduces them).
+
+**164. Freeze and thaw in the model: the state, the order of a step, the start of a run**
+2026-11-26 · Phase 12 (12.6) · implementation · in force · Departure from CLM: in the points named
+With `soil.freeze_thaw: true` (decision 152):
+- *State:* `SoilState` gains `ice` (the 20 hydrologically active levels, kg m⁻²), `snow`
+  (the store of decision 153, kg m⁻²), `frost_table_depth` and `perched_water_table_depth`
+  (m; CLM computes the two tables in one step and uses them in the next, so they are
+  carried). Without `freeze_thaw` they stay 0. Restart format version 8 (version 7 files are
+  refused, as older versions were).
+- *Order of a step* (CLM's, `clm_driver`): (1) the ponded fraction, which moves a pond too
+  small to keep into the top level; (2) soil properties from liquid water and ice (the
+  volumetric water of the albedo is liquid plus ice, as CLM's; the snow lying on the ground
+  adds its heat capacity to the top level's); (3) the canopy's sub-steps; (4) the soil
+  temperature (CLM-ml's), then the snow that reached the ground in the step joins the snow
+  lying there, then the phase change (decision 159); (5) the ground's vapour flux divided
+  between the top level's liquid water and ice (decision 161); (6) the hydrology with rain
+  and meltwater.
+- *Where the order cannot be CLM's:* CLM adds a step's snowfall before its fluxes; here the
+  snow reaching the ground is known only after the canopy's sub-steps (the interception is
+  inside them), so it joins the store before the phase change but its heat capacity counts
+  from the next step.
+- *Frost or dew:* CLM decides by the ground temperature the step's fluxes were computed
+  with; here by the canopy's ground (surface) temperature at the start of the step.
+- *Soil energy check* (W m⁻², 1e-6 as before): ground heat flux − change of the levels' heat
+  − latent heat of the phase change.
+- *Start of a run:* decision 154; the history's ice is taken as its share of the water's
+  volume (so that the water volume a prescribed run would have, with the CHATS adjustment
+  and the cap at porosity, is kept); the water table, the frost table and the perched
+  water table are diagnosed from that state; no snow lies on the ground at the start
+  (CLM's snowpack water is not read: there is no snowpack to put it in).
+- *Outputs:* `soil_ice`, `snow_on_ground`, `snow_melt`, `soil_phase_change_heat`,
+  `frost_table_depth`, `perched_water_table_depth`, `perched_drainage`, `ice_runoff`,
+  `ground_sublimation` (NaN without `freeze_thaw`); `soil_water_content` is liquid plus ice.
+- *Regression reference* regenerated for the added fields only (13 new step fields): the
+  117 fields it held are bit for bit those of the reference before, except four padding
+  slots of the intercepted water above the top canopy layer, which hold the fill value
+  since decision 146 (the committed reference was older than that change; the test masks
+  them).
+Tests (`tests/regression/test_frozen_soil.py`):
+- CHATS in May (no frost): the run equals the run without `freeze_thaw`, bit for bit for
+  36 steps and to 5e-11 after (the two are different compiled programs, and the canopy
+  amplifies a last-bit difference by that much: the noise twins of the regression policy
+  differ by 4e-11).
+- A cold CHATS (air and initial soil 18 K colder, snow in the first night, rain on the
+  second day, three days looked at): the top level sits at 0 °C while 8 kg m⁻² of snow melt
+  by day and refreezes at night, the frost table moves between the surface and 0.2 m, a pond
+  forms on the frozen ground and runs off; the water balance closes to 3e-13 mm per step and
+  over the run, the soil energy check passes at every step, and the run resumed from a
+  restart written after its first day is bit for bit the uninterrupted one. The same with
+  CLM's roots and with all precipitation as rain.
+- A grid run (two 1° gridcells in Minnesota, two days of January 2000) starts from the
+  history's ice (`SOILLIQ`, `SOILICE`), frozen from the surface, and closes every patch's
+  water balance.
+Source: plan section 4; `step.py`, `driver.initial_soil_water`.
+
+**165. Towers can divide precipitation into rain and snow as CLM does**
+2026-11-26 · Phase 12 (12.6) · implementation · in force · Departure from Fortran: yes (optional; not in CLM-ml v2)
+`run.yaml` `forcing.meteorology.snowfall: none | by_temperature` (default `none`: all
+precipitation is rain at any air temperature, CLM-ml v2's tower forcing).
+`by_temperature`: CLM's division (`atm2lndMod::repartition_rain_snow`, a column that is not
+a glacier): all snow at 0 °C and below, all rain at 2 °C and above, linear in between; what
+grid runs already do.
+Reason: found while testing freezing soil at a tower. Without it winter precipitation
+reaches frozen ground as liquid water at −10 °C; it then freezes in the top level and
+releases heat of fusion that the snow never had, which is what decision 153 set out to
+avoid. A tower with frost should set it; the default keeps every existing run unchanged.
+Source: `chunk_inputs.rain_and_snow`; `tests/clm_ml/test_frozen_soil_inputs.py`.
+
+**166. Freezing soil: derivatives through the model, and its cost**
+2026-11-26 · Phase 12 (12.7) · implementation · in force · Departure from Fortran: n/a
+*Derivatives* (`tests/test_gradient_accuracy_frozen_soil.py`, in the gradient tier; the
+cold CHATS of decision 164, exact water-stress derivative):
+- *Ten steps of a thawing morning (snow melting, the top level at 0 °C) and of a freezing
+  night:* forward-mode derivatives of the mean fluxes (latent heat, ground heat, phase
+  change heat, snow on the ground) and of the ice, liquid water and temperature at the end,
+  with respect to `e_ice`, `hksat`, `bsw`, `sucsat`, `watsat`, the liquid water and the ice
+  at the start and `vcmax25`: equal to central finite differences to 4-5 digits. No level
+  freezes down to its supercooled water in these windows, and the stabilized rule
+  (decision 163) gives the same numbers as the exact one.
+- *Three days in reverse mode* (143 steps): the exact derivative reaches 1e12 to 1e16 (the
+  amplification of decision 163 occurs in the model too, not only in the idealized
+  sequences). The stabilized rule is bounded; against finite changes of 1 %: mean latent
+  heat with respect to `vcmax25` 12.4 against 12.3, with respect to `e_ice` −3.1 against
+  −3.0, ground heat with respect to `e_ice` 3.82 against 3.81 (the tests require 10-15 %).
+  The ice left at the end with respect to `bsw`, `watsat` and the water has the right sign
+  and is about 4 times too small (−33 against −157 kg m⁻² per unit relative change of
+  `bsw`).
+- *Why too small:* below 0 °C a level freezes only once it is colder than the freezing
+  point of its own water; with heat to spare it is then put back at 0 °C. It freezes in
+  on-off pulses, and the retention curve decides in how many steps: a count, whose response
+  no derivative sees (exact or stabilized). A wider rule was tried (every level below
+  freezing given the derivative of the state with liquid water equal to the supercooled
+  water): closer in some sequences, 10 to 1000 times off in others (where CLM's state is
+  far from that curve), and was not kept.
+- *The soil temperature at the start is not a useful input:* a level that is changing
+  phase sits exactly at 0 °C, where CLM's thermal conductivity jumps from its thawed to its
+  frozen form (`T >= tfrz`), so a finite difference in temperature there is the jump (it
+  doubles when the step is halved); the derivative is the one-sided slope.
+The plan's statement that the phase change needs no custom derivative rule (5.1) did not
+hold: decision 163.
+*Cost* (CHATS, steady state, per model step; `timing/results_model.jsonl`,
+`results_vmap.jsonl`), predicted soil water -> with `freeze_thaw`:
+| | forward | gradient |
+|---|---|---|
+| CPU, one patch (47 steps) | 11.8 -> 11.9 ms (1.01x) | 52.3 -> 54.2 ms (1.04x; 52.2 with the exact rule) |
+| A100, 4 096 patches (8 steps) | 164.0 -> 165.5 ms (1.01x) | 987 -> 990 ms (1.00x) |
+Memory unchanged (CPU 3.6 -> 3.7 GB; A100 8.76 -> 8.78 GB for 4 096 patches). The 1° globe
+(ten days of January 2000 with their outputs): 559 s against 553 s without freezing, 6.8 GB
+against 6.2 GB of device memory.
+The timing scripts need the dependent settings spelled out since Phase 11 (`--set
+model.soil.root_redistribution=true` and the two other root options with `--set
+model.soil.water=predicted`).
+Source: plan 6.4, 6.6; jobs of 2026-11-26.
+
+**167. Freezing soil in coupled runs: US-MMS 2010-2014 beside CLM, the 1° globe in January and July**
+2026-11-26 · Phase 12 (12.8) · implementation · in force · Departure from Fortran: n/a
+Runs at commit `6d1f41b` with `soil.freeze_thaw: true` (no evaluation against measurements,
+decisions 136, 152). Outputs outside the repository:
+`/glade/work/linnia/phase12_us_mms/` (`frozen/`, `unfrozen/`, `analysis/compare.py`,
+`inputs/history_2010_2014.nc` with CLM's `SOILLIQ` and `SOILICE`); the globe in scratch.
+- *US-MMS, 2010-2014* (43 824 hourly steps, 28 min on a CPU; CLM-ml's roots; tower snowfall
+  by temperature, decision 165), beside the same run without `freeze_thaw` and CLM
+  (`ctsm5.4.004`, which has a snowpack). The run completes; the soil energy check passes at
+  every step; water balance 1.7e-12 mm per step; at most 30 Richards sub-steps (as without).
+  - *Frost:* ice in the upper 0.09 to 0.6 m each winter (CLM: 0.16 to 0.8 m), on 32 to 81
+    days (CLM: 48 to 89), column ice at most 31 to 137 kg m⁻² (CLM: 57 to 204).
+  - *Not the deep frost expected without snow:* CLM-ML's winter soil is warmer than CLM's,
+    with or without freezing: December-February mean at 1 cm 1.2 °C against CLM's 0.1 °C, at
+    0.26 m 2.6 against 1.5, coldest day at 1 cm −9.6 against −13.0 °C. Little snow falls
+    there (5 to 31 mm of water a year), so the snowpack matters little; the difference is
+    the multilayer canopy's ground energy balance in winter (its nights are warmer near
+    the ground, a known limitation of the canopy model). Freezing itself warms the coldest
+    days (−9.6 against −11.5 °C without it) and takes 1.5 W m⁻² more heat out of the ground
+    in winter (−9.8 against −8.3; CLM −11.7).
+  - *Snow:* 5 to 29 mm a year reach the ground and melt (CLM's snowfall 6 to 31 mm; the
+    rest is intercepted); at most 11.6 kg m⁻² lie on the ground, on 2 to 26 days a year.
+  - *Water:* drainage 261 to 457 mm a year (CLM 298 to 461; without freezing 264 to 462);
+    after the cold winter of 2013/14 the frozen run's 392 mm is nearer CLM's 390 than the
+    unfrozen run's 411. Column water within 44 mm of CLM's at every year's end. No surface
+    runoff (`FMAX` is 0 there). A perched zone on 8 days in the five years (CLM: 44); its
+    drainage is nil in both (1e-5 and 1e-4 mm in five years: the size CLM's parameter
+    gives it).
+  - *Winter evaporation* (decision 155): soil evaporation December-February 0.21 mm per day
+    (CLM 0.26; without freezing 0.17), a quarter of it sublimation.
+  - *Summers are unchanged:* June-August daily latent heat within 0.6 W m⁻² of the run
+    without freezing.
+- *The 1° globe, ten days of January and of July 2000* on one A100 (72 575 patches, 9 min
+  each): every patch runs in both; largest water balance error 2e-12 mm per step; at most 35
+  sub-steps.
+  - *January:* half the patches start with soil ice (from CLM's monthly `SOILLIQ` and
+    `SOILICE`; median 197 kg m⁻²). Snow lies on 32 587 patches after ten days. Ponds on
+    12 027 patches (297 without freezing): frozen ground does not take the water. Against
+    the run without freezing, sensible heat 23.4 against 17.2 W m⁻² and ground heat −18.0
+    against −11.4 (mean over all patches): freezing soil gives its latent heat upward.
+  - *July:* 28 % of the patches hold ice (permafrost and deep seasonal frost), thawing
+    (median −22 kg m⁻² in nine days); a water table perches on frozen soil on 6 515 patches.
+  - *The start is not in balance* where the monthly means of CLM's soil temperature, liquid
+    water and ice do not fit CLM-ML's soil properties (one texture per column and no
+    organic matter on grids, O88; monthly means, O12): on the first day the phase change
+    exchanges more than 300 W m⁻² in 1 % of the January patches (under 50 by day ten), and
+    ice above the pore space leaves as runoff on 2 291 patches. The hydrology's own start
+    imbalance of decision 148 is unchanged by the ice (largest first-day drainage 56 mm in
+    July, as before).
+- *Tests at the close:* 1 266 fast tests; all of `tests/regression` (288); the CPU gradient
+  tier (26 tests, 3 of them new); the comparison with Fortran CLM-ml over May 2007, which
+  fails in the one column it failed in before (O91: correlation 0.999896, the same number:
+  prescribed runs are unchanged). Every golden file of the CTSM harness (18, Phase 10's
+  included) was regenerated from the committed drivers: no value changed. The GPU gradient tier (19 tests on an A100, in two jobs: the first reached its 90 minutes after 17) passes. The documentation site was not built: Sphinx is
+  not in the Derecho environment (CI builds it on `main`).
+- *Found on the way:* with predicted soil water a padded run equals the unpadded one to
+  round-off, not bit for bit, with or without freezing (O95).
+Source: plan 6.5.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

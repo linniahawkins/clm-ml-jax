@@ -6,6 +6,10 @@ One list of everything still open after Phase 7, gathered from the design docume
 CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs under
 "Source" so its history can be traced. Items appearing in several places are merged.
 
+**Status (2026-11-26): Phase 12 closed** on branch `phase12/frozen_soil` (frozen soil
+water as an option of predicted soil water: decisions 152-167; O9, O10, O94), built on
+Phases 10 and 11, which are not merged yet.
+
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).
 
@@ -37,8 +41,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O6 | Latent heat outputs of transpiration and canopy evaporation use the last sub-step's latent heat (deferred, maintainer 2026-11-01) | science issue | after 8 | M |
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
 | O8 | Minimum plant area protects radiation only for clumping above ~0.55 | science issue | after 8 | M |
-| O9 | Frozen soil: all prescribed soil water is liquid | science issue | after 8 | M |
-| O10 | No snowpack on the ground | science issue | after 8 | M |
+| O9 | Frozen soil: all prescribed soil water is liquid (with predicted soil water it freezes and thaws as an option: `soil.freeze_thaw`, Phase 12, decisions 152-167) | science issue | prescribed runs, and the default: open | M |
+| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153) | science issue | after Phase 12 | M |
 | O11 | Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs) | science issue | after 8 | M |
 | O12 | Initial state from monthly means, not a spun-up restart (grid runs) | science issue | after 8 | M |
 | O13 | Forcing height fixed at setup; CLM6 uses Meier2022 roughness (varies with LAI) | science issue | after 8 | M |
@@ -82,6 +86,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8) | bug or known difference, not diagnosed | after Phase 10 | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
+| O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
+| O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing) | robustness, not diagnosed | after Phase 12 | I |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -227,13 +233,34 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   model's ice fraction (`SOILLIQ`, `SOILICE` are in the history files).
 - **Now:** ice always 0 (as Fortran CLM-ml).
 - **Next:** science change for global/cold sites; also activates O3.
+- **2026-11-26, Phase 12 (branch `phase12/frozen_soil`, decisions 152-167):** with
+  predicted soil water the soil's water freezes and thaws as an option (`model.yaml`
+  `soil.freeze_thaw`, off by default): CLM's phase change, supercooled water, frost table,
+  perched water table and its drainage, each equal to CLM's Fortran; the run starts from
+  CLM's `SOILLIQ` and `SOILICE`. The plan document was deleted at the close
+  (`git show 6d1f41b:docs/design/frozen_soil_plan.md`).
+- **Still open (the maintainer's):**
+  - prescribed soil water keeps all its water liquid (the title of this item);
+  - whether `freeze_thaw` becomes the default of predicted soil water (decision 152);
+  - the canopy's side of a frozen surface: the heat of sublimation, and the humidity of
+    the pore air from liquid water plus ice as in CLM (decision 155);
+  - CLM-ml v2's rule that roots take no water from a level with any ice (decision 156);
+  - the pond does not freeze (decision 159);
+  - a stable phase change (O94).
 - **Source:** `global_input.md` issue 3.
 
 ### O10. No snowpack on the ground
 - **Kind:** science issue · **Target:** after 8 · **Decides:** M
 - **What:** snowfall is intercepted by the canopy but snow reaching the ground is not
   accumulated: no change of ground albedo, ground heat flux or LAI burial.
-- **Now:** no snow model (towers: snowfall 0, as Fortran).
+- **Now:** no snow model (towers: snowfall 0, as Fortran, unless `run.yaml`
+  `forcing.meteorology.snowfall: by_temperature`, decision 165).
+- **2026-11-26 (Phase 12):** with `soil.freeze_thaw` snow reaching the ground lies there as
+  a store of water that the top soil level's heat melts (CLM's treatment of snow too thin
+  for a snow layer, used for all snow; decision 153). It has no albedo, covers no fraction
+  of the ground, does not insulate and does not sublimate. At US-MMS (5 to 31 mm of
+  snowfall a year) the store holds at most 12 kg m⁻²; on the January globe it lies on
+  32 587 patches after ten days. A snowpack would replace it.
 - **Source:** `global_input.md` issue 4.
 
 ### O11. Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs)
@@ -925,6 +952,45 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 10 steps 10.1 and 10.8; decision 148 (the US-MMS experiment folder is
   not in the repository: `git show 495442e:experiments/us_mms_2012/README.md`).
 
+### O94. CLM's phase change overshoots where a level freezes to its supercooled water
+- **Kind:** science question · **Target:** after Phase 12 · **Decides:** M
+- **What:** `Phasechange_beta` takes the liquid water that may stay unfrozen at the
+  temperature *before* the change, freezes the rest, and then warms the level with the heat
+  of fusion. The level ends warmer than its liquid water allows, cannot melt below 0 °C,
+  and waits a step before it freezes again. The temperature after has the slope `1 − gain`
+  with respect to the temperature before; `gain` (heat of fusion of the supercooled water's
+  change per degree over the heat capacity) is above 2 from 0 °C to about −1.5 °C in loam
+  and clay. The translation is CLM's, to round-off (decisions 159, 162).
+- **Measured (sequences of decision 162):** two runs that start 1e-12 apart differ by up to
+  0.7 % in a level's ice and 1e-2 K while a clay freezes, and agree again afterwards;
+  exact derivatives reach 1e21. A run with freezing soil cannot meet the noise-twin
+  tolerance of the regression policy (4e-11).
+- **Now:** forward values are CLM's. Derivatives use a stabilized rule by default
+  (`numerics.phase_change_derivative`, decision 163): bounded, within 25 % of finite
+  changes of the sequence means.
+- **Option not built:** a phase change in which the liquid water left is the supercooled
+  water of the temperature *after* the change (one equation per level, the root that the
+  stabilized rule already finds). No overshoot, a stable derivative that is the exact one,
+  energy conserved as now; but not CLM's scheme, so results would differ from CLM's by the
+  size of the overshoot. A science change: the maintainer's.
+- **Source:** Phase 12 step 12.5, 2026-11-26; `tests/fortran_validation/
+  test_golden_frozen_sequences.py`.
+
+### O95. Padding with predicted soil water: equal to round-off, not bit for bit
+- **Kind:** robustness, not diagnosed · **Target:** after Phase 12 · **Decides:** I
+- **What:** a tower run with two padding patches on a padding gridcell (`execution.
+  patch_count`, `gridcell_count`) gives the unpadded run's results bit for bit with
+  prescribed soil water (`tests/regression/test_patch_padding.py`). With predicted soil
+  water the fluxes of the first step already differ by 1e-13 (relative), with or without
+  `soil.freeze_thaw`; the differences stay at round-off size (1e-11 in sensible heat after
+  a day). The padding does not leak into the results; the arithmetic differs in the last
+  digit.
+- **Likely cause (not confirmed):** sums over the soil levels written as `jnp.sum`
+  (`plant_hydraulics.root_zone`, the water balance), which a batch adds in another order
+  than a single column; the hydrology's own sums are sequential.
+- **Found:** Phase 12 step 12.8, while testing padding with freezing soil
+  (`tests/regression/test_frozen_soil.py`, which compares to round-off).
+
 ## 4. Housekeeping and repository organization (8a)
 
 ### O34. `.gitignore` ignores `docs/`
@@ -1195,6 +1261,9 @@ The point measurement is likely unrepresentative. **Source:** CLAUDE.md.
   the predicted mode does not have: frozen soil water and snow (O9, O10; snowfall enters
   the soil as liquid), irrigation, a spun-up start (O12), soil texture by level on grids
   (O88). At US-MMS it dries the soil more than CLM (O93).
+- **Phase 12 (2026-11-26):** soil water freezes and thaws as an option of the predicted
+  mode (O9), with a store for snow on the ground (O10). Grid runs with it start out of
+  balance where CLM's monthly ice does not fit CLM-ML's soil (O12, O88; decision 167).
 - **Phase 10 closed 2026-11-25.** The plan document (`soil_water_plan.md`: the assessment
   of CLM's code, the order of work, the US-MMS set-up) was deleted at the close and is in
   git history (`git show 0e8e907:docs/design/soil_water_plan.md`). This item stays as the
