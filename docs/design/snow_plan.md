@@ -25,7 +25,7 @@ it takes to make it differentiable.
 
 Contents: 1 summary · 2 what the model does now · 3 what CLM does · 4 the colleague's port ·
 5 how snow enters this model · 6 what is added · 7 derivatives · 8 testing · 9 order of work ·
-10 decisions · 11 risks · 12 what stays out.
+10 decisions · 11 risks · 12 what stays out · 13 what the probes of 14.1 found.
 
 ---
 
@@ -465,3 +465,65 @@ Lakes, glaciers, urban, crops and irrigation, hillslopes, wetlands; aerosol depo
 (O100), canopy snow (O99), the freezing pond (O9); bare-ground patches (O54),
 planned on their own (the snow functions are written for any column, so bare ground can use
 them). O90 and O97 remain open items.
+
+---
+
+## 13. What the probes of step 14.1 found (2026-12-04)
+
+Probes in scratch, no model code (`/glade/derecho/scratch/linnia/phase14/`: `probes/`, a copy
+of the port in `port/`, a copy of the harness in `harness_probe/`).
+
+1. **The port runs without its CESM case.** Its modules read their namelist when imported; a
+   copy given a six-line `lnd_in` with CTSM 5.4's `clm6_0` values imports and runs. Its
+   `__init__` sets XLA flags for parity with gfortran (no fused multiply-add, the algebraic
+   simplifier off): the port and this model must run in separate processes when compared.
+   CTSM 5.4's parameter file differs from CLM5.0's also in grain growth (`xdrdt` 5, refrozen
+   grains 1500 µm, `snw_rds_min` 54.526 µm), not only in compaction.
+2. **Derivatives through the port's functions are NaN, as section 7.2 expected, and worse:**
+   on 300 random columns (2 143 of 3 600 slots empty) the NaNs of the empty slots reach the
+   column values: in `SnowWater` the derivative with respect to the covered fraction is NaN in
+   277 of 300 columns, i.e. every column with an empty slot; `SnowCompaction`,
+   `CombineSnowLayers`, `DivideSnowLayers` and `SnowCapping` likewise. A gradient through the
+   whole model would be NaN. `FracSnowDuringMelt` is NaN with no melt yet and with no snow
+   left. The fix works: percolation with safe denominators on unused slots gives the same
+   forward values bit for bit, finite derivatives everywhere, and derivatives equal to finite
+   differences (5.5555555556e-4 against 5.5555555557e-4).
+3. **The harness builds and runs CTSM 5.4's SNICAR-AD.** `SnowHydrologyMod` and
+   `SnowSnicarMod` are already in CTSM's unit-test build. File input is a stand-in there, so a
+   driver fills SNICAR's tables (written as text from `snicar_optics_5bnd_c013122.nc`) as
+   `SnowOptics_init` does; `params_inst` of `SnowSnicarMod` made visible. The harness's column
+   has 5 snow levels (`my_nlevsno=5`): snow drivers need a column with CLM's 12. Results with
+   0, 1, 4 and 12 layers: energy closes exactly; visible albedo 0.92-0.99, near-infrared
+   0.68-0.82. Found: with 12 layers and a low sun (cosine 0.2) the deepest absorption moves one
+   layer up, for diffuse light too, totals unchanged: CLM's behaviour, to be reached by the
+   golden sweeps of 14.5. With 5 bands CLM fills its hydrophilic black-carbon tables from the
+   hydrophobic variables (no effect with clean snow).
+4. **Compilation is the cost of the slots written out.** The port's `SnowWater`,
+   `SnowCompaction`, `CombineSnowLayers`, `DivideSnowLayers`, `ZeroEmptySnowLayers` in a
+   47-step scan on one column: first call 38.8 s forward, 60.3 s with the gradient; then
+   1.05 ms per step (the model with freeze and thaw: 19 s, 109 s, 11.9 ms per step). The
+   optimized program has 485 000 lines; `CombineSnowLayers` alone 209 000 (17 s), because
+   each of its 12 passes shifts every field over all 37 levels; `DivideSnowLayers` 59 000,
+   `SnowWater` 35 000, `SnowCompaction` 11 000. So: run time is no concern (+9 % on a tower),
+   but combining and dividing are written as loops over the slots (`lax.scan`), not written
+   out, and without the eight aerosol fields; their compile time is measured in 14.2.
+5. **A buried canopy is already defined.** CHATS7's day with leaf and stem area scaled by
+   1, 0.1, 0.02, 0.005 and 0: every value and the derivatives (with respect to the scale and
+   to `vcmax25`) finite; with no plant area the existing floor
+   (`minimum_leafy_layer_plant_area`, 0.01 m² m⁻² per leafy layer) keeps 0.19 m² m⁻² of stem
+   area, sensible heat 74 W m⁻² against −23 with the full canopy. Decision 187's minimum is
+   this floor; no new one is needed. CLM instead treats a canopy with less than 0.05 m² m⁻²
+   exposed as bare ground; the difference is the floor's area.
+6. **Towers read CLM's exposed leaf area.** The CLM history's `ELAI` and `ESAI` are buried
+   by CLM's own snow. With `snow.pack: layers` a tower must read `TLAI`, `TSAI` and bury them
+   with its own snow depth (grids already use the total). The history of the US-UMB run needs
+   both.
+7. **US-UMB:** every input is in Derecho's shared input data: forcing
+   `CTSM_DATM_US-UMB_2000-2014.nc` (PLUMBER2.c20260729, hourly), the surface dataset
+   `surfdata_1x1_PLUMBER2_US-UMB_hist_2000_16pfts_c251023.nc` (PFT 7 at 100 %, sandy loam,
+   colour 16, bedrock 27.8 m, FMAX 0, slope 0.35°, `STD_ELEV` 20 m so `n_melt` 10), the LAI
+   stream, and CTSM's PLUMBER2 user mods. CLM-ml v2's tower table has US-UMB. The branch
+   `add-us-umb-site` holds only an old installation fix. Needed: the CLM runs as for US-MMS
+   (spin-up, then 2000-2014) with `snicar_use_aerosol = .false.` and an hourly history with
+   `TLAI`, `TSAI`, `ELAI`, `ESAI`, soil water and temperature, and the snow fields (snow water,
+   depth, covered fraction, layer temperatures, ground albedo, melt, sublimation, roughness).
