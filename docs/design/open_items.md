@@ -8,7 +8,8 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
-#8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM.
+#8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM. The snowpack's
+plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192).
 
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).
@@ -52,6 +53,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
 | O88 | One soil texture per column; CLM's soil varies with depth (towers: decision 137; grids: decisions 171, 173) | science issue | closed | M |
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
+| O99 | Snow on the canopy: CLM-ml's one interception store for rain and snow; CLM keeps canopy snow apart and unloads it by wind and warmth (decision 188) | science issue | after Phase 14 | M |
+| O100 | Aerosols in snow: no black carbon or dust deposition, clean-snow albedo (decision 186) | science issue | after Phase 14 | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -246,7 +249,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   - prescribed soil water keeps all its water liquid (the title of this item);
   - whether `freeze_thaw` becomes the default of predicted soil water (decision 152);
   - the canopy's side of a frozen surface: the heat of sublimation, and the humidity of
-    the pore air from liquid water plus ice as in CLM (decision 155);
+    the pore air from liquid water plus ice as in CLM (decision 155; decided 2026-12-04 to
+    take CLM's, decision 190, built in Phase 14);
   - CLM-ml v2's rule that roots take no water from a level with any ice (decision 156);
   - the pond does not freeze (decision 159);
   - a stable phase change (O94).
@@ -264,6 +268,10 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   of the ground, does not insulate and does not sublimate. At US-MMS (5 to 31 mm of
   snowfall a year) the store holds at most 12 kg m⁻²; on the January globe it lies on
   32 587 patches after ten days. A snowpack would replace it.
+- **2026-12-04 (Phase 14 scoping):** the plan's choices settled (decisions 182-192): CLM's
+  snowpack as `snow.pack: layers`, adapted from the colleague's port where CLM5.0 and 5.4
+  agree; one ground surface; CLM-ml's heat solve extended; SNICAR-AD with clean snow;
+  evaluated at US-UMB.
 - **Source:** `global_input.md` issue 4.
 
 ### O11. Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs)
@@ -396,6 +404,23 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Blocks:** predicted soil water through rain (the restart test of
   `tests/regression/test_predicted_soil_water.py` is marked as expected to fail until then).
 - **Source:** Phase 10 step 10.6, 2026-11-24.
+
+### O99. Snow on the canopy
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** CLM-ml's interception holds rain and snow in one store of water; CLM (5.x)
+  keeps the canopy's snow apart (`snocan`) and unloads it by wind and by warmth
+  (`CanopyHydrologyMod`), and in `clm6_0` snow on leaves changes their optics.
+- **Now:** CLM-ml's one store, kept in Phase 14 (decision 188). The colleague's port
+  (`gentine/cesm-jax`) has CLM's unloading, unchanged since CLM5.0 but for constants.
+- **Source:** Phase 14 plan, choice 7 (2026-12-04).
+
+### O100. Aerosols in snow
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** CLM deposits black carbon, organic carbon and dust into the snow layers, moves
+  them with meltwater and darkens the snow with them (SNICAR); CLM-ML's snow is clean
+  (decision 186), so its spring albedo is higher than CLM's default runs.
+- **Needs:** a deposition input (grids; towers have none) and eight masses per snow layer.
+- **Source:** Phase 14 plan, choice 4 (2026-12-04).
 
 ## 2. Other maintainer decisions pending
 

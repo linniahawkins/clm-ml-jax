@@ -1,52 +1,66 @@
 # Phase 14 plan: a snowpack under the multilayer canopy
 
-Written 2026-12-03, to follow Phase 13 (`git show 14567ad:docs/design/soil_completion_plan.md`); branch `phase14/snow`.
-**Status: a proposal for after Phase 13. No decision of section 8 is taken.**
-The plan follows the method of Phases 10 and 12 (decisions 136, 139-144, 158-163): a code
-translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized
-sweeps, then sequences of the whole snowpack over time, with derivatives checked against
-finite differences at every step of the work. It also says what a colleague's JAX port of
-CLM (`gentine/cesm-jax`, CESM 2.2.2) can contribute (section 3.4).
+Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
+Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
+maintainer on 2026-12-04 (decisions 182-192); the phase itself is not started.**
 
-Contents: 1 summary · 2 what the model does now · 3 what CLM does and what is needed ·
-4 what is added to the model · 5 derivatives · 6 testing · 7 order of work ·
-8 decisions for the maintainer · 9 risks · 10 what stays out.
+The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
+translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
+then the whole snowpack over time beside CLM's routines, with derivatives checked against
+finite differences at every step of the work. What is new in this revision: the colleague's
+JAX port of CLM (`gentine/cesm-jax`) is used as a **starting point for code**, not only as a
+cross-check, and the plan says routine by routine what it gives, what has to change, and what
+it takes to make it differentiable.
+
+**What changed from the first draft:**
+- A routine-by-routine comparison of CLM5.0 (the port's CLM) and CTSM 5.4 (ours), with
+  comments and spaces ignored (section 4.2). Snow hydrology barely changed; SNICAR, the soil
+  temperature and the ground fluxes changed a lot.
+- The port's code was read for this plan: how it holds a variable number of layers in
+  fixed-size arrays, and where it would give wrong (NaN) or empty derivatives (section 7.2).
+- CTSM 5.4's snow albedo solver was read: it has no iteration, but it reads its optical tables
+  at a *rounded* grain size, so the albedo has no derivative with respect to the grain size.
+  A derivative rule is added (section 7.4, decision 191).
+- The order of work is now: adapt, make safe for derivatives, verify against CTSM 5.4 (section 9).
+
+Contents: 1 summary · 2 what the model does now · 3 what CLM does · 4 the colleague's port ·
+5 how snow enters this model · 6 what is added · 7 derivatives · 8 testing · 9 order of work ·
+10 decisions · 11 risks · 12 what stays out.
 
 ---
 
 ## 1. Summary
 
-1. **The canopy model was built to sit on CLM's snow.** CLM-ml v2's Fortran, when coupled
-   to CLM, takes from CLM the temperature, depth and conductivity of the *first snow/soil
-   layer* (`MLCanopyFluxesMod`: `soil_t = t_soisno(snl+1)`), the ground albedo with snow
-   (`albgrd`), the leaf area left above the snow (`elai`), and skips canopies buried by snow
-   (`filter_exposedvegp`). Its stand-alone soil temperature routine already computes the
-   thermal properties of snow layers (Jordan 1991) but solves the soil only. So a snowpack
-   enters through interfaces the canopy already has; the canopy's equations do not change,
-   only some of their inputs (section 3.3).
-2. **What is to be translated** (CTSM 5.4, a vegetated column, no lakes, glaciers, urban,
-   crops or hillslopes): new snow and its density; up to 12 snow layers, started, combined,
-   divided and capped; water percolating through them; compaction; the snow-covered
-   fraction; snow in the heat equation and in the phase change; snow albedo and the solar
-   radiation absorbed by each layer (SNICAR); the burial of the canopy; the ground's
-   vapour flux from snow. About 3 000 lines of Fortran, and 2 000 more for SNICAR.
-3. **The rest of the soil comes first, in Phase 13** (`git show 14567ad:docs/design/soil_completion_plan.md`):
-   per-level soil on grids, starting grid runs from a CLM restart, excess ice, and the
-   defaults. This phase takes only the soil questions snow touches: the canopy's side of
-   an icy surface (decision 155, choice 9) and the freezing pond (decision 159, choice 10).
-4. **The colleague's port is a second reference, not code to import.** It covers almost
-   all of the snow physics, tested bit for bit against CLM5.0's Fortran, but it is of an
-   older CLM (several parameters and three routines differ from 5.4; SNICAR was rewritten),
-   it is written over all columns with Fortran names and indices rather than in this
-   model's column functions, it is not yet made differentiable, and its repository has no
-   license. What it gives: worked solutions to the hardest JAX problem here (a variable
-   number of snow layers in fixed-size arrays), and an independent check of our
-   translation for the routines that did not change (section 3.4).
-5. **Snow makes results discontinuous.** Layers appear, merge and split at thresholds; the
-   derivative exists between these events and not across them, as for the water table's
-   level. Gradients flow through the layers' values, never through their number.
-6. **Size.** About twice Phase 12.
-   SNICAR is a sub-phase of its own (14.5) and could be a phase of its own (choice 4).
+1. **The canopy model was built to sit on CLM's snow.** CLM-ml v2, coupled to CLM, takes
+   the temperature, depth and conductivity of the *first snow or soil layer*
+   (`MLCanopyFluxesMod`: `soil_t = t_soisno(snl+1)`), the ground albedo with snow, the leaf
+   area above the snow (`elai`), and skips buried canopies (`filter_exposedvegp`). Its soil
+   temperature routine solves the soil only, with the ground heat flux at the top. So a
+   snowpack enters through interfaces the canopy already has; the canopy's equations do not
+   change, only some of their inputs.
+2. **What is translated** (CTSM 5.4, a natural vegetated column): new snow and its density;
+   up to 12 snow layers, started, combined, divided and capped; water percolating through
+   them; compaction; the snow-covered fraction; snow in the heat equation and the phase
+   change; snow albedo and the sunlight absorbed in each layer (SNICAR-AD); grain growth; the
+   burial of the canopy; the ground's vapour flux from snow.
+3. **The colleague's port covers most of it, for CLM5.0.** Its snow hydrology (about 900
+   lines of JAX, equal to CLM5.0's Fortran to the last bit or to 1e-13) is, in arithmetic,
+   CTSM 5.4's: 5.4 only moved six constants into the parameter file, changed one threshold,
+   and added one diagnostic (section 4.2). That module, the snow-covered fraction and grain
+   growth can be adapted rather than translated. SNICAR (rewritten in 5.4), the heat solve
+   (ours is CLM-ml's) and the coupling to the multilayer canopy are new work.
+4. **Adapting is not copying.** The port is written over all columns at once with Fortran
+   names, CLM's level numbers, configuration read from its own namelist when imported, and
+   parameters as fixed Python numbers. It was never made differentiable. Every function
+   taken from it is rewritten into this model's form (decision 138), and every one gets
+   derivative fixes (section 7.2). CTSM 5.4's Fortran stays the authority; the port is a
+   second, independent check.
+5. **Snow makes results jump.** Layers appear, merge and split at thresholds; the derivative
+   exists between these events and not across them, as for the water table's level.
+   Gradients flow through the layers' values, never through their number.
+6. **Permission.** The colleague has agreed to the use of the port (decision 182); it is
+   credited in the documentation and the decision register. Its repository has no licence
+   file (checked 2026-12-04, commit `28bac06`).
 
 ---
 
@@ -55,259 +69,399 @@ Contents: 1 summary · 2 what the model does now · 3 what CLM does and what is 
 | | Now (`soil.water: predicted`, `soil.freeze_thaw: true`) |
 |---|---|
 | Snowfall | grids: CLM's division of precipitation; towers: optional (`forcing.meteorology.snowfall: by_temperature`, decision 165) |
-| Snow on the canopy | CLM-ml's interception: one store of water for rain and snow (CLM5's interception fraction); no unloading; no effect on leaf optics |
+| Snow on the canopy | CLM-ml's interception: one store of water for rain and snow; no unloading |
 | Snow on the ground | a store of water (`SoilState.snow`, CLM's `h2osno_no_layers`; decision 153) melted by the top soil level's heat; no albedo, no covered fraction, no insulation, no sublimation, no depth |
-| Ground surface in the canopy solution | one ground temperature `tg`; ground heat flux `gsoi = tk (tg − T₁)/dz₁` into the top soil level; albedo of the soil (`soil.soil_albedo`); emissivity 0.96; humidity of the soil pores (CLM-ml's); latent heat of vaporization (decision 155); ground roughness 0.01 m |
-| Soil temperature | CLM-ml's heat diffusion of the soil levels with `gsoi` at the top, then CLM's phase change (decision 159) |
+| Ground surface in the canopy solution | one ground temperature; ground heat flux into the top soil level; soil albedo; emissivity 0.96; CLM-ml's pore humidity; heat of vaporization (decision 155); roughness 0.01 m |
+| Soil temperature | CLM-ml's heat diffusion of the soil levels, then CLM's phase change (decision 159) |
 | Canopy | all plant area active; never buried |
-
-Without `freeze_thaw` snow enters the soil as liquid at once (decision 145); with
-prescribed soil water snow on the ground is discarded (CLM-ml v2).
 
 ---
 
-## 3. What CLM does, and what is needed
+## 3. What CLM does
 
 ### 3.1 Routine by routine
 
-**T** translate · **P** translate, the colleague's port as a second reference (the routine
-is the same in CLM5.0 and 5.4) · **C** a choice of section 8 · **N** not needed.
+Source: **A** adapt the port's function (the routine is unchanged, or changed only in
+constants, between CLM5.0 and 5.4); **T** translate from 5.4 (the port's version is a
+reference); **O** extend our own translation; **C** a choice of section 10.
 
-| # | Routine (CTSM 5.4 module) | What it does | |
+| # | Routine (CTSM 5.4) | What it does | Source |
 |---|---|---|---|
-| 1 | `UpdateQuantitiesForNewSnow`, `NewSnowBulkDensity`, `UpdateState_AddNewSnow` (SnowHydrologyMod) | density of new snow (Slater 2017 with wind), snow depth, the store `h2osno_no_layers`; `snomelt_accum` (new in 5.4) | P, with 5.4's `snomelt_accum` |
-| 2 | `InitializeExplicitSnowPack` and helpers | the first snow layer when the snow is 1 cm deep | P |
-| 3 | `SnowWater`, top-layer fluxes, percolation, thickness adjustment | liquid water through the layers; dew, frost, evaporation, sublimation at the top layer; outflow to the soil | P |
-| 4 | `SnowCompaction`, `OverburdenCompactionVionnet2012`, `WindDriftCompaction` | destructive metamorphism, overburden, wind drift | P, with 5.4's parameters (`upplim_destruct_metamorph` 250, `ceta` 358) |
-| 5 | `CombineSnowLayers`, `Combo`, `DivideSnowLayers`, `ZeroEmptySnowLayers` | keep layers between their minimum and maximum thickness; remove the pack when it is gone | P |
-| 6 | `SnowCapping` (without tracers, `reset_snow` off) | snow above 10 000 mm leaves as runoff | P (needed only on glaciers in practice; translated for completeness) |
-| 7 | `SnowCoverFractionSwensonLawrence2012Mod` | the snow-covered fraction from the snow's depth and its history (accumulation, melt) | P |
-| 8 | snow layers in `SoilThermProp` | conductivity (Jordan 1991, or Sturm 1997 in `clm6_0`) and heat capacity of snow | T; the Jordan form is in CLM-ml v2's copy; C (choice 5) |
-| 9 | snow layers in the heat equation | the snow layers above the soil levels in one tridiagonal solve, solar radiation absorbed in each layer as a source | C (choice 3): CLM-ml's solve extended (recommended) or CLM's |
-| 10 | snow layers in `Phasechange_beta` | melt and refreeze in each snow layer; replaces the store's melt of decision 153 when there are layers | T (the routine is already called in place by the harness, decision 158) |
-| 11 | `PhaseChangeH2osfc` | the pond freezes into the bottom snow layer | C (choice 10) |
-| 12 | `SNICAR_RT` (SnowSnicarMod, SNICAR-AD in 5.4), `SnowAge_grain`, optics tables | snow albedo per band, direct and diffuse, and the solar radiation absorbed by each layer; grain size growth | T (5.4 rewrote it; the port is of the older solver); C (choice 4) |
-| 13 | snow part of `SurfaceAlbedo` | ground albedo = soil and snow weighted by the covered fraction | T |
-| 14 | snow part of `SurfaceRadiation` | absorbed solar radiation divided among the snow layers | T |
-| 15 | `CalculateSurfaceHumidity`, latent heat in `BiogeophysPreFluxCalcs` | humidity at the snow surface (saturation over the top layer); heat of sublimation | C (choice 9) |
-| 16 | snow part of `SoilFluxes` | the ground's vapour flux from the snow's top layer, with 5.4's limit on snow evaporation | T |
-| 17 | ground emissivity | 0.96 soil, 0.97 snow, weighted by the covered fraction | T |
-| 18 | ground roughness over snow | ZengWang2007: 0.0024 m; `clm6_0` (Meier 2022): from `snomelt_accum` | C (choice 8) |
-| 19 | burial in `SatellitePhenology` | the leaf and stem area above the snow (`elai`, `esai`); for grasses and crops 5.4 changed the burial depth | C (choice 6) |
-| 20 | canopy snow (`CanopyHydrologyMod`: `snocan`, unloading; `fcansno` in leaf optics) | snow on leaves separate from liquid; unloading by wind and warmth | C (choice 7) |
-| – | aerosols in snow (deposition, scavenging) | | C (choice 4): none at towers |
-| – | excess ice; lakes, glaciers, urban, crops, hillslopes, wetlands | | N (section 10) |
+| 1 | `NewSnowBulkDensity`, `UpdateQuantitiesForNewSnow`, `UpdateState_AddNewSnow` | density of new snow (Slater 2017, with wind), snow depth, the store; `snomelt_accum` (5.4) | A |
+| 2 | `InitializeExplicitSnowPack` | the first layer once the snow is 1 cm deep | A |
+| 3 | `SnowWater`: top-layer fluxes, percolation, thickness adjustment | dew, frost, sublimation at the top; liquid water down through the layers; outflow to the soil | A |
+| 4 | `SnowCompaction`, `OverburdenCompactionVionnet2012`, `WindDriftCompaction` | destructive metamorphism, overburden, wind drift | A (5.4's constants from the parameter file) |
+| 5 | `CombineSnowLayers`, `Combo`, `DivideSnowLayers`, `ZeroEmptySnowLayers`, `MassWeightedSnowRadius` | layers kept between their minimum and maximum thickness; the pack removed when too thin | A |
+| 6 | `SnowCapping` | snow above 10 000 mm leaves as runoff | A (threshold 1e-3 in 5.4) |
+| 7 | `SnowCoverFractionSwensonLawrence2012Mod` | covered fraction from depth and history (accumulation, melt) | A |
+| 8 | snow in `SoilThermProp` | conductivity (Sturm 1997, `clm6_0`) and heat capacity of snow | O (decision 183) |
+| 9 | snow in the heat equation | snow layers above the soil levels in one tridiagonal solve; sunlight absorbed in each layer as a source | O (decision 185) |
+| 10 | snow in `Phasechange_beta` | melt and refreeze in each snow layer | O (our translation of 5.4's routine, decision 159, with its snow-layer branches added) |
+| 11 | `PhaseChangeH2osfc` | the pond freezes into the bottom snow layer | not in this phase (decision 188) |
+| 12 | `SNICAR_RT` (adding-doubling in 5.4), `SnowOptics_init` | snow albedo per band, direct and diffuse; sunlight absorbed by each layer | T (decision 186) |
+| 13 | `SnowAge_grain`, `FreshSnowRadius` | grain growth (dry, wet, refreezing), fresh snow radius | A (5.4's constants from the parameter file) |
+| 14 | snow in `SurfaceAlbedo`, `SurfaceRadiation` | ground albedo of soil and snow weighted by the covered fraction; absorbed sunlight divided among the layers | T |
+| 15 | `CalculateSurfaceHumidity`, latent heat in `BiogeophysPreFluxCalcs` | humidity and latent heat at a snow or frozen surface | T (decision 190) |
+| 16 | snow in `SoilFluxes` | the ground's vapour flux from the top snow layer, 5.4's limit on snow evaporation | T |
+| 17 | ground emissivity | 0.97 over snow, weighted by the covered fraction | T |
+| 18 | ground roughness over snow (`FrictionVelocityMod`) | `clm6_0`: Meier 2022 from `snomelt_accum` | T (decision 189) |
+| 19 | burial (`SatellitePhenology`: `elai`, `esai`) | leaf and stem area above the snow | T (decision 187) |
+| 20 | canopy snow (`CanopyHydrologyMod`: snow store, unloading) | | not in this phase (decision 188, O99) |
+| – | aerosols in snow | | not in this phase (decision 186, O100) |
 
 ### 3.2 CLM's order within a step, with the new calls
 
-1. new snow on the ground (CLM: before the fluxes): density, depth, covered fraction, the
-   first layer if 1 cm is reached;
-2. albedo (CLM: at the end of the step before): soil and SNICAR, weighted;
-3. the canopy's sub-steps, the ground being the top snow layer where there are layers;
+1. new snow on the ground: density, depth, covered fraction, the first layer at 1 cm;
+2. albedo: soil and snow (CLM computes it at the end of the step before, from the same
+   state, so computing it at the start of this step is equivalent);
+3. the canopy's sub-steps, the ground surface being the top snow layer where there are layers;
 4. heat: snow and soil temperature, then the phase change of snow and soil;
 5. the ground's vapour flux divided among snow, soil liquid and soil ice;
 6. snow water: top-layer fluxes, percolation, compaction, combine, divide, capping;
    meltwater to the soil;
-7. soil hydrology, as now.
+7. grain growth;
+8. soil hydrology, as now.
 
-Where the order cannot be CLM's: as in decision 164, the snow that reaches the ground is
-known only after the canopy's sub-steps (interception is inside them), so the step's
-snowfall joins the pack after the fluxes, not before. To be measured against CLM's order
-in the sequences of 14.4.
+Where the order cannot be CLM's (as in decision 164): the snow that reaches the ground is
+known only after the canopy's sub-steps (interception is inside them), so a step's snowfall
+joins the pack after the fluxes. The effect is measured in the sequences of step 14.4.
 
 ### 3.3 Where CLM's snow meets CLM-ml's canopy
 
-- **One ground surface or fractional snow.** CLM (default `use_subgrid_fluxes = .true.`)
-  computes the fluxes of the snow-covered part and the bare part with their own
-  temperatures. CLM-ml's flux-profile solution has one ground temperature. CLM's own
-  option `use_subgrid_fluxes = .false.` (used on lakes) treats a ground with snow as
-  wholly snow-covered for the fluxes (`frac_sno_eff = 1`), the albedo still weighted by the
-  covered fraction. That option fits CLM-ml's one ground temperature and CLM-ml v2's
-  interface exactly (choice 2).
-- **The ground heat flux** goes into the top snow layer (`tk`, `dz` of that layer, as
-  CLM-ml v2 passes them), and the heat equation carries it down through snow into soil.
-- **Albedo and absorbed solar radiation.** The canopy's two-stream solution already takes
-  the ground's direct and diffuse albedo per band. It gives the solar radiation absorbed by
-  the ground, which SNICAR's absorption profile divides among the snow layers and the top
-  soil level.
+- **One ground surface (decision 184).** CLM by default computes the fluxes of the
+  snow-covered and the bare part with their own temperatures. CLM-ml's flux-profile
+  solution has one ground temperature. CLM's own option `use_subgrid_fluxes = .false.`
+  treats a ground with snow as wholly snow-covered for the fluxes (`frac_sno_eff = 1`), the
+  albedo still weighted by the covered fraction. That fits CLM-ml v2's interface exactly.
+- **The ground heat flux** goes into the top snow layer (its conductivity and depth, as
+  CLM-ml v2 passes them), and the heat solve carries it down through snow into soil.
+- **Albedo and absorbed sunlight.** The canopy's two-stream solution already takes the
+  ground's direct and diffuse albedo per band and gives the sunlight absorbed by the ground,
+  which SNICAR's profile divides among the snow layers and the top soil level.
 - **Burial.** CLM reduces leaf and stem area by the fraction of the canopy's height under
-  snow and drops buried canopies from the canopy calculation. In the multilayer canopy a
-  buried canopy still needs a defined state (choice 6).
-- **Snow without layers** (under 1 cm): CLM's store, as now (decision 153), with the
-  covered fraction that CLM gives it.
+  snow and drops buried canopies from the canopy calculation; here the same scaling, with a
+  minimum plant area for a wholly buried canopy (decision 187).
+- **Snow without layers** (under 1 cm): CLM's store, as now, with a covered fraction and
+  SNICAR's albedo of a single thin layer, as CLM gives it.
 
-### 3.4 What the colleague's port contributes
+---
 
-| | Use |
+## 4. The colleague's port
+
+### 4.1 What it is
+
+`gentine/cesm-jax` (commit `28bac06`, 2026-11-30): a JAX port of CESM `release-cesm2.2.2`,
+whose land model is CLM5.0, for one target (CLM5 with prescribed phenology inside an SE ne30
+atmosphere run). Each function carries `# ported_from: <file>.F90::<routine>` and is tested
+against the Fortran, compiled from CESM's sources and called from Python, to the last bit or
+to 1e-13. A clone is in `/glade/derecho/scratch/linnia/tmp/cesmjax_src/cesm-jax`.
+
+How it is written, and why that matters here:
+- **All columns at once**, with Fortran's filters as true/false masks and CLM's level
+  numbers (`snl`, snow layers −11..0). This model writes the physics of one column and runs
+  it over patches with `vmap`; the arithmetic carries over, the bookkeeping does not.
+- **The variable number of layers in fixed-size arrays, without index scatters:** loops over
+  the 12 slots written out in Python, each slot's update masked by whether it is in use;
+  removing a layer shifts the ones above it with `roll` and a mask; one layer picked by a
+  per-column index with a one-hot mask. This is the pattern this model needs (CLAUDE.md:
+  never scatter into a scan's carry with array indices), already shown equal to Fortran.
+- **Configuration read from its namelist file when a module is imported**, and parameters as
+  fixed Python numbers. Here parameters are inputs (`params.yaml`) and differentiable.
+- **Not differentiable yet.** No derivative tests in its CLM part; its iterative routines are
+  `lax.while_loop`s, which reverse-mode differentiation cannot pass through; divisions by
+  zero in masked branches (section 7.2).
+
+### 4.2 CLM5.0 against CTSM 5.4, routine by routine
+
+Comments, case and spaces ignored (probe of 2026-12-04; lines changed out of lines in 5.4):
+
+| Module | Result |
 |---|---|
-| Fixed-size snow arrays with a layer count per column (`snl`), masks, shifts for combining and dividing; no Python loops over columns | the pattern to follow; already proven bit for bit against Fortran |
-| Routines unchanged between 5.0 and 5.4 (rows marked P) | a cross-check: the same inputs through their function and ours, in a probe in scratch, besides our CTSM harness |
-| Their band-matrix soil temperature with snow and pond | a reference if choice 3 takes CLM's solve |
-| Their SNICAR | not useful: 5.4's solver is a different one |
-| Parameters | not used: CLM5.0's values; ours come from `ctsm60_params` through `params.yaml` |
-| Code | not copied without the colleague's agreement (no license in the repository); if copied, rewritten into this model's column functions, 0-based levels and named tuples (decision 138) |
+| `SnowHydrologyMod` | 23 of 43 routines identical (`CombineSnowLayers`, `Combo`, `SnowWater`, percolation, `SnowCapping`, `ZeroEmptySnowLayers`, `InitSnowLayers`, ...). In the 20 others the only changes are: error messages, the namelist and tracer routines, and constants now read from the parameter file (`ceta` 450 → parameter, `rho_max`, `tau_ref`, `wind_snowcompact_fact`, `upplim_destruct_metamorph`, `snw_rds_min`); `min_snow_to_keep` 1e-9 → 1e-3 in capping; `snomelt_accum` added; error messages; aerosol scavenging factors from the file |
+| `SnowCoverFractionSwensonLawrence2012Mod` | identical but for a glacier type name |
+| `SnowSnicarMod` | `SNICAR_RT` rewritten (771 of 836 lines: adding-doubling solver, non-spherical grains, internal mixing of black carbon, 480-band option); optical tables changed; `SnowAge_grain` the same arithmetic with its constants from the parameter file |
+| `SoilTemperatureMod` | changed throughout (excess ice, Sturm 1997, the matrix assembly); our own translation of the 5.4 soil parts exists already |
+| `SurfaceAlbedoMod`, `SurfaceRadiationMod`, `SoilFluxesMod` | changed (116, 33 and 169 lines): translated from 5.4, the port a reference |
+| `CanopyHydrologyMod` | snow unloading: constants from the file; otherwise the same |
 
-Differences between 5.0 and 5.4 in the snow routines, from a routine-by-routine diff of
-the two Fortran trees: compaction parameters, grain-growth parameters, `snomelt_accum`,
-the Sturm 1997 conductivity, the snow evaporation limit in `SoilFluxes`, the burial of
-grasses and crops, the Meier 2022 ground roughness, and SNICAR (rewritten).
+So the port's snow hydrology, covered fraction and grain growth are CTSM 5.4's arithmetic once
+the 5.4 constants are given; that is where the port saves most work.
+
+### 4.3 What is taken, and what each piece needs
+
+| From the port | Taken as | Changes needed |
+|---|---|---|
+| `SnowHydrologyMod.py` (new snow, first layer, snow water, compaction, combine, divide, zero, capping) | code to adapt | one column; 0-based slots (5.2); 5.4's constants and `snomelt_accum`; derivative fixes (7.2); aerosol fields left out (decision 186) |
+| `SnowCoverFractionSwensonLawrence2012Mod.py` | code to adapt | one column; derivative fixes (`acos` at 1, power with a parameter exponent) |
+| `SnowSnicarMod.py`: `SnowAge_grain`, `FreshSnowRadius`, table readers | code to adapt (`SnowAge_grain`, `FreshSnowRadius`); reference (readers: 5.4's table file differs) | 5.4's constants; derivative rule for the table lookups (7.4) |
+| `SnowSnicarMod.py`: `SNICAR_RT` | not used | CLM5.0's solver; 5.4's adding-doubling solver is translated new |
+| `SoilTemperatureMod.py` (CLM's band-diagonal solve with snow and pond) | reference | the heat solve is CLM-ml's (decision 185); for the snow parts of `Phasechange_beta` a check of our 5.4 translation (its conductivity is Jordan's; ours Sturm's) |
+| `SurfaceAlbedoMod.py`, `SurfaceRadiationMod.py`, `SoilFluxesMod.py`, `SurfaceHumidityMod.py`, `SatellitePhenologyMod.py` | reference | 5.4 differs; translated from 5.4 |
+| `CanopyHydrologyMod.py` (snow unloading), `PhaseChangeH2osfc` | not in this phase (decision 188) | for O99 and O9 later |
+| its tests: the cases and branches they reach | a checklist | our golden data come from CTSM 5.4 through our harness (decision 140) |
+
+Each adapted function is checked twice: against CTSM 5.4's Fortran through the harness
+(the committed test), and against the port's function on the same inputs with the constants
+set equal (a probe in scratch, not a committed test; their code is not a dependency).
+The two should agree to round-off for every unchanged routine; a difference is a bug in the
+adaptation.
 
 ---
 
-## 4. What has to be added to the model
+## 5. How snow enters this model
 
-**Option** (`model.yaml`, static): `soil.snow: store | layers`, default `store` (today's
-model, bit for bit). `layers` requires `soil.water: predicted` and `soil.freeze_thaw:
-true`, because snow needs both phase change and a soil that takes meltwater.
+### 5.1 Options
 
-**State** (`SoilState`, or a `SnowState` beside it): 12 snow slots of liquid, ice,
-temperature, thickness, depth and grain radius; the number of layers; snow depth, the
-store, the covered fraction's history (`int_snow`, `swe_old`), `snomelt_accum`. Restart
-format 10.
+A new `model.yaml` section `snow:` (static settings):
+- `snow.pack: store | layers`, default `store` (today's model, bit for bit). `layers`
+  requires `soil.water: predicted` and `soil.freeze_thaw: true` (decision 183).
+- No other snow options: the conductivity is Sturm's (decision 183), the roughness over snow
+  Meier's (decision 189), snow clean (decision 186), canopy snow CLM-ml's (decision 188).
 
-**Inputs:** SNICAR's optics table (`snicar_optics_5bnd_c013122.nc`), read once like the
-psihat table and passed to the compiled program as data (CLAUDE.md: data never trigger
-compilation). Wind speed and air temperature at the reference height for new snow density
-and unloading (already in the forcing).
+And `numerics.snow_table_derivative: interpolated | exact`, default `interpolated`
+(decision 191, section 7.4).
 
-**New code** (pure functions of one column, decision 138):
-- `processes/snow.py`: new snow, layers (start, combine, divide, zero), percolation,
-  compaction, capping;
+CLM's surface humidity and latent heat over ice (decision 190) apply with `soil.freeze_thaw`
+whether or not there is a snowpack: a science change to today's predicted runs, made in its
+own commit, with the references regenerated.
+
+### 5.2 Snow layers in fixed-size arrays
+
+- **Twelve slots, numbered from the ground up:** slot 0 is the layer on the soil, slots
+  0..n−1 are in use, the slots above hold zeros (CLM zeroes empty layers; outputs mask them
+  with NaN). This is CLM's numbering turned positive (CLM's layer `j` is slot `−j`), so the
+  port's loops carry over directly, and it matches the canopy's layers, which are also
+  numbered from the ground.
+- **The number of layers** is an integer in the state (CLM's `−snl`). It never sets a shape;
+  it sets masks.
+- **No Python loops over layers in the time step** (CLAUDE.md) means no loops whose length
+  depends on the data. The port's loops over the 12 slots are fixed and written out when the
+  program is compiled; whether that or a `lax.scan` over slots compiles faster is measured in
+  step 14.1.
+- **The heat solve** works on one column of 12 snow slots above the soil levels, top first;
+  slots not in use get rows that leave them unchanged (1 on the diagonal, nothing beside it),
+  so the tridiagonal solver is the same size every step.
+
+### 5.3 State, inputs, outputs
+
+- **State:** a `SnowState` beside `SoilState`: per slot liquid, ice, temperature, thickness,
+  grain radius; the number of layers; snow depth, the covered fraction and its history
+  (`int_snow`), the snow melt of the step before (CLM uses it in the next step's covered
+  fraction), `snomelt_accum`; the store without layers moves here from `SoilState.snow`
+  (code-only, bit for bit). Restart format 10.
+- **Parameters** (`params.yaml`, a `snow:` section beside `hydrology:`, filled from CLM's
+  parameter file by `clm-ml params`): `wimp`, `ssi`, `drift_gs`, `eta0_vionnet`, `ceta`,
+  `rho_max`, `tau_ref`, `wind_snowcompact_fact`, `upplim_destruct_metamorph`, `snw_rds_min`,
+  grain growth (`xdrdt`, `C2_liq_Brun89`, refrozen and fresh grain radii), Meier's
+  roughness parameters (`b1_param`, `b4_param`, `meier_param1`, `meier_param2`), the covered
+  fraction's `accum_factor` and `int_snow_max`, and the layer thickness limits (namelist
+  `snow_dzmin_*`, `snow_dzmax_*`). All differentiable; the thickness limits only move events,
+  so their derivative is zero.
+- **Inputs:** SNICAR's optical table (`snicar_optics_5bnd_c013122.nc`) and the grain-growth
+  table (`snicar_drdt_bst_fit_60_c070416.nc`), read once like the psihat table and passed to
+  the compiled program as data (data never trigger compilation). The standard deviation of
+  elevation for the covered fraction's melt curve (`n_melt`): from the surface data on grids,
+  a tower setting (like FMAX and SLOPE, decision 181) at towers.
+- **Outputs:** snow water, depth, covered fraction, number of layers, ground albedo, melt,
+  sublimation, buried fraction; per-layer temperature, density and grain radius in an optional
+  stream.
+
+**Unchanged:** CHATS and every run with `snow.pack: store`, bit for bit; the `.out` writer.
+
+---
+
+## 6. What is added to the code
+
+Pure functions of one column, by process (decision 138), each with its `Fortran reference:`
+line:
+- `processes/snow.py`: new snow, the first layer, snow water, compaction, combine, divide,
+  zero, capping;
 - `processes/snow_cover.py`: Swenson and Lawrence (2012);
-- `processes/snow_albedo.py`: SNICAR-AD, grain size;
-- `processes/soil.py`: snow thermal properties; the heat solve with snow layers; the phase
-  change for snow layers;
+- `processes/snow_albedo.py`: SNICAR-AD, grain growth, fresh snow radius;
+- `processes/soil.py`: snow thermal properties; the heat solve with snow; the phase change
+  with snow layers;
 - `processes/surface_runoff.py`: the vapour flux divided with snow;
-- `step.py`: the order of 3.2; the ground's inputs to the canopy (3.3).
-
-**Parameters** (`params.yaml`, from CLM's file through `clm-ml params`): the snow
-parameters of `ctsm60_params` (compaction, grain growth, unloading if choice 7, new snow
-density). PFT parameters unchanged unless choice 6 needs canopy bottom heights (open item
-O11).
-
-**Outputs:** snow water, depth, covered fraction, layer count, per-layer temperature and
-density (optional stream), snow melt, sublimation, albedo of the ground, buried fraction.
-
-**Unchanged:** CHATS and every run with `soil.snow: store`, bit for bit; the `.out` writer.
+- `step.py`: the order of 3.2; the ground's inputs to the canopy (3.3); burial;
+- `io/`: the two SNICAR tables; restart format 10; outputs.
 
 ---
 
-## 5. Derivatives
+## 7. Derivatives
 
-- **Layer number is data, not shape.** 12 slots always computed; masks keep empty slots
-  out (as levels below bedrock now). The number of layers changes in jumps; gradients pass
-  through layer values only, and finite-difference checks avoid steps where layers change
-  (the method of decision 147: two step sizes, compare no closer than they agree).
-- **Combining and dividing** is a sequence of pairwise operations over the slots: a
-  `lax.scan` or unrolled masked passes, never index scatters into a scan's carry
-  (CLAUDE.md). The port's divisions on empty slots (`Combo`: heat over mass) need safe
-  denominators so that hidden branches give no NaN gradients.
-- **Powers and exponentials with parameter exponents** (new snow density, compaction,
-  grain growth, Sturm's conductivity): bases that cannot be zero or negative.
-- **SNICAR-AD**: a fixed sequence of adding-doubling operations, no iteration (the older
-  solver's retry loop is gone; to confirm in 14.1).
-- **The zero curtain:** a melting snowpack sits at 0 °C; its temperature has no
-  sensitivity, its mass carries it (as for freezing soil, decision 166).
-- Each sub-phase ends with finite-difference checks of its functions; the whole-model
-  gradient tier gains a snow case (14.7).
+### 7.1 Rules carried over
+
+The model's rules apply: no Python `if` on values; `jnp.where` with safe values in the branch
+not taken (both branches are differentiated); powers with a parameter exponent need a base
+that cannot reach zero or turn negative; every new derivative checked against finite
+differences; derivative-only rules change derivatives, never forward values.
+
+### 7.2 Where the port's code would give NaN or empty derivatives
+
+Found by reading the port; step 14.1 confirms the list by differentiating its functions on
+random packs. Each is fixed when the function is adapted, without changing forward values.
+
+| Where | What happens | Fix |
+|---|---|---|
+| `Combo` (combining two layers) | temperature = heat ÷ heat capacity; on unused slot pairs 0 ÷ 0 | safe denominator where the pair is empty |
+| `CombineSnowLayers` | grain radius weighted by mass ÷ total mass; mass ÷ thickness on empty slots | safe denominators |
+| `SnowCompaction` | ice ÷ (covered fraction × thickness), ice ÷ mass, (old − new mass) ÷ mass, (old − new ice fraction) ÷ old ice fraction, all over the 12 slots | safe denominators on slots not in use |
+| `BulkFlux_SnowPercolation` | water ÷ (thickness × covered fraction) on empty slots | safe denominators |
+| `DivideSnowLayers` | excess ÷ thickness; temperature gradient ÷ thickness | safe denominators |
+| `SnowCapping` | ice fraction = ice ÷ mass of the bottom layer | safe denominator |
+| `FracSnowDuringMelt` | `acos(min(1, 2r − 1))` has an infinite slope at r = 1 (no melt yet); `(...)^n_melt` with a base reaching 0 and `n_melt` a parameter | evaluate at a safe value where r = 1, keep CLM's value; base kept above 0 in the branch not taken |
+| SNICAR, `SnowAge_grain` | tables read at rounded grain size, temperature, temperature gradient and density | derivative rule (7.4) |
+| Meier 2022 roughness (ours, from 5.4) | `log10(snomelt_accum)` evaluated in the branch for no melt yet (`< 1e-5`) | safe argument in that branch |
+| `truncate_small_values`, `min`, `max` | derivative cut or one-sided | as CLM; no change |
+
+A test for every adapted function: the gradient of a scalar of its outputs is finite for
+columns with 0, 1, 2 and 12 layers, and for every slot pattern reached by the sweeps.
+
+### 7.3 Events
+
+Layers appear (1 cm), merge, split and vanish at thresholds; the pack is removed when it is
+too thin or too light. Between events the derivative exists and is checked against finite
+differences; across an event it does not exist. Combining keeps mass and heat, so totals
+(water, heat content, depth) are continuous across combining and dividing even where single
+layers jump. Finite-difference checks use windows without events and two step sizes,
+compared no closer than they agree (decision 147's method).
+
+### 7.4 Table lookups at rounded values
+
+SNICAR-AD reads its optical properties at the grain radius rounded to the nearest micrometre;
+`SnowAge_grain` reads its growth rates at rounded temperature, temperature gradient and
+density. The forward values must stay CLM's, but the exact derivative of a rounded lookup is
+zero: the albedo would appear insensitive to grain size, and grain-growth parameters could not
+be calibrated. Proposed: `numerics.snow_table_derivative: interpolated` (the default), CLM's
+values forward and, for the derivative, the slope of the table between its neighbouring rows;
+`exact` gives the zero slope. The same form as the four existing derivative-only rules
+(`water_stress_derivative`, `obukhov_derivative`, `phase_change_derivative`,
+`soil_overflow_derivative`). Decision 191.
+
+### 7.5 The zero curtain
+
+A melting snowpack sits at 0 °C; its temperature has no sensitivity there and its mass
+carries the response, as in freezing soil (decision 166). The phase change's stabilized rule
+(decision 163) is extended to the snow layers.
+
+### 7.6 Tests of derivatives
+
+- each sub-phase: forward- and reverse-mode derivatives of each new function against finite
+  differences, and the NaN test of 7.2;
+- the gradient tier gains a snow case: forward mode over ten steps of a melting day and of a
+  snowy night (fluxes, snow water, depth, albedo with respect to snow parameters, `vcmax25`
+  and the initial pack); reverse mode over several days with layer events;
+- the GPU gradient tier with the snow case.
 
 ---
 
-## 6. Testing
+## 8. Testing
 
-### 6.1 Routines against CLM's Fortran
+### 8.1 Routines against CTSM 5.4's Fortran
 
-The CTSM harness of Phase 10 (`tests/fortran_validation/ctsm_harness/`). CTSM's unit-test
-build already includes `SnowHydrology_test`, so `SnowHydrologyMod` builds there; SNICAR
-needs its optics file and its module in the build (probe 14.1). Sweeps: snowfall from
-nothing to heavy, warm and cold, windy and calm; packs of 0 to 12 layers, thin and thick,
-wet and dry, at the thresholds of combining and dividing; melt, refreeze, rain on snow;
-solar zenith angles and grain radii for SNICAR. Each golden test checks that its sweep
-reaches every branch.
+The CTSM harness (`tests/fortran_validation/ctsm_harness/`). CTSM's unit-test build already
+includes `SnowHydrologyMod` (it has its own pFUnit tests); SNICAR needs its module and table
+files in the build (probe 14.1). Sweeps: snowfall from nothing to heavy, warm and cold, windy
+and calm; packs of 0 to 12 layers, thin and thick, wet and dry, at the thresholds of combining
+and dividing; melt, refreeze, rain on snow; sun angles and grain radii for SNICAR, including
+the high sun-angle correction. Each golden test checks that its sweep reaches every branch;
+the port's tests are a checklist of branches worth reaching.
 
-### 6.2 Cross-check with the colleague's port
+### 8.2 The port on the same inputs (probe, not committed)
 
-For the routines marked P: the same inputs (CLM5.0 parameters set to 5.4's where they
-differ) through their function and ours, in a probe in scratch. Not a committed test
-(their code is not a dependency).
+Section 4.3. The port's modules read their namelist file when imported; the probe gives
+them the values they expect without installing anything into the maintainer's environments.
 
-### 6.3 Properties that need no reference
+### 8.3 Properties that need no reference
 
 - water: snowfall = change of the pack + melt to the soil + sublimation + capping, to
   round-off, every step; the column's balance with snow;
-- energy: ground heat flux + solar absorbed in the snow = change of heat + heat of fusion;
+- energy: ground heat flux + sunlight absorbed in the snow = change of heat + heat of fusion;
 - a pack that never forms: `layers` equals `store` bit for bit (CHATS, US-MMS summer);
 - padded patches and empty slots change nothing.
 
-### 6.4 Sequences against CLM
+### 8.4 Sequences against CLM
 
-As decisions 144 and 162: the snow routines of CLM run in CLM's order over idealized
-winters (accumulation, mid-winter rain, spring melt), driven by given fluxes, beside ours.
+As decisions 144 and 162: CLM's snow routines in CLM's order over idealized winters
+(accumulation, mid-winter rain, spring melt), driven by given fluxes, beside ours, compared
+one step ahead and free running.
 
-### 6.5 Coupled runs
+### 8.5 Coupled runs
 
-A snowy tower beside a CLM run at the same place (choice 12), US-MMS's winters again (to
-see what the snowpack changes in Phase 12's frozen soil), and the 1° globe in January.
-Judged, as before, by agreement with CLM where the physics is CLM's, and by the size of
-the differences where the canopy coupling differs.
+US-UMB (decision 192) beside a CTSM 5.4 run at the same place (`clm6_0`, aerosols off,
+`use_subgrid_fluxes` left at CLM's default, so that the comparison shows what decision 184
+changes); US-MMS's winters again (what the snowpack changes in Phase 12's frozen soil); and
+the 1° globe in January and April. Judged by
+agreement with CLM where the physics is CLM's, and by the size of the differences where the
+canopy coupling differs. Runs with snow are compared one step ahead or against a perturbed
+twin, not bit for bit (section 11).
 
 ---
 
-## 7. Order of work
+## 9. Order of work
 
 | Step | Content | Ends with |
 |---|---|---|
-| 14.0 | Branch from `main` (Phases 10-13 merged on 2026-12-04; choice 14) | |
-| 14.1 | Probes, no model code: harness builds of `SnowHydrologyMod`, SNICAR and its optics file; the CLM settings of the CLM run to compare against; the colleague's functions callable from a probe without installing anything; a canopy with all plant area buried | a short report and the section 8 choices settled |
-| 14.2 | Snow state and layers: new snow, first layer, combine, divide, zero, capping | golden tests; derivative checks |
-| 14.3 | Snow water: top-layer fluxes, percolation, compaction, covered fraction | golden tests; cross-check; derivative checks |
-| 14.4 | Heat: snow thermal properties, the heat solve with snow layers, the phase change of snow layers; sequences against CLM | golden tests; energy and water checks; sequences |
-| 14.5 | SNICAR-AD and grain size; ground albedo; absorption by layer | golden tests; derivative checks; cost on a tower and the GPU |
-| 14.6 | Into the model: option, state, restart 9, order of the step, the ground's inputs to the canopy, burial, outputs, parameters | regression bit for bit for `store`; snow tests (`tests/regression/test_snowpack.py`) |
+| 14.0 | Branch `phase14/snow` from `main` (done, with this plan and decisions 182-192); the credit in the documentation | |
+| 14.1 | Probes, no model code: the port's snow functions callable from a probe; their derivatives on random packs (confirm 7.2); harness builds of `SnowHydrologyMod` and `SnowSnicarMod` with the 5.4 tables; compile time of the 12-slot loops written out against a `lax.scan` inside the time scan; a canopy with all plant area buried (the minimum of decision 187); what US-UMB's set-up and CLM run need | a short report to the maintainer |
+| 14.2 | Layers: new snow, the first layer, combine, divide, zero, capping (adapted) | golden tests; port cross-check; derivative and NaN tests |
+| 14.3 | Snow water: top-layer fluxes, percolation, compaction, covered fraction (adapted) | the same |
+| 14.4 | Heat: snow thermal properties, the heat solve with snow, the phase change of snow layers (ours, extended); sequences against CLM. Then, in its own commit, CLM's humidity and latent heat over ice and snow (decision 190) | golden tests; energy and water checks; sequences; derivative tests; references regenerated for decision 190 |
+| 14.5 | Radiation: SNICAR-AD (new), grain growth (adapted), the tables, ground albedo, absorption by layer, the table derivative rule | golden tests; derivative tests; cost on a tower and on the GPU |
+| 14.6 | Into the model: options, state, restart 10, the order of a step, the ground's inputs to the canopy, burial, roughness over snow, parameters, outputs | regression bit for bit for `store`; `tests/regression/test_snowpack.py` (one snowy day, as few runs as possible) |
 | 14.7 | Derivatives through the model; timing test (more than ~1.5× slower is discussed) | gradient tier with a snow case; GPU tier |
-| 14.8 | Coupled runs (6.5) | a decision recording the results |
+| 14.8 | Coupled runs (8.5) | a decision recording the results |
 | 14.9 | Close: documents, decisions, open items | all tiers |
 
+Steps 14.2 to 14.5 each follow the same order for every function: compare CLM5.0 and 5.4
+for that routine; adapt the port's function into one column with 5.4's constants (or
+translate from 5.4); fix its derivatives; golden test against 5.4; cross-check with the port;
+finite-difference check.
+
 ---
 
-## 8. Decisions for the maintainer
+## 10. Decisions (settled with the maintainer, 2026-12-04)
 
-| # | Choice | Options | Recommendation |
+| # | Choice | Decided | Decision |
 |---|---|---|---|
-| 1 | Where the snowpack is allowed | `soil.snow: layers` only with predicted soil water and `freeze_thaw`; or also with prescribed water | only with both: meltwater needs a soil that takes it, snow needs phase change |
-| 2 | The ground surface | (a) one ground surface: CLM's `use_subgrid_fluxes = .false.` (snow, when present, covers the ground for the fluxes; albedo weighted by the covered fraction); (b) CLM's default fractional fluxes, two ground temperatures in the canopy solution | (a): CLM's own option and CLM-ml v2's interface; (b) changes the canopy's equations and could follow later. Thin patchy snow is where they differ most |
-| 3 | The heat solve | (a) CLM-ml's soil solve extended with snow layers on top, the ground heat flux into the top layer (as decision 159 did for the phase change); (b) CLM's `SoilTemperature` with its surface feedback and pond layer | (a) |
-| 4 | Snow albedo | (a) SNICAR-AD as in 5.4, without aerosols at towers (deposition as a later option); (b) a phase for SNICAR alone after a snowpack phase, with a temporary simpler albedo | (a), as its own sub-phase |
-| 5 | Snow conductivity | Jordan 1991 (CLM5, CLM-ml v2's copy) or Sturm 1997 (`clm6_0`) | an option with both; default the setting of the CLM run we compare against |
-| 6 | Burial of the canopy | (a) CLM's: leaf and stem area scaled by the fraction above the snow, the profile's shape kept; (b) the canopy layers below the snow surface removed; and what a wholly buried canopy computes | (a), with a minimum plant area for a buried canopy (probe 14.1); trees are rarely buried |
-| 7 | Snow on the canopy | CLM-ml's one store (now) or CLM's separate snow with unloading and its effect on leaf optics | keep CLM-ml's in this phase; an open item |
-| 8 | Ground roughness over snow | CLM-ml's 0.01 m (now), CLM's 0.0024 m, or Meier 2022 | CLM-ml's in this phase (it is the roughness under a canopy); record the departure |
-| 9 | Humidity and latent heat at an icy surface (reopens decision 155) | CLM's: saturation over the top snow layer, heat of sublimation over snow and ice; or CLM-ml's | CLM's for snow (needed for a snowpack to sublimate); and the same for frozen soil, for consistency |
-| 10 | Freezing pond | stays liquid (decision 159) or CLM's `PhaseChangeH2osfc` into the bottom snow layer | stays liquid; an open item |
-| 11 | The colleague's code | reference and cross-check only; or copy parts with permission | reference and cross-check; ask the colleague whether they would mind us copying parts, and tell them of the 5.4 differences |
-| 12 | Evaluation site | a snowy tower with a CLM run beside it: US-UMB (deciduous, Michigan; a branch `add-us-umb-site` exists), US-NR1 (subalpine conifers, deep snow), or another | the maintainer's; US-NR1 for deep snow under a canopy |
-| 13 | Excess ice with snow | done in Phase 13; here only its interaction with snow layers (none in CLM beyond the heat solve) | – |
-| 14 | Branch | from `main`, the soil work merged (2026-12-04) | – |
+| 1 | Where the snowpack is allowed | only with predicted soil water and freeze and thaw | 183 |
+| 2 | The ground surface | one surface: snow, when present, covers the ground for the fluxes (CLM's `use_subgrid_fluxes = .false.`); albedo weighted by the covered fraction | 184 |
+| 3 | The heat solve | CLM-ml's soil solve with the snow layers on top | 185 |
+| 4 | Snow albedo and aerosols | SNICAR-AD as in 5.4 (`clm6_0` settings), clean snow; the CLM run compared against without aerosols; deposition O100 | 186 |
+| 5 | Snow conductivity | Sturm 1997 only | 183 |
+| 6 | Burial of the canopy | CLM's scaling, with a minimum plant area | 187 |
+| 7 | Snow on the canopy | CLM-ml's one store; O99 | 188 |
+| 8 | Ground roughness over snow | Meier 2022 (`clm6_0`); snow-free ground keeps 0.01 m | 189 |
+| 9 | Humidity and latent heat at an icy surface | CLM's, over snow and over frozen soil (replaces decision 155) | 190 |
+| 10 | Freezing pond | stays liquid; O9 | 188 |
+| 11 | The colleague's code | adapted where CLM5.0 and 5.4 agree (permission given); credited in the documentation and the decision register | 182 |
+| 12 | Derivative of the table lookups | `interpolated` by default, `exact` a setting | 191 |
+| 13 | Evaluation site | US-UMB | 192 |
 
----
+## 11. Risks
 
-## 9. Risks
-
-- **Size.** About twice Phase 12. SNICAR alone is a third of it.
+- **Size.** The port removes most of the work of the largest module (snow hydrology), but
+  SNICAR-AD, the heat solve, the canopy coupling and the derivative work are new. Still
+  larger than Phase 12.
+- **Hidden CLM5.0 assumptions in the port.** It covers only what its target reached
+  (Vionnet compaction, Slater density, wind on); these are also `clm6_0`'s defaults, but every
+  adapted function is checked against 5.4, never trusted from the port alone.
 - **Round-off sensitivity.** Layer thresholds, like the phase change (O94), turn last-bit
   differences into different layerings: runs with snow will likely not meet the noise-twin
   tolerance; a regression policy for snow runs as for freezing soil.
-- **Cost.** 12 more levels per patch and SNICAR each step (CLM computes albedo hourly);
-  memory on the GPU globe. Measured in 14.5 and 14.7.
-- **The one-surface choice** differs from CLM most for thin, patchy snow, the commonest
-  snow on the globe.
+- **Compile time and cost.** Twelve slots written out in several routines, inside the time
+  scan and its gradient; SNICAR every step (CLM computes albedo when the radiation is
+  updated). Measured in 14.1, 14.5 and 14.7.
+- **The one-surface choice** differs from CLM most for thin, patchy snow, the commonest snow
+  on the globe.
 - **A buried canopy** may need a change in how the canopy handles zero plant area.
-- **The harness** may not build SNICAR as easily as `SnowHydrologyMod`.
+- **Decision 190 changes today's runs.** Runs with predicted soil water whose ground
+  freezes change, snowpack or not; measured at US-MMS's winters before and after.
 
 ---
 
-## 10. What stays out
+## 12. What stays out
 
-Out of this phase: lakes, glaciers, urban, crops and irrigation, hillslopes, wetlands,
-aerosol deposition, canopy snow (choice 7), the freezing pond (choice 10). The soil items
-are in Phase 13's plan; O90 and O94 remain open items.
+Lakes, glaciers, urban, crops and irrigation, hillslopes, wetlands; aerosol deposition
+(O100), canopy snow (O99), the freezing pond (O9); bare-ground patches (O54),
+planned on their own (the snow functions are written for any column, so bare ground can use
+them). O90 and O97 remain open items.

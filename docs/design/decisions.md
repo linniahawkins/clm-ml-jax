@@ -821,7 +821,7 @@ whole column in the first steps.
 Source: maintainer, 2026-11-26 (choice 3).
 
 **155. The canopy is not changed for frozen soil: heat of vaporization at the ground, CLM-ml's surface humidity**
-2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from CLM: yes
+2026-11-26 · Phase 12 (scoping) · maintainer · in force until Phase 14 builds decision 190 · Departure from CLM: yes
 Two places where CLM treats a frozen surface differently are inside the multilayer canopy's
 flux solution and stay CLM-ml v2's:
 - *Latent heat of the ground's vapour flux.* CLM uses the heat of sublimation when the top
@@ -1449,6 +1449,118 @@ Reason: users could not run predicted soil water without assembling the settings
 themselves (the US-MMS folder is not in the repository).
 Source: maintainer, 2026-12-04 (choice of a grid and a CHATS compset, the start from monthly
 means).
+
+**182. Phase 14 adapts the colleague's JAX port of CLM where CLM5.0 and 5.4 agree**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from Fortran: no
+Phase 14 (a snowpack, `snow_plan.md`) is a translation of CTSM 5.4 (`ctsm5.4.004`), judged as
+Phases 10 and 12 were (decision 136). Where a routine is unchanged between CLM5.0 and 5.4 but
+for constants (snow hydrology, the snow-covered fraction, grain growth; the plan's 4.2), the
+function of `gentine/cesm-jax` (CESM 2.2.2, CLM5.0) is the starting point: rewritten into
+one column in this model's style (decision 138), with 5.4's constants as parameters and its
+derivatives made safe. CTSM 5.4's Fortran through the harness stays the reference; the port
+is a second check (probes, not committed tests). SNICAR-AD, the heat solve and the coupling
+to the canopy are translated from 5.4. The port is credited in the documentation and here;
+no lines in the code.
+Reason: the port's snow hydrology is 5.4's arithmetic once the constants are given (23 of
+43 routines identical, the others differ in constants, messages and routines not used) and
+already solves the fixed-size layer arrays this model needs.
+Source: maintainer, 2026-12-04 (the colleague's permission given; choice 11 of the plan,
+credit in the documentation and the decision register only).
+
+**183. The snowpack is an option of predicted soil water with freeze and thaw; Sturm's conductivity**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from Fortran: yes (not in CLM-ml v2; optional)
+`model.yaml` `snow.pack: store | layers` (static), default `store` (the model of Phase 13,
+bit for bit). `layers` is allowed only with `soil.water: predicted` and `soil.freeze_thaw:
+true`. Snow thermal conductivity is Sturm 1997 (CTSM 5.4's `clm6_0`), with no option for
+Jordan 1991 (CLM5, and the formula in CLM-ml v2's soil temperature routine).
+Reason: meltwater needs a soil that takes it and snow needs phase change; Sturm is the
+physics of the CLM runs compared against.
+Source: maintainer, 2026-12-04 (choices 1 and 5).
+
+**184. One ground surface: snow, when present, covers the ground for the fluxes**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from CLM: yes (CLM's default)
+The ground fluxes come from the top snow layer whenever there is snow, as CLM's
+`use_subgrid_fluxes = .false.` (`frac_sno_eff = 1`); the albedo and emissivity are weighted
+by the covered fraction. CLM's default divides the ground into snow-covered and bare parts
+with their own temperatures.
+Reason: CLM-ml's flux-profile solution has one ground temperature, and CLM-ml v2's interface
+to CLM is the first snow or soil layer; the canopy's equations stay unchanged. The two
+differ most for thin, patchy snow; the effect is measured in the coupled runs.
+Source: maintainer, 2026-12-04 (choice 2).
+
+**185. The heat solve: CLM-ml's, with the snow layers above the soil levels**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from CLM: yes (as decision 159)
+CLM-ml's soil heat solve is extended upwards with the snow layers in use; the canopy's ground
+heat flux enters the top snow layer and the sunlight absorbed in each layer is a source. Not
+CLM's `SoilTemperature` (its surface energy balance and pond layer).
+Reason: the surface energy balance is the canopy's flux-profile solution; as for the phase
+change (decision 159).
+Source: maintainer, 2026-12-04 (choice 3).
+
+**186. Snow albedo: SNICAR-AD as in CTSM 5.4, clean snow**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from CLM: yes (no aerosols)
+CTSM 5.4's adding-doubling SNICAR with `clm6_0`'s settings (5 bands, hexagonal-plate grains,
+mid-latitude winter spectrum), translated from 5.4 (the port's SNICAR is CLM5.0's older
+solver). No aerosols in snow; the CLM run the translation is judged against is made with
+`snicar_use_aerosol = .false.`. Aerosol deposition is an open item (O100).
+Reason: towers have no deposition data; a like-for-like comparison first.
+Source: maintainer, 2026-12-04 (choice 4).
+
+**187. Burial of the canopy as CLM: plant area scaled by the fraction above the snow**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from CLM: in the minimum named
+Leaf and stem area are reduced by the fraction of the canopy's height under the snow
+(`SatellitePhenology`'s `elai`, `esai`), the shape of the vertical profile kept. A wholly
+buried canopy keeps a minimum plant area so that the canopy's equations stay defined (its
+size set by probe 14.1).
+Reason: CLM's rule; trees are rarely buried.
+Source: maintainer, 2026-12-04 (choice 6).
+
+**188. Snow on the canopy and the freezing pond stay as they are in Phase 14**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from CLM: yes (as before)
+CLM-ml's interception (one store for rain and snow, no unloading) and the liquid pond
+(decision 159) are kept. Open items: O99 (canopy snow), O9 (the pond).
+Reason: the snowpack on the ground first; both can be adapted later (the port has CLM's
+unloading and `PhaseChangeH2osfc`, unchanged since CLM5.0 but for constants).
+Source: maintainer, 2026-12-04 (choices 7 and 10).
+
+**189. Ground roughness over snow: Meier 2022 as CLM's `clm6_0`; snow-free ground keeps 0.01 m**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from CLM: yes (snow-free ground)
+With snow on the ground its momentum roughness is CLM's Meier 2022 form from the melt
+accumulated since the snow fell (`snomelt_accum`; `use_z0m_snowmelt`); snow-free ground keeps
+CLM-ml's 0.01 m. Runs without snow are unchanged.
+Reason: the physics of the CLM runs compared against, without changing snow-free runs. The
+roughness drops about tenfold when snow appears (CLM's bare-soil value is also about 1 mm).
+Source: maintainer, 2026-12-04 (choice 8).
+
+**190. CLM's humidity and latent heat at a snow or frozen surface (replaces decision 155 when built)**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force from Phase 14 · Departure from CLM: no
+Over snow: saturation humidity of the top snow layer and the heat of sublimation, as CLM.
+Over frozen soil (with `soil.freeze_thaw`, snowpack or not): the heat of sublimation when the
+top level holds ice and no liquid, and the pore humidity from liquid water plus ice, as CLM
+(`BiogeophysPreFluxCalcs`, `CalculateSurfaceHumidity`). This changes runs with predicted soil
+water whose ground freezes: a science change, in its own commit, with the references
+regenerated.
+Reason: a snowpack must be able to sublimate with the right energy; the same rule over
+frozen soil for consistency.
+Source: maintainer, 2026-12-04 (choice 9: "CLM's, snow and frozen soil").
+
+**191. Derivatives of SNICAR's and grain growth's table lookups: interpolated by default**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from Fortran: no (derivatives only)
+CLM reads SNICAR's optical tables at the grain radius rounded to a micrometre and the grain
+growth table at rounded temperature, temperature gradient and density, so the exact
+derivative is zero. `numerics.snow_table_derivative: interpolated` (default) keeps CLM's
+values and takes the derivative from the slope between neighbouring table rows; `exact`
+gives zero. The same form as the other derivative-only rules (decision 124).
+Reason: the albedo must respond to grain size and grain-growth parameters be calibratable.
+Source: maintainer, 2026-12-04 (choice 12).
+
+**192. The snowpack is evaluated at US-UMB beside CLM**
+2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from Fortran: n/a
+The coupled runs of Phase 14 (plan step 14.8): US-UMB (deciduous forest, Michigan; branch
+`add-us-umb-site`) beside a CTSM 5.4 run at the same place, besides US-MMS's winters and the
+1° globe.
+Reason: seasonal snow under a deciduous canopy, with a tower set-up begun.
+Source: maintainer, 2026-12-04 (choice 13).
 
 ## B. Configuration and user interface
 
