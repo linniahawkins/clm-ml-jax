@@ -265,6 +265,11 @@ What differs is mostly how the code is written. The few science departures are l
 - **Configurable model step** with forcing interpolated to it, and **daily or monthly leaf
   area, stem area and soil water** files. The default (30-minute step, CLM history input) is
   the Fortran setup.
+- **Runs across a new year**: the time of a step's forcing record is the middle of the
+  step. Fortran takes it as the mean of the calendar days at the step's start and end,
+  which is half a year off in the step that ends at midnight of 1 January (the calendar
+  day starts again at 1); here that step's end is its start plus a step. Every other step
+  is unchanged. Fortran's runs do not cross a year.
 - **Not available** (refused with an error): Norman shortwave
   radiation, the well-mixed canopy air, profiles read from a dataset, and the Brent solver
   for stomatal conductance.
