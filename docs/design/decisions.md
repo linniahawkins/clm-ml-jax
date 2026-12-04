@@ -1418,6 +1418,21 @@ exact rule.
 Source: maintainer, 2026-12-03 ("use soil_overflow_derivative"); probes
 `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe{4,5,6}.py`.
 
+**180. The soil work's open science questions settled for the merge to `main`**
+2026-12-04 · soil work merged to `main` · maintainer · in force · Departure from Fortran: no (CLM's schemes kept)
+- O93 (closed): that CLM-ML's July 2012 GPP at US-MMS falls less than CLM's is expected
+  (CLM-ML's stomata and xylem are CLM-ml's, not CLM's); CLM's roots stay the default of
+  predicted soil water (decision 169). No further change to the drought response.
+- O94 (closed): CLM's phase change is kept, overshoot included; derivatives keep the
+  stabilized rule (`numerics.phase_change_derivative: stabilized`, decision 163).
+- O96 (closed): CLM's melt of excess ice is kept as CLM has it (decision 175).
+- O97 (deferred): the CLM restart of the run the grid uses stays on scratch for now.
+- O98 (deferred): the porosity derivatives with excess ice in freezing soil stay documented
+  as they are; to be taken up later.
+Reason: CLM-ML copies CLM where a modelling choice comes up; the differences left are
+either CLM-ml's own canopy physics or documented properties of CLM's schemes.
+Source: maintainer, 2026-12-04 (before the Phase 11-13 pull requests).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

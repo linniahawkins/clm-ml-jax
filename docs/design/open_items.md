@@ -85,12 +85,12 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | behaviour to decide | after Phase 10 | M |
 | O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | bug, not diagnosed | to bisect Phases 1-5 | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
-| O93 | US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots (the default); with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less | science question | after Phase 11 | M |
-| O94 | CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (a stabilized derivative rule is the default, decision 163); a scheme without the overshoot would differ from CLM (found in Phase 12.5) | science question | after Phase 12 | M |
+| O93 | ~~US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots; with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less~~ (closed 2026-12-04: decision 180, the GPP difference is expected) | science question | closed | M |
+| O94 | ~~CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (found in Phase 12.5)~~ (closed 2026-12-04: decision 180, CLM's scheme and the stabilized derivative kept) | science question | closed | M |
 | O95 | With predicted soil water a padded run equals the unpadded one to round-off (1e-13 at the first step), not bit for bit as with prescribed soil water (found in Phase 12; also without freezing; diagnosed in Phase 13: XLA's compilation for the batch size, not the model's sums) | robustness | the maintainer: accept or pursue | I |
-| O96 | CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved; kept as CLM, decision 175) | science question | after Phase 13 | M |
-| O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177) | maintainer decision | Phase 13 | M |
-| O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the forward model is kinked by the overflow of a level perched brim-full on the ice (a smoothed derivative, decision 179); some porosity derivatives still off | robustness, mostly addressed | the maintainer's | M |
+| O96 | ~~CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved)~~ (closed 2026-12-04: decision 180, kept as CLM) | science question | closed | M |
+| O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177; left on scratch for now, decision 180) | maintainer decision | deferred | M |
+| O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the forward model is kinked by the overflow of a level perched brim-full on the ice (a smoothed derivative, decision 179); some porosity derivatives still off (documented, to come back to: decision 180) | robustness, mostly addressed | deferred | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -922,6 +922,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 10 step 10.8 (the five-year run at US-MMS), 2026-11-25.
 
 ### O93. CLM-ML's transpiration hardly responds to the 2012 drought at US-MMS
+- **Closed 2026-12-04** (decision 180): the maintainer: the GPP difference is expected (the
+  stomata and xylem are CLM-ml's); CLM's roots stay the default. The text below is the record.
 - **Kind:** science question · **Target:** after Phase 10 · **Decides:** M
 - **What:** in July 2012 CLM's latent heat falls to 59 W m⁻² (from 96 in June); CLM-ML's
   stays at 92, with CLM's soil water and with its own predicted soil water alike: the
@@ -972,6 +974,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   not in the repository: `git show 495442e:experiments/us_mms_2012/README.md`).
 
 ### O94. CLM's phase change overshoots where a level freezes to its supercooled water
+- **Closed 2026-12-04** (decision 180): CLM's scheme is kept, with the stabilized derivative
+  rule as the default. The text below is the record.
 - **Kind:** science question · **Target:** after Phase 12 · **Decides:** M
 - **What:** `Phasechange_beta` takes the liquid water that may stay unfrozen at the
   temperature *before* the change, freezes the rest, and then warms the level with the heat
@@ -1024,6 +1028,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   equal to round-off, as tested.
 
 ### O96. CLM's excess ice melt counts the melt twice when a level's own ice runs out
+- **Closed 2026-12-04** (decision 180): kept as CLM has it. The text below is the record.
 - **Kind:** science question (possible defect in CLM) · **Target:** after Phase 13 · **Decides:** M
 - **What:** in `Phasechange_beta` (CTSM 5.4), once a melting level's own ice is gone, its excess
   ice melts by `xm2 = xm − h2osoi_ice`, and `h2osoi_ice` is then 0, so by the whole step's melt
@@ -1039,6 +1044,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 13 step 13.4, 2026-12-03.
 
 ### O97. Which CLM restart starts the globe
+- **Deferred 2026-12-04** (decision 180): the restart stays on scratch for now.
 - **Kind:** maintainer decision · **Target:** Phase 13 · **Decides:** M
 - **What:** decision 172 chose CTSM's `initdata` restart `ctsm53n04ctsm52028_f09_g17_
   BgcCrop_exice_hist.clm60.r.2000-01-01.nc` (permanent storage). Its land mask is older than
@@ -1054,6 +1060,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 13 step 13.6, 2026-12-03.
 
 ### O98. Gradient windows with the defaults of predicted soil water or with excess ice
+- **Deferred 2026-12-04** (decision 180): documented as it is; to come back to later.
 - **Kind:** robustness, diagnosed · **Target:** the maintainer's · **Decides:** M
 - **What:** the review (decision 178) asked for a gradient test with the defaults (CLM's
   roots, freezing) and excess ice. In the cold CHATS windows of
