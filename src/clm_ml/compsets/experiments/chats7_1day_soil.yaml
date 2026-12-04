@@ -1,0 +1,31 @@
+# Compset for `clm-ml new DIR --from chats7_1day_soil`: the settings that differ from the
+# defaults. `new` writes the four complete files. Relative paths starting with data/ are in the
+# repository (the CHATS7 input files are not installed with the package).
+description: >-
+  CHATS7, 1 May 2007, with predicted soil water: chats7_1day with the soil water moved by
+  CLM's soil hydrology (CTSM 5.4) instead of read from the CLM history, with the defaults of
+  predicted soil water (CLM's roots, freeze and thaw). It starts from the CLM history's soil
+  water; the runoff takes CLM's FMAX and slope at the tower (compsets/towers/chats7.yaml).
+  A demonstration: the orchard is irrigated, which the model does not have.
+run:
+  time: {start: 2007-05-01T00:00, length: 1 day}
+  forcing:
+    meteorology:
+      files: [data/input_files/tower-forcing/CHATS7/2007-05.nc]
+    clm_history:
+      file: data/input_files/clm5_0/CHATS7/CHATS_A15.clm2.h1.2007-04-01-00000_22Jul25.nc
+      start: 2007-04-01T00:00
+    soil_water:
+      adjustment:
+        file: data/input_files/clm5_0/CHATS7/CHATS_soil_moisture_correction_29Jul25.nc
+        levels: 3
+  output:
+    directory: output
+    streams:
+    - {name: halfhourly, frequency: step, statistic: mean, variables: [all], level: [patch]}
+domain:
+  type: towers
+  towers: [chats7]                 # compsets/towers/chats7.yaml
+model:
+  soil: {water: predicted}
+params: chats                      # compsets/params/chats.yaml

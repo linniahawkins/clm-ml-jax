@@ -457,12 +457,14 @@ What the model does not do, or does differently from what a user might expect:
   degrees too warm in strongly stable conditions (first-order closure cannot represent
   non-local mixing in the canopy); daytime latent heat biased high at CHATS (about
   70 W m⁻²); soil heat flux biased high; soil moisture prescribed by default.
-- **No snowpack, and frozen soil only as an option:** there is no snowpack on the ground
-  (no snow albedo, no insulation of the soil). By default all soil water is liquid, and
-  with predicted soil water snowfall reaching the ground enters the soil as liquid water
-  at once. With `soil.freeze_thaw` soil water freezes and thaws as in CLM and snow lies on
-  the ground until it melts; without the snowpack, winter soil is colder than it should
-  be. Tower forcing has no snowfall unless `forcing.meteorology.snowfall` is set.
+- **No snowpack, and frozen soil only with predicted soil water:** there is no snowpack on
+  the ground (no snow albedo, no insulation of the soil). With prescribed soil water (the
+  default) all soil water is liquid. With predicted soil water the soil water freezes and
+  thaws as in CLM (`soil.freeze_thaw`, on by default) and snow reaching the ground lies
+  there as a store of water until the soil's heat melts it (with `freeze_thaw: false` it
+  enters the soil as liquid water at once). Without the insulation of a snowpack, soil
+  under lasting snow is colder in winter than CLM's. Tower forcing has no snowfall unless
+  `forcing.meteorology.snowfall` is set.
 - **No bare ground:** every patch has a canopy; a patch with almost no leaves is a sparse
   canopy, not bare soil.
 - **Solvers** run a fixed number of iterations instead of Fortran's tolerances, and Fortran's

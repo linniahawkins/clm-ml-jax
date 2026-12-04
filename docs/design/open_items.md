@@ -6,9 +6,9 @@ One list of everything still open after Phase 7, gathered from the design docume
 CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs under
 "Source" so its history can be traced. Items appearing in several places are merged.
 
-**Status (2026-11-26): Phase 12 closed** on branch `phase12/frozen_soil` (frozen soil
-water as an option of predicted soil water: decisions 152-167; O9, O10, O94), built on
-Phases 10 and 11, which are not merged yet.
+**Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
+drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
+#8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM.
 
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).
@@ -241,7 +241,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   `soil.freeze_thaw`, off by default): CLM's phase change, supercooled water, frost table,
   perched water table and its drainage, each equal to CLM's Fortran; the run starts from
   CLM's `SOILLIQ` and `SOILICE`. The plan document was deleted at the close
-  (`git show 6d1f41b:docs/design/frozen_soil_plan.md`).
+  (`git show ab826fa:docs/design/frozen_soil_plan.md`).
 - **Still open (the maintainer's):**
   - prescribed soil water keeps all its water liquid (the title of this item);
   - whether `freeze_thaw` becomes the default of predicted soil water (decision 152);
@@ -971,7 +971,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   out from the Fortran source, not against running Fortran (the routine is inside
   `PhotosynthesisHydraulicStress`, which the harness cannot call).
 - **Source:** Phase 10 steps 10.1 and 10.8; decision 148 (the US-MMS experiment folder is
-  not in the repository: `git show 495442e:experiments/us_mms_2012/README.md`).
+  not in the repository: `git show 89c2712:experiments/us_mms_2012/README.md`).
 
 ### O94. CLM's phase change overshoots where a level freezes to its supercooled water
 - **Closed 2026-12-04** (decision 180): CLM's scheme is kept, with the stabilized derivative
@@ -1412,7 +1412,7 @@ The point measurement is likely unrepresentative. **Source:** CLAUDE.md.
   balance where CLM's monthly ice does not fit CLM-ML's soil (O12, O88; decision 167).
 - **Phase 10 closed 2026-11-25.** The plan document (`soil_water_plan.md`: the assessment
   of CLM's code, the order of work, the US-MMS set-up) was deleted at the close and is in
-  git history (`git show 0e8e907:docs/design/soil_water_plan.md`). This item stays as the
+  git history (`git show 2c7c2f0:docs/design/soil_water_plan.md`). This item stays as the
   record of what predicted soil water lacks.
 
 ---

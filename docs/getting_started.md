@@ -106,6 +106,8 @@ A run continues from a restart with `run.yaml` `initial_conditions`.
 | `chats7_1day` | One day (1 May 2007) at CHATS: the quickest complete run |
 | `chats7_may2007_fortran` | May 2007 at CHATS set up as the Fortran model runs it, for comparison with Fortran output |
 | `grid_1deg_2000` | A 1° global run of 2000 (CRUJRA forcing, CLM6 parameters); its input files are on NCAR's Glade storage |
+| `chats7_1day_soil` | `chats7_1day` with predicted soil water (CLM's soil hydrology) |
+| `grid_1deg_2000_soil` | `grid_1deg_2000` with predicted soil water |
 
 The same setups written out are in [`configs/`](repo:configs/README.md).
 

@@ -639,13 +639,13 @@ Source: plan 6.5, 6.6; probes of 2026-11-25.
 
 **148. Predicted soil water in coupled runs: US-MMS beside CLM, a year, the 1° globe**
 2026-11-25 · Phase 10 (10.8) · implementation · in force · Departure from Fortran: n/a
-Runs with `soil.water: predicted` at commit `cfb2b56` (no evaluation against measurements,
+Runs with `soil.water: predicted` at commit `dd3f803` (no evaluation against measurements,
 decision 136). Outputs outside the repository
 (`/glade/work/linnia/phase10_us_mms/`; scripts in `analysis_10_8/`); numbers and a figure
 in the experiment folder's README. The folder (`experiments/us_mms_2012/`, with its forcing
 and CLM history under `data/input_files/`) was taken out of the repository before the
 phase was merged (maintainer, 2026-11-25) and is in git history:
-`git show 495442e:experiments/us_mms_2012/README.md`.
+`git show 89c2712:experiments/us_mms_2012/README.md`.
 - *US-MMS, May-September 2012* (3 672 hourly steps, 3 min on a CPU), beside the prescribed
   run and CLM (`ctsm5.4.004`): the water balance closes to 1.4e-12 mm per step; drainage
   165.6 mm against CLM's 166.2, the same water table, the same pond after a storm (22.3
@@ -660,7 +660,7 @@ phase was merged (maintainer, 2026-11-25) and is in git history:
   water (decision 132).
 - *A run of several years* was not possible at that commit: a tower run stopped at the
   first 31 December with a temperature blow-up, with prescribed soil water too (O92).
-  After its correction (decision 149, commit `0e8e907`), 2010-2014 in one run (43 824
+  After its correction (decision 149, commit `4f1645e`), 2010-2014 in one run (43 824
   steps, 27 min on a CPU): largest balance error 1.7e-12 mm per step, 2.4 sub-steps on
   average and 28 at most, no drift of the soil water from CLM's (within 41 mm at every
   year's end; the soil refills each winter), drainage 255 to 462 mm per year against CLM's
@@ -785,7 +785,7 @@ water liquid (O9 stays open for prescribed runs).
 The phase is a translation of CLM (`ctsm5.4.004`), judged as Phase 10 was (decision 136):
 by agreement with CLM's Fortran on the same inputs, not by winter results, which need snow.
 Reason: the maintainer's choice ("accept all recommendations", choices 1 and 9 of the plan).
-Source: maintainer, 2026-11-26; the plan's section 8 (`git show 6d1f41b:docs/design/frozen_soil_plan.md`).
+Source: maintainer, 2026-11-26; the plan's section 8 (`git show ab826fa:docs/design/frozen_soil_plan.md`).
 
 **153. Until there is a snowpack, snow reaching the ground lies in CLM's store for snow without layers**
 2026-11-26 · Phase 12 (scoping) · maintainer · in force · Departure from CLM: yes (temporary)
@@ -1144,7 +1144,7 @@ Source: plan 6.4, 6.6; jobs of 2026-11-26.
 
 **167. Freezing soil in coupled runs: US-MMS 2010-2014 beside CLM, the 1° globe in January and July**
 2026-11-26 · Phase 12 (12.8) · implementation · in force · Departure from Fortran: n/a
-Runs at commit `6d1f41b` with `soil.freeze_thaw: true` (no evaluation against measurements,
+Runs at commit `ab826fa` with `soil.freeze_thaw: true` (no evaluation against measurements,
 decisions 136, 152). Outputs outside the repository:
 `/glade/work/linnia/phase12_us_mms/` (`frozen/`, `unfrozen/`, `analysis/compare.py`,
 `inputs/history_2010_2014.nc` with CLM's `SOILLIQ` and `SOILICE`); the globe in scratch.
@@ -1332,7 +1332,7 @@ Source: decision 169.
 
 **177. Phase 13 in coupled runs: the 1° globe from a CLM restart and from monthly means**
 2026-12-03 · Phase 13 (13.6) · implementation · in force · Departure from Fortran: n/a
-Ten days of January and of July 2000 on one A100 (72 575 patches; commit `e241ddd`; per-level
+Ten days of January and of July 2000 on one A100 (72 575 patches; commit `badfd2e`; per-level
 soil, CLM's roots, freeze and thaw, excess ice; outputs and `globe_stats13.py` in
 `/glade/derecho/scratch/linnia/tmp/p13/`, scratch). Every patch runs; water balance error at
 most 4e-12 mm per step; at most 35 Richards sub-steps.
@@ -1364,7 +1364,7 @@ most 4e-12 mm per step; at most 35 Richards sub-steps.
   as before (prescribed runs unchanged). The documentation site was not built (no Sphinx on
   Derecho; CI builds it).
 Source: plan 6 (13.6); the plan document was deleted at the close
-(`git show 5cf9a21:docs/design/soil_completion_plan.md`).
+(`git show 14567ad:docs/design/soil_completion_plan.md`).
 
 **178. Phase 13 review: fixes, and two departures of the excess ice start recorded**
 2026-12-03 · Phase 13 (review) · implementation · in force · Departure from CLM: in the start of excess ice (below)
@@ -1432,6 +1432,23 @@ Source: maintainer, 2026-12-03 ("use soil_overflow_derivative"); probes
 Reason: CLM-ML copies CLM where a modelling choice comes up; the differences left are
 either CLM-ml's own canopy physics or documented properties of CLM's schemes.
 Source: maintainer, 2026-12-04 (before the Phase 11-13 pull requests).
+
+**181. Ready-made setups with predicted soil water; CHATS7 takes CLM's FMAX and slope**
+2026-12-04 · after the soil merge (housekeeping) · maintainer · in force · Departure from Fortran: no (prescribed runs unchanged)
+Two compsets: `chats7_1day_soil` (`chats7_1day` with `soil.water: predicted`) and
+`grid_1deg_2000_soil` (`grid_1deg_2000` with `soil.water: predicted` and soil output
+variables), both with the defaults of predicted soil water. The grid one starts from the
+CTSM 5.4 run's monthly soil history, whose files are on permanent storage; the CLM restart
+start (fewer patches out of balance at first, decision 177) is described in its comment,
+because that run's restarts are on scratch (O97). The CHATS7 tower gets
+`max_saturated_fraction: 0.384` and `slope: 0.073` from CTSM 5.4's 0.125° NLDAS2 surface
+dataset (the cell at 38.44 N, 121.81 W, 6 km from the orchard; the f09 cell gives 0.402 and
+0.715); they are used only with predicted soil water. The CHATS demonstration is not
+a test of the hydrology: the orchard is irrigated, which the model does not have.
+Reason: users could not run predicted soil water without assembling the settings
+themselves (the US-MMS folder is not in the repository).
+Source: maintainer, 2026-12-04 (choice of a grid and a CHATS compset, the start from monthly
+means).
 
 ## B. Configuration and user interface
 
