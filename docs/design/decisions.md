@@ -195,25 +195,28 @@ Python 3.10, so CI's 3.10 job installed JAX 0.6.2 and failed two tests; the old 
 (`jax>=0.4.30`) let any install pick a JAX the model is not tested with.
 Source: maintainer, 2026-11-24 (CI of pull request 6).
 
-**149. The middle of a step where the calendar day starts again**
-2026-11-25 · Phase 10 (10.8; O92) · maintainer · in force · Departure from Fortran: yes
-`step.interpolation_days` takes a step's middle (the time of its forcing record in the
-three-point interpolation) as the mean of the calendar days at its start and end, as
-CLM-ml v2. Where the end's calendar day is below the start's, the end is now the start
-plus a step. This happens at the step ending at 0Z 1 January (365.96 and 1.0: the middle
-was day 183.5, and the forcing was extrapolated by 4 380 hourly steps, air at 70 K), and
-at the first step of 31 December of a Gregorian leap year (CLM's calendar day falls from
-366.0 to 365.04 there: the middle was half a day early, the forcing extrapolated by 12
-steps; this one did not stop a run).
-Reason: no run could continue past a new year (tower or grid, prescribed or predicted soil
-water). Fortran CLM-ml has the formula but its runs do not cross a year.
-Results: every other step bit for bit (the regression reference is unchanged). US-MMS
-December 2010 to January 2011 runs with prescribed and with predicted soil water (it
-stopped before).
-Tests: `tests/clm_ml/test_step.py` (the step's middle through both dates),
-`tests/regression/test_new_year.py` (CHATS7 with its data dated from 31 December, beside
-the run at its own dates; it stops in the two-stream radiation check without the change).
-Source: maintainer, 2026-11-25; open item O92.
+**146. The canopy's interception and the evaporation of intercepted water count only the layers in use**
+2026-11-25 · correction (O89, found in Phase 10.6) · maintainer · in force · Departure from Fortran: no (restores Fortran's loop over the layers in use)
+`canopy_water.interception` and `canopy_water.evaporation` take the mask of the layers in
+use: a layer has plant area if it is in use and `dpai > 0`. The slots above the top layer,
+which hold the fill value (1e36), no longer count as layers with plant area, receive no
+intercepted water, do not drip, and keep their value.
+Reason: with unused slots (`max_layers` larger than the layers in use) the intercepted rain
+was divided by (leafy layers + unused slots), so every leafy layer received too little
+(20/24 at CHATS) and the rest was lost, and the rain reaching the ground included a "drip"
+of the unused slots without meaning (1e34 mm s⁻¹ at CHATS), which stopped predicted soil
+water at the first rain. Fortran (`MLCanopyWaterMod.F90::CanopyInterception`,
+`CanopyEvaporation`) loops over the layers in use.
+Effect: none without rain or without unused slots; the regression reference (no rain) is
+bit for bit unchanged and was not regenerated. On rainy steps of runs with unused slots
+the results change, prescribed soil water included: at CHATS (four days from 1 May 2007,
+rain on 2 May) the latent heat flux changes by up to 8.4 W m⁻² at a step and by +0.45
+W m⁻² in the mean of the rainy day (sensible heat −0.43), and by less than 0.001 W m⁻² in
+the daily means of the two days after.
+Tests: rain on the same canopy with 0, 4 and 54 unused slots gives identical water on
+every layer and identical throughfall (`tests/clm_ml/test_processes_canopy_water_hydraulics.py`).
+There is no Fortran golden case for `CanopyInterception`.
+Source: maintainer, 2026-11-25; open item O89.
 
 ## B. Configuration and user interface
 
