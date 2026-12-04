@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 182.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 193.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -106,9 +106,10 @@ Guidance for Claude (and other contributors) working in this repository.
   out; kept as CLM, decision 180). Left open: O97 (which CLM restart for the globe; left on
   scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
   diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
-  (`git show 14567ad:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack), not
-  started. A colleague's JAX port of CLM5.0 (`gentine/cesm-jax`) is a reference and
-  cross-check for Phase 14, not imported code.
+  (`git show 14567ad:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack, branch
+  `phase14/snow`): choices settled 2026-12-04 (decisions 182-192), work not started. Where
+  CLM5.0 and 5.4 agree, functions of a colleague's JAX port (`gentine/cesm-jax`, permission
+  given) are adapted into this model's style; CTSM 5.4's Fortran stays the reference.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
