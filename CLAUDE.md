@@ -46,20 +46,25 @@ Guidance for Claude (and other contributors) working in this repository.
   `phase9/docs`): a clean-up of comments and documents (decision 128) and a small
   documentation site for colleagues (decision 129; Sphinx in `docs/`, GitHub Pages from
   `main`). No release or version tag yet. Open work: `docs/design/open_items.md`.
-- **Phase 10, predicted soil water** (branch `phase10/soil_water`, started 2026-11-24; O64):
-  a code translation of CLM's soil water (`ctsm5.4.004`), judged by agreement with CLM's
-  Fortran on idealized sweeps, not by observations (decisions 131-144). Done: US-MMS set up
-  (`experiments/us_mms_2012/`), CLM's soil texture per level and CO₂ as tower options, the
-  Fortran test harness on CTSM's unit-test framework (`tests/fortran_validation/ctsm_harness/`,
-  decision 140), and every routine of the first version, equal to CLM's Fortran: the
-  Richards solver with CLM's adaptive sub-steps (`processes/soil_water.py`, decision 142),
-  runoff and pond (`surface_runoff.py`), water table and drainage (`drainage.py`), and the
-  assembled step (`hydrology.py::soil_hydrology`; decision 143), which follows CLM's
-  Fortran through 14 sequences of 160 steps to 3e-11 (decision 144). Nothing in the time
-  step yet. **Resume from "Resume here" at the top of `docs/design/soil_water_plan.md`:**
-  stopped for the maintainer's discussion; next is putting the hydrology into the model
-  (10.6), which needs the maintainer's choices of the plan's section 8. CPU jobs on
-  P93300041.
+- **Phase 10, predicted soil water** (closed 2026-11-25, branch `phase10/soil_water`, not
+  merged yet; O64): a code translation of CLM's soil water (`ctsm5.4.004`), judged by
+  agreement with CLM's Fortran on idealized sweeps, not by observations (decisions
+  131-149). The option `model.yaml` `soil.water: predicted` (the default `prescribed` is
+  bit for bit unchanged): the Richards solver with CLM's adaptive sub-steps
+  (`processes/soil_water.py`), runoff and pond (`surface_runoff.py`), water table and
+  drainage (`drainage.py`), assembled in `hydrology.py::soil_hydrology`, each equal to
+  CLM's Fortran (golden data from the harness on CTSM's unit-test framework,
+  `tests/fortran_validation/ctsm_harness/`). Unfrozen and snow-free. Gradients match
+  finite differences; cost 1.03× on a CPU tower, 1.24× for 4 096 patches on an A100.
+  Coupled runs at US-MMS beside CLM (five years) and on the 1° globe:
+  decision 148 (the US-MMS experiment folder and its data are not in the repository:
+  commit `495442e` has them). Corrected on the way: canopy
+  interception counted unused layer slots (decision 146); a run stopped at the first 31
+  December (decision 149). The plan document is in git history
+  (`git show 0e8e907:docs/design/soil_water_plan.md`). Left open: O93 (CLM-ML barely
+  responds to the 2012 drought at US-MMS; under discussion), O91 (the May 2007 Fortran
+  comparison fails in one column, as on `main`), O90 (end-of-run restarts), and what the
+  predicted mode lacks (O64). CPU jobs on P93300041.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
@@ -136,8 +141,10 @@ using Harman & Finnigan (2007, 2008).
   pressure, leaf temperature, leaf water potential, intercepted water and ground temperature;
   output averaged to the step. Wind minimum 0.5 m s⁻¹; within-layer aerodynamic resistance
   capped at 500 s m⁻¹. The model step is configurable (`numerics.step_seconds`).
-- **Soil.** Soil moisture is a **prescribed boundary condition**; soil temperature from a
-  heat-diffusion model specific to the multilayer canopy (CLM5 layer structure only).
+- **Soil.** Soil moisture is a **prescribed boundary condition** by default; soil
+  temperature from a heat-diffusion model specific to the multilayer canopy (CLM5 layer
+  structure only). Not in CLM-ml v2: `soil.water: predicted` moves the soil water with
+  CLM's soil hydrology (CTSM 5.4; unfrozen, snow-free).
 - **Acclimation temperature:** a 10-day running mean (differs from CLM-ml v2's whole-run
   mean, kept as an option for validation).
 

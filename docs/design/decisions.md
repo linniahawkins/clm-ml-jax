@@ -500,6 +500,67 @@ CLM's order and work together over time (sub-step counts that vary, a water tabl
 between levels, a pond that fills and drains).
 Source: plan 6.3.
 
+**145. Predicted soil water in the model: an option, the state, the inputs and the choices of how the canopy feeds the hydrology**
+2026-11-24 · Phase 10 (10.6) · maintainer · in force · Departure from Fortran: yes (not in CLM-ml v2; optional)
+`model.yaml` `soil.water: prescribed | predicted` (static; default `prescribed`, which is
+unchanged: every field of the regression reference bit for bit). With `predicted`, the
+step calls `hydrology.soil_hydrology` after the soil temperature, and the canopy of a step
+sees the soil water left by the step before, as in CLM. The maintainer's choices (plan
+section 8, accepted as recommended on 2026-11-24):
+- *Solver loop:* the fixed count always (`StepOptions.richards_trials` =
+  `max_richards_trials(step)`): one program for forward runs and gradients.
+- *Ground evaporation and dew:* the canopy model's single ground water-vapour flux (step
+  mean) is taken from the soil outside the pond and from the pond at the same rate per
+  area when positive, and is dew on both when negative, so that all of it is accounted for.
+- *Root uptake:* the transpiration (step mean) times the fraction taken from each soil
+  level by CLM-ml's plant hydraulics (`soil_et_loss`); no CLM routine.
+- *Conductivity and matric potential for the plants:* CLM-ml v2's form, unchanged; CLM's
+  interface form only inside the Richards solver.
+- *Snowfall reaching the ground* enters the soil as liquid water at once (water is
+  conserved; the timing of melt is not represented; O10).
+- *Runoff inputs:* per tower `soil.max_saturated_fraction` (CLM `FMAX`) and `soil.slope`
+  (degrees, CLM `SLOPE`; at least 0.2 is used) in `domain.yaml`, null by default and
+  required with predicted soil water; grids read `FMAX` and `SLOPE` of the surface data.
+- *Parameters:* a section `hydrology` of `params.yaml` that is not per PFT (`e_ice`, `fff`,
+  `pc`, `mu`, `baseflow_scalar`, `n_baseflow`, `aq_sp_yield_min`, `slopebeta`, `slopemax`;
+  CLM's names and values), required in every params file (`clm-ml upgrade` adds it;
+  `clm-ml params FILE.nc` reads it from a CLM parameter file; `--set
+  params.hydrology.<name>=`). The compiled program takes it as a field of every PFT row of
+  the parameter table, so the derivative with respect to a hydrology parameter is the sum
+  over the rows.
+Implementation:
+- *State:* `SoilState` gains `liquid_water` (the 20 hydrologically active levels, kg m⁻²),
+  `surface_water` (mm) and `water_table_depth` (m); with prescribed soil water the first
+  holds the forcing's water of the last step and the others stay 0. Ice stays an argument
+  fixed at 0 (decision 132). Restart files hold the three fields (format version 7; files
+  of version 6 are refused, as older versions were).
+- *Initial soil water:* what a prescribed run uses at the first step (the CLM history
+  record or soil-water file, with its adjustment factor and the cap at porosity), no pond,
+  and the water table diagnosed from it; or a restart.
+- *Constants:* `PatchConstants.wtfact`, `topo_slope`; the microtopography and the pond
+  threshold are computed in the step from the parameters (they are differentiable).
+- *Check:* a 14th conservation check, the soil water balance of the step, with CLM's
+  stopping threshold (1e-5 mm).
+- *Outputs:* `soil_liquid_water`, `soil_water_content` (per soil level; also with
+  prescribed soil water), and with predicted soil water `ground_water_input`,
+  `ground_evaporation`, `root_water_uptake`, `infiltration`, `surface_runoff`, `drainage`,
+  `saturated_fraction`, `surface_water`, `surface_water_fraction`, `water_table_depth`,
+  `soil_water_substeps`, `soil_water_balance_error` (NaN with prescribed soil water).
+- *Regression reference* regenerated for the added fields only (17 new step fields); the
+  100 fields it held are bit for bit those of the reference before.
+Status at this entry: one day at CHATS runs (the water balance closes to 3e-13 mm per
+step; the first step equals the prescribed run's to round-off). Rain exposed a defect
+of the canopy's interception with unused layer slots (O89), corrected by decision 146.
+Completed 2026-11-25: two days at CHATS with 3 mm of rain keep the balance closed and
+resume bit for bit from a restart written during the run; a grid run (two 1° gridcells in
+Illinois, 11 patches of 6 PFTs, two days of July 2000 with rain) reads `FMAX` and `SLOPE`
+and closes every patch's balance to 1e-12 mm per step
+(`tests/regression/test_predicted_soil_water.py`); the option is documented for users
+(`docs/how_the_model_works.md`, `docs/your_own_tower.md`) and in `model_overview.md`.
+Reason: the maintainer's choices; a default that leaves every existing run unchanged.
+Source: maintainer, 2026-11-24 ("accept all recommendations ... use fixed count always for
+solver loop"); plan sections 4 and 8.
+
 **146. The canopy's interception and the evaporation of intercepted water count only the layers in use**
 2026-11-25 · correction (O89, found in Phase 10.6) · maintainer · in force · Departure from Fortran: no (restores Fortran's loop over the layers in use)
 `canopy_water.interception` and `canopy_water.evaporation` take the mask of the layers in
@@ -521,7 +582,98 @@ the daily means of the two days after.
 Tests: rain on the same canopy with 0, 4 and 54 unused slots gives identical water on
 every layer and identical throughfall (`tests/clm_ml/test_processes_canopy_water_hydraulics.py`).
 There is no Fortran golden case for `CanopyInterception`.
+Against Fortran's output (CHATS, May 2007, `tests/test_fortran_python_comparison.py`): the
+correlation of the latent heat of evaporating intercepted water with Fortran's rises from
+0.9968 (below the test's 0.9999; so it is on `main`) to above 0.99999.
 Source: maintainer, 2026-11-25; open item O89.
+
+**147. Predicted soil water: gradients through the whole model, and its cost**
+2026-11-25 · Phase 10 (10.7) · implementation · in force · Departure from Fortran: n/a
+*Gradients.* The derivatives of a model chunk with predicted soil water are those of the
+forward values (with `numerics.water_stress_derivative: exact`), checked against central
+finite differences in the gradient tier (`tests/test_gradient_accuracy_soil_water.py`,
+three tests, about 3-5 min on a CPU):
+- a wet column in rain (CHATS, night of 2 May 2007, soil water raised to near saturation:
+  water table in the column, drainage, runoff, 6 to 18 Richards sub-steps through the
+  fixed-count loop): `fff`, `baseflow_scalar`, `n_baseflow`, `hksat`, `bsw`, `sucsat`,
+  the largest saturated fraction and the slope, on latent heat, runoff, drainage, water
+  table, infiltration and the water stored at the end. Measured in the probe: agreement
+  to 5e-5 relative or better, the accuracy of the finite difference itself.
+- a dry day: `hksat`, `bsw`, `sucsat`, porosity, the soil water at the start, `vcmax25`,
+  `psi50_gs`, `plant_conductance`, on latent heat, root uptake and ground evaporation.
+- two days in reverse mode (95 steps, rain on the second): mean latent heat and the soil
+  water at the end, within 2 % of a finite difference of 0.1 %.
+The model is piecewise smooth, and a finite difference that straddles a kink is not a
+derivative: at one step of the dry day the finite difference of latent heat with respect
+to the soil water at the start was 6.6 against the derivative's 8.2, and a fine sweep
+showed a kink of the canopy 4e-5 (relative) below the state, with slope 3.8 on one side
+and 8.21 on the other, the derivative's side. The tests therefore take two finite
+differences (steps 1e-5 and 2e-5) and compare no closer than these agree, and require
+more than 90 % of the values to agree to 1e-3. With the default derivative rules the
+derivatives through the water stress differ from the finite difference by a few percent,
+as with prescribed soil water (decision 124). The pond's parameters (`pc`, `mu`,
+`slopebeta`, `slopemax`) and `aq_sp_yield_min` do not act at CHATS (no pond); they are
+checked at routine level (`tests/clm_ml/test_processes_hydrology.py`), as are the hazard
+cases (dry top level, saturation, shallow bedrock, ice, halved sub-steps). The whole CPU
+gradient tier passes (22 tests).
+*Cost* (steady state, 8 to 47 steps of CHATS, `timing/results_model.jsonl`,
+`timing/results_vmap.jsonl`), prescribed -> predicted, per model step:
+
+| | forward | gradient |
+|---|---|---|
+| CPU, one patch | 10.4 -> 10.7 ms (1.03x) | 50.6 -> 51.3 ms (1.01x) |
+| A100, 4 096 patches | 132 -> 164 ms (1.24x) | 825 -> 983 ms (1.19x) |
+| A100, one patch | 42.9 -> 69.2 ms (1.61x) | 238 -> 362 ms (1.52x) |
+
+Compile times and memory are unchanged (GPU gradient program about 8 min cold; 8.6 GB for
+4 096 patches). On the GPU the hydrology adds about 30 ms per step whatever the number of
+patches: the 64 trials of the fixed-count loop, each with a tridiagonal solve of 20
+levels, are steps in sequence, which a GPU does slowly. So the relative cost falls as
+patches are added; one patch on a GPU, above the 1.5x at which a slowdown is discussed,
+is not a way the model is run (a tower is 4-5 times faster on a CPU). The fixed-count
+loop stays the only form of the loop (decision 145). If the GPU cost ever matters:
+writing out the tridiagonal solves on the GPU, as `numerics.solver_loops` does for the
+canopy's solvers (not built).
+`timing/time_vmap.py` takes `--set` overrides (as `time_model.py`).
+Source: plan 6.5, 6.6; probes of 2026-11-25.
+
+**148. Predicted soil water in coupled runs: US-MMS beside CLM, a year, the 1° globe**
+2026-11-25 · Phase 10 (10.8) · implementation · in force · Departure from Fortran: n/a
+Runs with `soil.water: predicted` at commit `cfb2b56` (no evaluation against measurements,
+decision 136). Outputs outside the repository
+(`/glade/work/linnia/phase10_us_mms/`; scripts in `analysis_10_8/`); numbers and a figure
+in the experiment folder's README. The folder (`experiments/us_mms_2012/`, with its forcing
+and CLM history under `data/input_files/`) was taken out of the repository before the
+phase was merged (maintainer, 2026-11-25) and is in git history:
+`git show 495442e:experiments/us_mms_2012/README.md`.
+- *US-MMS, May-September 2012* (3 672 hourly steps, 3 min on a CPU), beside the prescribed
+  run and CLM (`ctsm5.4.004`): the water balance closes to 1.4e-12 mm per step; drainage
+  165.6 mm against CLM's 166.2, the same water table, the same pond after a storm (22.3
+  against 22.2 mm, the same 125 hours); 1 Richards sub-step in 55 % of the steps, 2.1 on
+  average, at most 28 (bound 125 at this step length). CLM-ML's fluxes change by less
+  than 0.5 W m⁻² in the monthly mean between prescribed and predicted soil water (its soil
+  water stress stays 1), and its transpiration (447 mm against CLM's 382) leaves the
+  soil 54 mm drier than CLM's at the end, between 0.5 and 2 m (open item O93).
+- *US-MMS, the whole of 2012* (8 784 steps): closes to 1.6e-12 mm per step; drainage 379.8
+  mm against CLM's 380.0; no drift other than the canopy's larger transpiration (39 mm
+  less water than CLM at the end of the year). Winter runs without snow or frozen soil
+  water (decision 132).
+- *A run of several years* was not possible at that commit: a tower run stopped at the
+  first 31 December with a temperature blow-up, with prescribed soil water too (O92).
+  After its correction (decision 149, commit `0e8e907`), 2010-2014 in one run (43 824
+  steps, 27 min on a CPU): largest balance error 1.7e-12 mm per step, 2.4 sub-steps on
+  average and 28 at most, no drift of the soil water from CLM's (within 41 mm at every
+  year's end; the soil refills each winter), drainage 255 to 462 mm per year against CLM's
+  298 to 461.
+- *The 1° globe, ten days of July 2000* on one A100 (72 575 patches; 549 s with
+  compilation): every patch runs, none is excluded, largest balance error 1.9e-12 mm per
+  step, at most 35 sub-steps (bound 64), ponds on 415 patches. The start is not in
+  balance where CLM's soil water is partly ice or the soil is organic (drainage up to 56
+  mm per day at first, column water changing by −387 to +275 mm in nine days): O12, O9.
+- *Against Fortran CLM-ml* (May 2007 at CHATS, prescribed soil water): every output column
+  within 2.5 %; one column below the correlation of 0.9999, the leaf water potential of the
+  top layer (0.999896), as on `main` (0.999854): open item O91.
+Source: plan 6.4.
 
 **149. The middle of a step where the calendar day starts again**
 2026-11-25 · Phase 10 (10.8; O92) · maintainer · in force · Departure from Fortran: yes
@@ -538,6 +690,7 @@ water). Fortran CLM-ml has the formula but its runs do not cross a year.
 Results: every other step bit for bit (the regression reference is unchanged). US-MMS
 December 2010 to January 2011 runs with prescribed and with predicted soil water (it
 stopped before).
+US-MMS 2010-2014 runs in one piece (decision 148).
 Tests: `tests/clm_ml/test_step.py` (the step's middle through both dates),
 `tests/regression/test_new_year.py` (CHATS7 with its data dated from 31 December, beside
 the run at its own dates; it stops in the two-stream radiation check without the change).
