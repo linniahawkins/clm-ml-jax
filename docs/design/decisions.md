@@ -195,6 +195,311 @@ Python 3.10, so CI's 3.10 job installed JAX 0.6.2 and failed two tests; the old 
 (`jax>=0.4.30`) let any install pick a JAX the model is not tested with.
 Source: maintainer, 2026-11-24 (CI of pull request 6).
 
+**131. Predicted soil water is a translation of CLM, with `ctsm5.4.004` as the reference**
+2026-11-24 · Phase 10 (scoping) · maintainer · in force · Departure from Fortran: n/a (CLM-ml v2 has no soil water movement)
+The soil water equations are translated from CLM's own routines (the default CLM5/CLM6 path:
+the adaptive moisture-form Richards solver, TOPMODEL saturated fraction, infiltration excess,
+surface water, the theta-based water table and subsurface lateral flow), not taken from
+another JAX land model. The reference source is the tag `ctsm5.4.004`
+(`/glade/work/linnia/ctsm5.4.004`): golden data and the CLM run of the replay test are made
+with that version. In it, `soilwater_moisture_form` has no over-saturation correction after
+the solve, drainage of the surface water is `min(frac_h2osfc*qinmax, h2osfc/dtime)`, and
+`baseflow_scalar` is a namelist value (0.001 with the zero-flux lower boundary); later tags
+changed all three.
+Reason: where a modelling choice comes up the model copies CLM; legoLAND's soil is a different
+scheme (mixed-form Picard iteration, van Genuchten, free drainage) and would not reproduce
+CLM. One pinned version keeps the translation, the golden data and the comparison run
+consistent.
+Source: maintainer, 2026-11-24; `docs/design/soil_water_plan.md`.
+
+**132. The first version of predicted soil water is unfrozen and snow-free**
+2026-11-24 · Phase 10 (scoping) · maintainer · in force · Departure from CLM: yes (temporary)
+All soil water is liquid (ice 0, as with prescribed soil water) and there is no snowpack.
+Ice is an argument of every translated routine, so frozen soil later changes values, not
+function signatures. Freeze/thaw (part of CLM's soil temperature routine, which CLM-ml
+replaces), the perched water table and its drainage, and snow are a later phase.
+Reason: the soil water movement can be translated and tested on its own; freeze/thaw means
+changing CLM-ml's soil temperature solution, a separate science change. O9 and O10 stay open.
+Source: maintainer, 2026-11-24; `docs/design/soil_water_plan.md`.
+
+**133. Ponded surface water is a store for hydrology only**
+2026-11-24 · Phase 10 (scoping) · maintainer · in force · Departure from CLM: yes
+CLM's surface water (`h2osfc`, its covered fraction, runoff and drainage into the soil) is
+translated as a water store. It does not enter the ground's energy balance: the multilayer
+canopy keeps one ground temperature and one ground evaporation flux, where CLM gives the
+ponded fraction its own temperature and evaporation.
+Reason: CLM's default hydrology with water conserved, and no change to the canopy model.
+Source: maintainer, 2026-11-24; `docs/design/soil_water_plan.md`.
+
+**134. Predicted soil water is evaluated at US-MMS, not at CHATS**
+2026-11-24 · Phase 10 (scoping) · maintainer · in force · Departure from Fortran: n/a
+The coupled evaluation (soil moisture and fluxes against measurements) is made at US-MMS
+(Morgan-Monroe State Forest, rain-fed deciduous broadleaf forest), in periods without frozen
+soil or snow (132). CHATS stays the test of prescribed soil water.
+Reason: the CHATS orchard is irrigated; a soil water balance without irrigation would dry
+below the observations for a reason that is not a model error.
+Source: maintainer, 2026-11-24; `docs/design/soil_water_plan.md`.
+
+**135. US-MMS runs with a 1-hour model step, over May to September 2012**
+2026-11-24 · Phase 10 (10.1) · maintainer (step), implementation (year) · in force · Departure from Fortran: n/a
+At US-MMS, CLM-ML runs with `numerics.step_seconds: 3600`, the interval of the tower's
+PLUMBER2 forcing and the step of the CLM run, so that the replay test and the coupled runs
+share CLM's step. The evaluation period is 1 May to 30 September 2012. The maintainer left
+the year open; 2012 was chosen from the forcing: the 2012 Midwest drought gave 2 mm of rain
+in June and 20 mm in July (a 43-day spell below 1 mm per day, the longest of 1999-2014 by far),
+followed by a wet August and September, so the period holds a strong dry-down and a
+rewetting. The season is free of frozen soil and snow (decision 132).
+Reason: the step avoids interpolating hourly forcing; a drought year tests predicted soil
+water where it matters most (water stress, the decline of latent heat).
+Source: maintainer, 2026-11-24 ("1 hour steps is fine any year is fine");
+`docs/design/soil_water_plan.md` section 7.1.
+
+**136. Phase 10 is a code translation: the measure is agreement with CLM's Fortran, not with observations**
+2026-11-24 · Phase 10 · maintainer · in force · Departure from Fortran: n/a
+Predicted soil water is accepted when the JAX routines match CTSM `ctsm5.4.004` nearly bit
+for bit: the routine-level golden data and the replay test (the hydrology driven with CLM's
+own inputs) at round-off, not at a tolerance chosen to pass. There is no evaluation against
+measurements in this phase (science applications come after it), so the US-MMS
+measurements are not needed. Decision 134 is narrowed: US-MMS is the site of the CLM runs,
+the replay test and the coupled runs, not of an evaluation. Where a CLM-ML run is set beside
+the CLM run (US-MMS), its inputs are CLM's wherever the model allows: the same CO₂ and the
+same soil at every level (plan step 10.1b).
+Reason: the maintainer's priority is a faithful translation; science follows.
+Source: maintainer, 2026-11-24 ("this is not a science application just a code translation.
+The priority is to make the jax match the fortran nearly bit-for-bit ... Use identical CO2 and
+soil texture if possible to ensure accuracy").
+
+**137. CLM's soil and CO₂ beside a CLM run: texture per level by CTSM's mapping, CLM-ml's formulas**
+2026-11-24 · Phase 10 (10.1b) · maintainer · in force · Departure from Fortran: options (CLM-ml v2 stays the default)
+A tower's texture can be given by the layers of a CLM surface dataset (`texture: {given_as:
+layers, sand_percent_layers, clay_percent_layers}`, `organic_matter` one value per layer).
+Only CTSM's mapping of those layers to the soil levels is translated
+(`setup.soil.texture_profile`, from `SoilStateInitTimeConstMod.F90` of `ctsm5.4.004`: each
+level takes the layer whose interfaces bracket its node depth; below `nlevsoi` the bottom
+layer's texture and no organic matter; organic matter capped at `organic_max`). The hydraulic
+and thermal properties stay CLM-ml's formulas (`setup.soil.soil_properties`), with organic
+matter at every level when given by layers, as CTSM (with one value it stays in the top
+0.5 m, CLM-ml v2). With CTSM 5.4's default parameter file (scale factors 1, `organic_max`
+130, no squared organic fraction) this gives CLM's porosity, saturated suction, `b` and
+saturated conductivity at every level (US-MMS: equal to CLM's single-precision history).
+CO₂ of tower runs: `run.yaml` `forcing.co2`, 383 ppm by default (CLM-ml v2's
+`TowerMetCO2`), another constant, or a CO₂ time series file read as DATM's `co2tseries`
+(global values linear in time at the start of each step; partial pressure from the step's
+air pressure): at US-MMS CLM's monthly `PCO2` to single precision. Grid runs keep the top
+level's texture (O88).
+Reason: decision 136; the maintainer keeps CLM-ml's thermal properties and modular formulas
+and translates only the pieces of `SoilStateInitTimeConst` needed for vertical texture
+profiles.
+Source: maintainer, 2026-11-24 ("keep CLM-ml thermal properties ... translate the Soil
+StateInit pieces that are required to get vertical profiles of soil texture for clm-ml").
+
+**138. The translated CLM soil water follows CLM-ml's style and modularity**
+2026-11-24 · Phase 10 · maintainer · in force · Departure from Fortran: n/a (code structure)
+CLM's soil water routines are rewritten in this repository's form, not mirrored module by
+module: pure functions of one column by process in `processes/`, 0-based arrays, constants
+and parameters as inputs, the `Fortran reference:` line on each translated function; CLM's
+data types (`soilstate_inst`, filters, `bounds`) are not reproduced. The arithmetic is CLM's,
+operation by operation, so that the golden and replay tests agree to round-off (136).
+Reason: the maintainer values CLM-ml's modularity; one style across the model.
+Source: maintainer, 2026-11-24 ("when we rewrite clm soil water routines we should use the
+styling and modularity to match clm-ml").
+
+**139. The golden data come from idealized sweeps of CLM's Fortran, not from a site run**
+2026-11-24 · Phase 10 · maintainer · in force · Departure from Fortran: n/a (testing)
+As CLM-ml was translated: a Fortran test harness built against `ctsm5.4.004`'s compiled code
+sets up one CLM soil column and runs each soil water routine on idealized inputs that sweep
+every case (dry to saturated, sand to clay and organic soils, shallow to deep bedrock, water
+tables at every depth, ponding, `FMAX` and slope from zero to large, infiltration pulses that
+force sub-step halving); the outputs are golden JSON, and the JAX functions must reproduce
+them (rtol 1e-9). Private routines are reached through a copy of their module in which only
+`private` becomes `public`, checked by a `diff`. Multi-step sequences of the whole hydrology,
+driven by the same idealized inputs in the harness and in JAX, test the routines together
+over time. Tracing CLM at US-MMS (the plan's earlier method) is dropped: one site visits only
+its own states (US-MMS has no saturated-area runoff, no shallow bedrock, no sand), and
+CLM-ML coupled to the translated hydrology is never expected to reproduce CLM's soil water,
+since the canopies differ. The US-MMS runs serve the coupled runs (plan 6.4).
+Reason: coverage of every case; the method that worked for CLM-ml.
+Source: maintainer, 2026-11-24 ("for these we shouldn't have to stick to the single site,
+you should be able to take the fortran and exercise it in idealized sweeps across all
+scenarios and make sure the jax matches").
+
+**140. The CTSM harness: extra tests in CTSM's unit-test framework, built from a checked copy of `src/`**
+2026-11-24 · Phase 10 (10.2) · implementation · in force · Departure from Fortran: n/a (testing)
+The harness of decision 139 is `tests/fortran_validation/ctsm_harness/` (its README has the
+procedure). `build.py` copies `ctsm5.4.004`'s `src/` to scratch, adds five sources to the
+test build's lists, turns `private` into `public` on a list of lines of
+`SoilWaterMovementMod.F90`, adds the harness's files, and stops unless a file-by-file
+comparison with the checkout shows nothing else (it also stops if the checkout is not at
+the tag or has local changes). The changes are lists in `build.py`, not a patch file. A
+driver reads its cases from a namelist file and writes `name=value` outputs with 17
+significant digits; the work directory's path is compiled in (a module written by
+`build.py`), so nothing depends on the batch job's environment. `generate_golden.py` holds
+the case generators (300 random draws with a fixed seed plus edge values per routine),
+runs the build and writes the JSON, whose `executable` key is `ctsm_harness:<routine>`
+(the key the existing adapters are found by). The column's set-up is checked by two tests
+without golden data (the water table routine, and the Richards solver conserving water).
+Found while building it: assigning CLM's place-holder constructor to a retention-curve
+object (a type without data) overwrites the memory after the object with this compiler;
+the harness does not construct it. This, not `filter_from_range`, is the likely cause of
+the wrong filter count seen in the feasibility probe.
+Reason: lists that a script applies and then verifies independently are easier to read and
+to extend routine by routine than a patch; CTSM's framework already provides the column.
+Source: plan 6.1; the harness's README.
+
+**141. The sweeps of the soil water golden data: the proposed scenarios, frozen cases, both step lengths**
+2026-11-24 · Phase 10 (10.3) · maintainer · in force · Departure from Fortran: n/a (testing)
+The idealized sweeps of decision 139 use the scenario list of the plan (6.1): soil water from
+the dry bound to saturation and above, uniform and layered; soils from sand to clay and
+organic; bedrock from shallow to below the column; root uptake small to large, from wet and
+dry levels; infiltration from none (and negative) to pulses that force halved sub-steps;
+later, water tables, ponding, `FMAX` and slope. Some cases have ice in the pores (the JAX
+routines take the ice fraction as an argument, although the first version of the model runs
+unfrozen, decision 132), and every sweep is made at both model steps, 1800 s (CHATS) and
+3600 s (US-MMS).
+Reason: the frozen path and both step lengths are then tested against the Fortran from the
+start, at no cost to the model.
+Source: maintainer, 2026-11-24 ("scenario list is fine, 2) yes 3) yes both").
+
+**142. The Richards solver: CLM's adaptive sub-steps as one masked loop, LAPACK's pivoting solve, agreement judged against the solver's own round-off sensitivity**
+2026-11-24 · Phase 10 (10.3) · implementation · in force · Departure from Fortran: form only
+`processes/soil_water.py::soil_water_movement` translates
+`SoilWaterMovementMod.F90::soilwater_moisture_form` for CLM's default settings (flux at the
+surface, zero flux at the bottom, solved to the bedrock level), from `hydraulic_properties`,
+`moisture_fluxes` and `richards_system`. Not yet in the time step.
+- *The loop.* CLM's loop with exits is one loop whose passes are masked. With
+  `fixed_trials=None` it ends when the step is covered (`lax.while_loop`: forward only);
+  with an integer it makes that many passes, those after the end changing nothing
+  (`lax.scan`: reverse-mode gradients work). The two give the same values bit for bit.
+  `max_richards_trials(dtime, dtmin)` is the bound, `2·ceil(dtime/dtmin) − 1 +
+  ceil(log2(dtime/dtmin))`: 64 trials for 1800 s and 125 for 3600 s (an enumeration of every
+  accept/halve/double sequence gives 63 and 124). Which loop a run uses is chosen when the
+  solver enters the step (10.6).
+- *The linear solve.* CLM calls LAPACK `dgtsv` (elimination with row interchanges).
+  `math.py::tridiag_pivoting` is that algorithm as two scans; the existing `tridiag` has no
+  interchanges. Identity rows below the bedrock leave the rows above bit for bit unchanged.
+- *Levels below bedrock* are computed in every slot and masked; `nbedrock` is data.
+- *Agreement with the Fortran* (342 whole calls and 12 sequences of 120 steps, half at each
+  step length): the number of trial sub-steps is CLM's in every case (1 to 66). The water
+  agrees to better than 1e-12 of the column's largest value in 322 of 342 sweep cases and in
+  all 1440 sequence steps taken one step ahead (largest 3e-16); free running, the sequences
+  stay within 1e-6 with the same sub-step counts. In 5 sweep cases the water differs by 1e-9
+  to 4e-6: columns with a nearly dry clay level beside a saturated one, where matric
+  potentials differ by twenty orders of magnitude and the sub-step's matrix has a condition
+  number up to 1e15. There the JAX solver's own answer moves by the same amount when its
+  input water is changed by 1e-15 (twins), case by case, so the Fortran cannot be matched
+  more closely by any arithmetic but its own. The golden test
+  (`test_golden_soil_water.py`) therefore requires 1e-9, or up to 20 times the twins' own
+  difference, with at most 6 % of the cases above 1e-9; fluxes are compared relative to the
+  terms of Darcy's law (a flux between two nearly dry levels is a difference of huge
+  potentials).
+- *Found in CLM's solver* (kept, it is CLM's): at the shortest sub-step (60 s) a trial is
+  accepted whatever its error estimate; and saturated levels have no potential gradient (the
+  relative saturation is capped at 1), so water moves down through them at the saturated
+  conductivity and gathers above saturation at the bottom, until the drainage routines pass
+  it back up.
+- *Cost* (one column, Derecho login node CPU): 0.06-0.15 ms with the ending loop, 0.18 ms
+  (1800 s) and 0.3 ms (3600 s) with the fixed count, 1.3-3.1 ms for a reverse gradient;
+  beside about 9 ms for a model step at CHATS and 47 ms for its gradient. Gradients match
+  finite differences (soil properties, initial water, infiltration, root uptake, `e_ice`).
+Reason: forward values are the solver's own (CLM's algorithm and stopping rule); a fixed
+number of passes is what reverse-mode differentiation needs; the test's allowance follows
+the regression policy's noise twin rather than a wider tolerance for every case.
+Source: plan 5.1, 6.1-6.3; `tests/fortran_validation/test_golden_soil_water.py`;
+`tests/clm_ml/test_processes_soil_water.py`.
+
+**143. Runoff, pond, water table and drainage: translated routine by routine, with CLM's single-precision constants and without the branches a snow-free, unfrozen, non-hillslope column cannot reach**
+2026-11-24 · Phase 10 (10.4) · implementation · in force · Departure from Fortran: no
+The rest of CLM's soil hydrology, for the CLM6 defaults (TOPMODEL saturated fraction,
+infiltration limited by the saturated conductivity, surface water active, no aquifer):
+- `processes/surface_runoff.py`: `saturated_fraction`, `infiltration_capacity`,
+  `pond_fraction`, `pond_runoff`, `pond_drainage`, `surface_fluxes` (CLM's chain from
+  `SaturatedExcessRunoff` to `TotalSurfaceRunoff`), `renew_condensation`, and the constants
+  of a column's surface, `microtopography` and `pond_threshold`.
+- `processes/drainage.py`: `water_table_depth` (`ThetaBasedWaterTable`) and
+  `subsurface_drainage` (`SubsurfaceLateralFlow`: baseflow, its removal level by level with
+  the falling water table, water above saturation passed upward and to the pond, the
+  minimum water of every level).
+- `processes/soil_water.py::soil_water_fractions` (`SetSoilWaterFractions`).
+- `processes/hydrology.py::soil_hydrology`: one model step in CLM's order (pond fraction,
+  ice fractions, surface fluxes, Richards solver, water table, dew, drainage), with the
+  water balance error of the step. Not yet in the time step.
+Copied from CLM as they stand:
+- Two constants that CLM writes without a kind, so that they are single-precision values:
+  the saturation that defines the water table (`sat_lev=0.9`, in fact 0.89999998) and the
+  smallest pond runoff kept (`1.0e-8`, in fact 9.9999999e-9).
+- π is CLM's (`SHR_CONST_PI`); CLM-ml v2's `rpi = 3.141592654` (`processes/constants.py`)
+  is not used in these modules.
+- The level loops of the drainage routine run over all 20 soil levels, those below the
+  bedrock included: they are given the minimum water (0.01 mm) from the levels above.
+Not translated, with the reason:
+- The perched water table and the frost table (`PerchedWaterTable`, and their use in the
+  saturated fraction): for soil above freezing CLM's routine finds no perched table
+  (decision 132; later, with frozen soil).
+- The branch of the drainage routine for a rising water table: it needs water flowing in
+  from a neighbouring column, which only hillslope columns have.
+- Excess ice, urban columns, the VIC and hillslope options, flood water, snow.
+Golden data (decisions 139-141; 1 316 cases at both step lengths): the surface chain with
+the result of every routine (330), the pond fraction (212), the water table (316), dew
+(60), the drainage routine (332), and the surface constants (66). Every output equals the
+Fortran's to round-off (most values bit for bit; largest relative difference 1e-11, in the
+pond fraction of very shallow ponds, otherwise 3e-14), tested
+by `tests/fortran_validation/test_golden_soil_hydrology.py`, which also checks that the
+sweeps reach each branch.
+Two things about the golden data:
+- The microtopography and the pond threshold are computed by CLM inside two initialization
+  routines that read files and cannot be called for one column. The harness driver holds a
+  copy of those statements (marked as such); every other driver calls CLM's routine.
+- Two branches cannot be reached with realistic inputs and are covered by idealized ones
+  only: drainage larger than the levels above the bedrock can give in a step (it needs a
+  slope above about 80 degrees), and pond runoff limited by the pond's storage (it needs a
+  model step longer than about 3 hours; not covered).
+Water balance: the assembled hydrology closes the balance to round-off (1e-12 mm) on 200
+random columns over two days, except in rare steps where the Richards solver's matrix is
+ill-conditioned (a level dried to the minimum beside a wet one; decision 142): 3e-9 mm in
+one step of 19 200. CLM's own Fortran has the same property: in the solver's golden sweep
+its balance error exceeds 1e-9 mm in 19 of 342 cases and reaches 3e-4 mm in the most
+extreme (CLM warns at 1e-9 and stops at 1e-5). The unit test allows 1e-7 mm, and requires
+99.9 % of the steps below 1e-10.
+Cost of a whole hydrology step (one column, login-node CPU): 0.16 ms (1800 s) to 0.35 ms
+(3600 s) with the fixed-count solver loop, 1.5-3.6 ms for a reverse gradient: the Richards
+solver is nearly all of it. Gradients with respect to the seven hydrology parameters, the
+soil properties, the initial state, the rain, the slope and `FMAX` are finite in every
+branch and match finite differences.
+Reason: the Fortran is the reference, single-precision constants included (136); routines
+that the first version cannot reach would be untested code.
+Source: plan 3.2, 6.1; `tests/clm_ml/test_processes_hydrology.py`.
+
+**144. The whole hydrology over time: 14 sequences of CLM's routines, compared one step ahead and free running**
+2026-11-24 · Phase 10 (10.5) · implementation · in force · Departure from Fortran: n/a (testing)
+A harness driver (`test_hydrology_sequence.pf`) calls CLM's soil hydrology routines step
+after step in CLM's order (`UpdateFracH2oSfc` of `clm_driver`; `HydrologyNoDrainage` from
+`SetSoilWaterFractions` to `RenewCondensation`, `PerchedWaterTable` included;
+`SubsurfaceLateralFlow` of `HydrologyDrainage`), the state carried, driven by time series
+of the water reaching the ground, evaporation from soil and pond, dew and root uptake.
+Left out: the snow routines, CLM's root uptake routine (the uptake is given) and
+`PerchedLateralFlow` (no flow in unfrozen soil). Seven scenarios of 160 steps at each of
+1800 s and 3600 s (`golden_IO/test_Hydrology_sequence.json`, 1.4 MB): a rain pulse on dry
+soil; a dry-down with strong root uptake, evaporation and dew; heavy rain on flat clay over
+shallow bedrock until it ponds and runs off; a water table rising under rain and falling by
+drainage on a slope; sand over very shallow bedrock under storms; clay with a pond under
+storms; storms on soil with ice in its top levels.
+`tests/fortran_validation/test_golden_hydrology_sequences.py` compares
+`hydrology.soil_hydrology` with them in the two ways of plan 6.3:
+- *One step ahead* (the acceptance test): each of the 2 240 steps starts from the Fortran's
+  state of the step before. Required 1e-9; found: the solver's sub-step count equal in
+  every step (1 to 66), 92 % of the 60 480 compared values bit for bit, the largest
+  relative difference 3e-11 (a pond about to empty).
+- *Free running*: JAX carries its own state for the 160 steps. Required 1e-8 and equal
+  sub-step counts; found the same 3e-11, with 76 % of the values still bit for bit: no
+  accept-or-halve decision flipped and round-off did not grow. The water balance closes to
+  1.4e-12 mm in every step.
+The ill-conditioned columns of the solver's sweep (decision 142) do not occur in these
+scenarios, so no allowance for round-off sensitivity is needed here.
+Reason: the routine tests check each piece; these check that the pieces are assembled in
+CLM's order and work together over time (sub-step counts that vary, a water table moving
+between levels, a pond that fills and drains).
+Source: plan 6.3.
+
 **146. The canopy's interception and the evaporation of intercepted water count only the layers in use**
 2026-11-25 · correction (O89, found in Phase 10.6) · maintainer · in force · Departure from Fortran: no (restores Fortran's loop over the layers in use)
 `canopy_water.interception` and `canopy_water.evaporation` take the mask of the layers in
@@ -217,6 +522,26 @@ Tests: rain on the same canopy with 0, 4 and 54 unused slots gives identical wat
 every layer and identical throughfall (`tests/clm_ml/test_processes_canopy_water_hydraulics.py`).
 There is no Fortran golden case for `CanopyInterception`.
 Source: maintainer, 2026-11-25; open item O89.
+
+**149. The middle of a step where the calendar day starts again**
+2026-11-25 · Phase 10 (10.8; O92) · maintainer · in force · Departure from Fortran: yes
+`step.interpolation_days` takes a step's middle (the time of its forcing record in the
+three-point interpolation) as the mean of the calendar days at its start and end, as
+CLM-ml v2. Where the end's calendar day is below the start's, the end is now the start
+plus a step. This happens at the step ending at 0Z 1 January (365.96 and 1.0: the middle
+was day 183.5, and the forcing was extrapolated by 4 380 hourly steps, air at 70 K), and
+at the first step of 31 December of a Gregorian leap year (CLM's calendar day falls from
+366.0 to 365.04 there: the middle was half a day early, the forcing extrapolated by 12
+steps; this one did not stop a run).
+Reason: no run could continue past a new year (tower or grid, prescribed or predicted soil
+water). Fortran CLM-ml has the formula but its runs do not cross a year.
+Results: every other step bit for bit (the regression reference is unchanged). US-MMS
+December 2010 to January 2011 runs with prescribed and with predicted soil water (it
+stopped before).
+Tests: `tests/clm_ml/test_step.py` (the step's middle through both dates),
+`tests/regression/test_new_year.py` (CHATS7 with its data dated from 31 December, beside
+the run at its own dates; it stops in the two-stream radiation check without the change).
+Source: maintainer, 2026-11-25; open item O92.
 
 ## B. Configuration and user interface
 

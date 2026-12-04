@@ -46,6 +46,20 @@ Guidance for Claude (and other contributors) working in this repository.
   `phase9/docs`): a clean-up of comments and documents (decision 128) and a small
   documentation site for colleagues (decision 129; Sphinx in `docs/`, GitHub Pages from
   `main`). No release or version tag yet. Open work: `docs/design/open_items.md`.
+- **Phase 10, predicted soil water** (branch `phase10/soil_water`, started 2026-11-24; O64):
+  a code translation of CLM's soil water (`ctsm5.4.004`), judged by agreement with CLM's
+  Fortran on idealized sweeps, not by observations (decisions 131-144). Done: US-MMS set up
+  (`experiments/us_mms_2012/`), CLM's soil texture per level and CO₂ as tower options, the
+  Fortran test harness on CTSM's unit-test framework (`tests/fortran_validation/ctsm_harness/`,
+  decision 140), and every routine of the first version, equal to CLM's Fortran: the
+  Richards solver with CLM's adaptive sub-steps (`processes/soil_water.py`, decision 142),
+  runoff and pond (`surface_runoff.py`), water table and drainage (`drainage.py`), and the
+  assembled step (`hydrology.py::soil_hydrology`; decision 143), which follows CLM's
+  Fortran through 14 sequences of 160 steps to 3e-11 (decision 144). Nothing in the time
+  step yet. **Resume from "Resume here" at the top of `docs/design/soil_water_plan.md`:**
+  stopped for the maintainer's discussion; next is putting the hydrology into the model
+  (10.6), which needs the maintainer's choices of the plan's section 8. CPU jobs on
+  P93300041.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
@@ -158,10 +172,12 @@ using Harman & Finnigan (2007, 2008).
 
 ```
 src/clm_ml/
-  processes/      the physics by process, pure functions on 0-based arrays (soil, atm_forcing,
-                  solar_radiation, longwave, turbulence, leaf_boundary_layer, photosynthesis,
-                  flux_profile, canopy_water, plant_hydraulics, nitrogen_profile, integrators,
-                  canopy (the sub-step), constants, orbit, math, layers)
+  processes/      the physics by process, pure functions on 0-based arrays (soil, soil_water,
+                  surface_runoff, drainage, hydrology,
+                  atm_forcing, solar_radiation, longwave, turbulence, leaf_boundary_layer,
+                  photosynthesis, flux_profile, canopy_water, plant_hydraulics,
+                  nitrogen_profile, integrators, canopy (the sub-step), constants, orbit,
+                  math, layers)
   step.py         one time step of one patch: State + StepInputs + PatchConstants -> StepState
   state.py        State (prognostic), Diagnostics (CLM-ml names, 0-based), PatchLayers
   setup/          every patch's constants and initial state (pure functions, no globals)

@@ -45,6 +45,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O14 | Very short canopies (down to 5 mm) not filtered | science issue | after 8 | M |
 | O15 | Wet needleleaf canopies: large latent heat with CLM6's `dleaf` | science issue | after 8 | M |
 | O16 | CO₂ profile reset covers the wrong levels (no effect today) | science issue (latent) | after 8 | M |
+| O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
+| O88 | One soil texture per column; CLM's soil varies with depth (towers: closed by decision 137; grids: open) | science issue | grids: after Phase 10 | M |
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
@@ -275,6 +277,48 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Now:** kept through Phase 7 (0-based: layers 0…ncan−2, the top layer not reset;
   `src/clm_ml/processes/canopy.py:843`); fix with any change that makes `cair` vary.
 - **Source:** `numerics_and_regression.md` §4.5.
+
+### O87. Tower runs use a fixed CO₂ of 383 ppm
+- **Kind:** science issue · **Target:** Phase 10 (10.1 discussion) · **Decides:** M
+- **What:** `io/tower.py::TowerMetCO2` returns 383 ppm for every tower and year (as CLM-ml
+  v2's `TowerMetCO2`, written for CHATS 2007). At US-MMS in 2012 the CLM run (DATM CO₂ time
+  series) has about 394 ppm, so CLM-ML's photosynthesis and stomatal conductance there see
+  about 3 % less CO₂ than CLM's.
+- **Now:** as Fortran. A per-tower CO₂ (a `domain.yaml` value, or a CO₂ file as the grid
+  runs have) would be a small configuration change.
+- **Decided (2026-11-24, decision 136):** at US-MMS CLM-ML uses CLM's CO₂: the DATM CO₂ file
+  (one global value a year, linear in time, times the surface pressure; about 393 ppm in
+  mid-2012), as an option of tower runs; 383 ppm stays the default (CHATS, Fortran).
+- **Closed (2026-11-24):** `run.yaml` `forcing.co2` (decision 137); at US-MMS CLM's monthly
+  `PCO2` to single precision.
+- **Source:** Phase 10 step 10.1 (US-MMS set up), 2026-11-24.
+
+### O88. One soil texture per tower; CLM's soil varies with depth (US-MMS)
+- **Kind:** science issue · **Target:** Phase 10 (10.1 discussion) · **Decides:** M
+- **What:** a tower has one sand and clay percentage and one organic matter density for all
+  levels (CLM-ml v2's `TowerDataMod`). CLM's surface dataset at US-MMS has 31 % sand and 19 %
+  clay at the top, 40 % and 24 % at depth, and organic matter from 38 to 3 kg m⁻³. The
+  prescribed soil water comes from that CLM run, so CLM-ML reads CLM's water with other
+  hydraulic properties below the top levels; with predicted soil water the two models would
+  also move water through different soils. CLM-ml v2's own table gives US-MMS the class
+  "clay".
+- **Now:** the `us_mms` tower compset uses the surface dataset's top level (31 % sand, 19 %
+  clay, 37.9 kg m⁻³), as grid runs do (`grid.py`: the top level of `PCT_SAND`, `PCT_CLAY`,
+  `ORGANIC`). The alternatives are CLM-ml v2's "clay", or a texture per level for towers and
+  grids (a change of the soil set-up, which has one texture per column).
+- **Measured (2026-11-24):** CLM-ML's properties from the top level equal CLM's at the top
+  level only; below it porosity differs by up to 19 %, saturated suction by 34 %, `b` by 16 %
+  and saturated conductivity by 27 %: CLM maps each level to the surface dataset's layer at
+  its depth (sand, clay and organic matter), keeps organic matter below 0.5 m, and applies
+  the parameter file's `om_frac_sf`, `watsat_sf`, `bsw_sf`, `sucsat_sf` and `organic_max`.
+- **Decided (2026-11-24, decision 136):** at US-MMS CLM-ML uses CLM's soil: the properties
+  of every level as `ctsm5.4.004` `SoilStateInitTimeConst` computes them from the surface
+  dataset, as an option; CLM-ml v2's single texture stays the default (CHATS, Fortran).
+- **Done for towers (2026-11-24, decision 137):** `texture: {given_as: layers}`; US-MMS
+  equals CLM at every level. **Still open for grids:** grid runs take the surface dataset's
+  top level (`grid.py`); the same mapping could serve them (a change of global results, the
+  maintainer's decision).
+- **Source:** Phase 10 step 10.1 (US-MMS set up), 2026-11-24.
 
 ### O89. Canopy interception counts unused layer slots
 - **Closed 2026-11-25** (decision 146): `interception` and `evaporation` take the mask of
@@ -1044,6 +1088,18 @@ The point measurement is likely unrepresentative. **Source:** CLAUDE.md.
 
 ### O64. Soil moisture prescribed, not predicted
 **Source:** CLAUDE.md; plan decision 14.
+- **Now (2026-11-24):** being scoped as Phase 10 on branch `phase10/soil_water`:
+  `docs/design/soil_water_plan.md` (what CLM does and what is needed of it, differentiability,
+  tests without a CLM-ml reference). Decisions 131-134 taken; nothing implemented.
+  Revised the same day after a review of the earlier translation (`AyaLahlou/clm-ml-dev`):
+  golden and replay data recorded by tracing the hydrology routines in the US-MMS CLM case
+  (plan 6.1, 6.3; choice 13 of section 8 open).
+- **Now (end of 2026-11-24):** 10.1, 10.1b and the harness feasibility probe done; no soil
+  water physics yet.
+- **Now (10.2, 2026-11-24):** the Fortran harness is in the repository (decision 140) and
+  the retention curve is translated and equals CLM's Fortran on 630 cases.
+- **Next:** "Resume here" at the top of the plan: the maintainer's look at the harness and
+  the sweep choices, then the Richards solver (10.3).
 
 ---
 
