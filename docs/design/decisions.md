@@ -1659,6 +1659,21 @@ Reason: the derivatives through the snow's phase change are finite for 0 to 12 l
 equal to finite differences between events (step 14.4's tests).
 Source: implementation, Phase 14 step 14.4.
 
+**198. US-UMB is evaluated with CRUJRA's meteorology**
+2026-12-05 · Phase 14 (step 14.8) · maintainer · in force · Departure from Fortran: n/a
+Narrows decision 192. The snowpack's runs at US-UMB, CLM's and CLM-ML's, read one tower file
+made from CRUJRA v4.10 (0.5°, 6-hourly; the TRENDY2026 three streams), 2000-2014: the four
+cells around the tower weighted bilinearly, as CLM's data atmosphere maps CRUJRA to a
+gridcell, and the 6-hourly records spread to hours as it does (temperature, humidity,
+pressure, wind and longwave linear between records; precipitation from the nearest record;
+sunlight by the cosine of the solar zenith angle). It has 690-990 mm of precipitation a year
+and 90-300 mm of snow water; the tower's PLUMBER2 file has 8-66 mm (O101). CLM: a 45-year
+spin-up cycling 2000-2014, then 2000-2014, clean snow; the experiment folders and scripts are
+outside the repository (`/glade/work/linnia/phase14_us_umb/`).
+Reason: the tower's own precipitation misses most of the snow (an unheated gauge), and a
+thin, short-lived pack tests little of the snowpack; CLM and CLM-ML still share the forcing.
+Source: maintainer, 2026-12-05 (O101).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**
