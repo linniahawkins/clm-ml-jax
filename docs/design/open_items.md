@@ -56,7 +56,11 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O99 | Snow on the canopy: CLM-ml's one interception store for rain and snow; CLM keeps canopy snow apart and unloads it by wind and warmth (decision 188) | science issue | after Phase 14 | M |
 | O100 | Aerosols in snow: no black carbon or dust deposition, clean-snow albedo (decision 186) | science issue | after Phase 14 | M |
 | O101 | ~~US-UMB's forcing misses most of its snow~~ (closed 2026-12-05: CRUJRA's meteorology, decision 198) | science issue | closed | M |
-| O102 | CLM's ground exchange under a leafless canopy is far stronger than CLM-ML's (decision 199): at US-UMB CLM-ML's snow lasts weeks longer than CLM's; evaluate against observed snow | science issue | Phase 14 (14.8) | M |
+| O102 | CLM's ground exchange under a leafless canopy is far stronger than CLM-ML's (decision 199): at US-UMB CLM-ML's snow lasts weeks longer than CLM's; evaluate against observed snow | science issue | after Phase 14 | M |
+| O103 | Grid runs started from a CLM restart start without snow: the restart's snowpack is not read | science issue | after Phase 14 | M |
+| O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | Phase 14 | M |
+| O105 | The frozen-soil gradient tests that compare derivatives with wide secants fail since decision 195 (the derivatives match narrow finite differences) | bug (tests) | Phase 14 | M |
+| O106 | CPU: the chunk gradient with sub-step checkpoints differs from the one without by 2.3e-8 relative since decision 195 (the test allows 1e-9; forward and reverse mode already differ by 1.3e-8) | bug (tests) | Phase 14 | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -443,7 +447,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 14 step 14.2, the CLM runs at US-UMB (2026-12-04).
 
 ### O102. Snow under a leafless canopy: CLM-ML keeps it longer than CLM
-- **Kind:** science issue · **Target:** Phase 14, step 14.8 · **Decides:** M
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
 - **What:** at US-UMB with CRUJRA's meteorology (decision 198), 2000-2014, CLM-ML's snowpack
   holds more snow than CLM's (mean 29 against 17 mm; peaks up to 220 against 160 mm) and
   is gone 1-3 weeks later; spring latent heat is lower (March-April 18 against 39 W m⁻²),
@@ -454,13 +458,82 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   CLM 1-5 s/m under the leafless canopy. In the thaws CLM's ground is 93-100 % covered, so
   CLM's division into snow and bare ground (`use_subgrid_fluxes`, decision 184) is not the
   cause; it adds to CLM's latent heat in patchy spring snow.
-- **Still to check:** the radiation that reaches the snow through the leafless canopy (the
-  larger source of melt energy in spring), and observed snow at or near the tower (the
-  University of Michigan Biological Station; Pellston's weather station), to tell whether
-  CLM-ML or CLM is closer.
+- **Radiation checked (2026-12-05):** not a cause. With full cover the snow's midday albedo
+  equals CLM's (0.97 against 0.96 visible), and the net radiation at the ground in
+  December-February is within about 3 W m⁻² of CLM's (decision 200).
+- **Still to check:** observed snow at or near the tower (the University of Michigan
+  Biological Station; Pellston's weather station), to tell whether CLM-ML or CLM is closer.
 - **Probes:** `/glade/derecho/scratch/linnia/phase14/umb_diag/` (budgets; 2008-09 with the
   ground's energy terms, and with `extend_hf`).
 - **Source:** Phase 14 step 14.8 (2026-12-05).
+
+### O103. Grid runs from a CLM restart start without snow
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** `initial_conditions.source: clm_restart` reads the soil of each gridcell's
+  natural vegetated column (decision 172) but not its snowpack (`snl`, the layers'
+  thickness, ice, liquid water, temperature and grain radius, `frac_sno`, `int_snow`), so a
+  January run starts with bare ground. On the 1° globe from 1 January 2000 the northern
+  hemisphere's snow mass is a third of CLM's through April, while the covered area catches
+  up by March (decision 200).
+- **Options:** read CLM's snow layers into the 12 slots (CLM numbers them from the top,
+  `snl` negative); or start grid runs in autumn.
+- **Source:** Phase 14 step 14.8 (2026-12-05).
+
+### O104. GPU: shortwave balance of a canopy buried under bright snow
+- **Kind:** bug (robustness) · **Target:** Phase 14 · **Decides:** M
+- **What:** on the January-April globe (decision 200) one patch (a crop of weight 1e-5 at
+  51.4°N 67.5°W; exposed leaf area 0.04, stem area 0; 235 mm of snow in 5 layers, albedo
+  about 0.95) missed the two-stream shortwave balance by 2.8e-5 W m⁻² on 21 April (Fortran
+  stops above 1e-6) and was excluded for the last ten days (`numerics.on_patch_error:
+  exclude`). The same gridcell on the CPU follows the same snow to 0.01 mm and passes: the
+  GPU's arithmetic (written-out solver loops) amplified in an almost empty canopy over very
+  bright snow.
+- **Next:** a GPU probe that writes the balance error of that patch per step, to find the
+  operation that amplifies it.
+- **Probe:** `/glade/derecho/scratch/linnia/phase14/globe_snow/probe_cell/`.
+- **Source:** Phase 14 step 14.8 (2026-12-05).
+
+### O105. Frozen-soil gradient tests against wide secants fail since decision 195
+- **Kind:** bug (tests) · **Target:** Phase 14 · **Decides:** M
+- **What:** the gradient tier's `test_gradient_accuracy_frozen_soil.py` fails two tests from
+  commit `cbf9ad8` (decision 195) on: the defaults on the freezing night, where one
+  derivative is 16 times off the trend of the forward values over ±1e-4 (the test allows 5),
+  and the three-day gradient, whose latent heat derivative with respect to the ice is −2.80
+  against −1.70 for a ±1 % secant (15 % allowed). The comparison with narrow finite
+  differences (±1e-5, with an allowance for switches within reach) passes: the derivatives
+  are right locally. Decision 195 added two non-smooth points of CLM's to the forward values:
+  the heat of sublimation instead of vaporization when the top level has ice and no liquid
+  water (a 13 % jump), and the surface humidity from liquid water and ice. With either one
+  turned off (probes, not committed) the three-day test still fails, less (−3.09 against
+  −2.31; −2.81 against −2.40); with both off it passes.
+- **Options:** recalibrate the two tests for CLM's switches (the trend and the secant over
+  ranges that do not cross them); or a derivative rule that smooths the switch, as for the
+  phase change (decision 163).
+- **Probes:** `/glade/derecho/scratch/linnia/phase14/close/probe195/`,
+  `/glade/derecho/scratch/linnia/phase14/gradjobs/` (the commit-by-commit runs).
+- **Source:** Phase 14 step 14.8 (2026-12-05); first seen at step 14.7.
+
+### O106. Checkpointed chunk gradient differs at 2.3e-8 since decision 195 (CPU)
+- **Kind:** bug (tests) · **Target:** Phase 14 · **Decides:** M
+- **What:** `tests/test_model_api.py::test_model_chunk_gradient_same_with_substep_checkpoint`
+  (gradient tier, CPU; it passes on the GPU) fails from commit `cbf9ad8` on: on CHATS7 the
+  gradient with a checkpoint on each sub-step is −3.745564629e-4, without −3.745564714e-4
+  (relative 2.3e-8; the test allows 1e-9). On `main` they were −3.7455647233e-4 and
+  −3.7455647245e-4 (3e-10), and forward mode −3.7455646764e-4 (1.3e-8 from reverse mode;
+  `test_model_chunk_forward_mode_matches_reverse_mode` allows 1e-6, "round-off amplified
+  through the model, ~1e-8 relative on CHATS7").
+- **Diagnosis:** at `cbf9ad8` forward mode and the finite difference are bit for bit those of
+  `main`, and so are the forward values (regression tests); only the two reverse-mode values
+  move, within the spread already accepted between forward and reverse mode. For a run that
+  does not freeze decision 195 adds an exactly-zero term and an exact selection
+  (`lhtop_ground`; `jnp.where(lhtop_ground == 0, lhtop, lhtop + lhtop_ground)`), which
+  changes the compiled program and so the rounding of the reverse pass. No discrete defect.
+- **Options:** set the checkpoint test's tolerance to the accepted round-off of reverse mode
+  (1e-6, as the forward and reverse test); or leave the term out of the compiled program for
+  runs that do not freeze.
+- **Probes:** `/glade/derecho/scratch/linnia/phase14/close/ckpt_bisect/` (the commits, and
+  the four values printed at `main` and `cbf9ad8`).
+- **Source:** Phase 14 step 14.9 (2026-12-05); first seen at step 14.7.
 
 ## 2. Other maintainer decisions pending
 

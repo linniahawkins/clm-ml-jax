@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1-14.7 done (section 13; decisions 193-197).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.8 done (section 13; decisions 193-200).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -675,3 +675,14 @@ first step; the stand-in now gets water (forward values unchanged).
   store's run time per step forward (10.96 against 10.42 ms) and 1.04 times with the
   gradient (56.7 against 54.6 ms); compiling takes 1.35 times (18 s) and 1.49 times (150 s).
 
+
+**Step 14.8 (2026-12-05), coupled runs** (decisions 198-200). US-UMB with CRUJRA's
+meteorology (decision 198) beside CLM: CLM-ML's snow lasts 1-3 weeks longer, because the
+ground's exchange with the air under the leafless canopy is CLM-ml v2's log profile (150-250
+s/m over snow) where CLM's under-canopy rule gives 1-5 s/m; kept (decision 199, O102). The
+snow's albedo and the radiation at the ground agree with CLM's. US-MMS: little snow, little
+change. The 1° globe, January to April: every patch but one runs (O104, a GPU shortwave
+balance under a buried canopy); the run starts without snow (O103). Found: the frozen-soil
+gradient tests against wide secants fail since decision 195 (O105), and on the CPU the
+chunk gradient with sub-step checkpoints differs from the one without by round-off above
+its test's tolerance (O106).

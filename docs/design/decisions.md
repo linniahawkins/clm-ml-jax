@@ -1697,6 +1697,44 @@ Reason: surface-layer physics over a smooth surface and CLM-ml v2's own formulat
 CHATS configuration); CLM's strong exchange is not a physical target.
 Source: maintainer, 2026-12-05 (diagnosis of the US-UMB runs, step 14.8).
 
+**200. The snowpack in coupled runs: US-UMB and US-MMS beside CLM, the 1° globe January to April**
+2026-12-05 · Phase 14 (step 14.8) · implementation · in force · Departure from Fortran: n/a
+Runs at commit `d5fb0c4` (the code of `74192ec`) with `snow.pack: layers`; no evaluation
+against measurements. Outputs outside the repository: `/glade/work/linnia/phase14_us_umb/`
+(decision 198), `/glade/work/linnia/phase14_us_mms/`, the globe in scratch
+(`/glade/derecho/scratch/linnia/phase14/globe_snow/`).
+- *US-UMB, 2000-2014* (CRUJRA, decision 198; 55 min on a CPU for the 15 years) beside CLM
+  (`clm6_0`, clean snow, `use_subgrid_fluxes` CLM's default) and the store: daily snow water
+  correlates with CLM's at 0.83; CLM-ML keeps more snow (mean 29 against 17 mm; peaks 54-220
+  against 47-160 mm) and is snow-free 1-3 weeks later in most years; December-February soil
+  at 10 cm 0.0 °C (CLM −2.5, the store −4.0); March-April latent heat 18 W m⁻² (CLM 39, the
+  store 37). The cause is the ground's exchange with the air (decision 199, O102).
+  Snowfall, rain and sublimation agree within a few mm a winter. Radiation does not explain
+  it: the snow's midday albedo with full cover in January and February is 0.97 visible and
+  0.61-0.63 near-infrared (CLM 0.96, 0.60-0.62), and the net radiation at the ground in
+  December to February is within about 3 W m⁻² of CLM's; CLM's darker ground in March and
+  April (0.71, 0.43 visible) is its lower cover (71 %, 41 %), a consequence of its earlier
+  melt.
+- *US-MMS, 2010-2014* (Phase 12's frozen run with CLM-ml's roots, upgraded; 28 min on a CPU,
+  as the store): little snow (5-31 mm of snowfall a year), at most 2 layers and 12 mm of snow
+  water (CLM 35: CLM-ML's interception store, O99, and its warmer winter ground of decision
+  167); the soil under the snow 0.1-0.2 °C warmer than with the store; summer fluxes within
+  0.8 W m⁻² of the store's; water balance 1.7e-12 mm per step. CLM's US-MMS run of Phase 10
+  was repeated from its start with `TLAI` and `TSAI` added to the hourly record (the case
+  `US-MMS_ctsm54_SP.transient_tlai`): every other field identical.
+- *The 1° globe, 1 January to 1 May 2000* (72 575 patches, one A100, 1 h 35 min: 7.4 min per
+  ten days, 1.08 times Phase 12's frozen run; the 1995 restart of the run that gives the land
+  mask, as decision 177; monthly restarts). The run starts without snow (a CLM restart's
+  snowpack is not read, O103), so the snow mass of the northern hemisphere stays a third of
+  CLM's (1 811 against 5 247 Gt in March); the snow-covered area catches up by March (31.1
+  against 32.6 million km²) and is larger in April (23.2 against 20.5). Snow on 36 649
+  patches, at most 907 mm, at most 11 layers, no capping; water balance 4.1e-12 mm per step;
+  at most 36 Richards sub-steps. One patch excluded for the last ten days (a crop of weight
+  1e-5 at 51.4°N 67.5°W, its canopy almost all buried): the shortwave balance missed by 2.8e-5
+  W m⁻² on the GPU (Fortran's limit 1e-6); the same cell on the CPU follows the same snow and
+  passes (O104).
+Source: plan 8.5, step 14.8.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**
