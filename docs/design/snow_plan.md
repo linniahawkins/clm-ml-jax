@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1-14.8 done (section 13; decisions 193-200).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.9 done: Phase 14 closed 2026-12-05 (section 13; decisions 193-204).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -686,3 +686,10 @@ balance under a buried canopy); the run starts without snow (O103). Found: the f
 gradient tests against wide secants fail since decision 195 (O105), and on the CPU the
 chunk gradient with sub-step checkpoints differs from the one without by round-off above
 its test's tolerance (O106).
+
+**Step 14.9 (2026-12-05), close** (decisions 201-204). The snowpack is the default with
+predicted soil water that freezes (decision 203); the soil's own tests keep the store. The
+snowpack's difference from CLM under a leafless canopy is recorded and left as is (decision
+201, O102). The gradient tier's tests: the checkpointed gradient within reverse mode's
+round-off (decision 202, O106); the frozen-soil tests compare with the trend of the rough
+forward values (decision 204, O105). Left open: O99, O100, O102, O103, O104.

@@ -273,16 +273,17 @@ soil:
 snow:
   # Snow on the ground.
 
-  # store: snow reaching the ground lies on it as a store of water until the top soil level's heat
-  # melts it (no snow albedo, no insulation; with soil.freeze_thaw), or enters the soil at once
-  # without freezing soil. layers: CLM's snowpack (CTSM 5.4): up to 12 layers that are started,
+  # Used with soil.water: predicted and soil.freeze_thaw: true (otherwise snow reaching the ground
+  # enters the soil at once, or with prescribed soil water is not kept). store: snow reaching the
+  # ground lies on it as a store of water until the top soil level's heat melts it (no snow
+  # albedo, no insulation). layers: CLM's snowpack (CTSM 5.4): up to 12 layers that are started,
   # combined and divided, compacted, percolated and capped; their temperature solved with the
   # soil's, melting and refreezing; SNICAR's albedo (clean snow) and the sunlight absorbed in each
   # layer; grain growth; the covered fraction (Swenson and Lawrence 2012). The snow, when present,
   # is the ground surface of the canopy's fluxes (its temperature, conductivity, saturated
   # humidity, the ground's emissivity and Meier's roughness over snow), and the canopy's leaf and
   # stem area are buried by its depth (towers then read CLM's total leaf and stem area, TLAI and
-  # TSAI). Needs soil.water: predicted and soil.freeze_thaw: true.
+  # TSAI).
   # choices: store | layers; Fortran: Not in CLM-ml v2: CLM's snowpack (CTSM 5.4), with one ground
-  # surface (use_subgrid_fluxes = .false.).; default: store.
-  pack: store
+  # surface (use_subgrid_fluxes = .false.).; default: layers.
+  pack: layers

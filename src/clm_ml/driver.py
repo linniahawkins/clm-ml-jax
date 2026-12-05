@@ -393,7 +393,7 @@ def step_options(run):
             ),
             phase_change_derivative=run.config.numerics.phase_change_derivative,
             soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
-            snow_pack=run.config.snow.pack,
+            snow_pack="layers" if run.config.snowpack else "store",
             snow_table_derivative=run.config.numerics.snow_table_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
@@ -406,10 +406,10 @@ def step_options(run):
 
 def step_tables(config):
     """The tables every step reads, one copy for all patches: the psihat tables, and with
-    snow.pack: layers also SNICAR's (``(rsl, snicar)``)."""
+    the snowpack on also SNICAR's (``(rsl, snicar)``)."""
     from clm_ml.io.rsl_tables import default_rsl_tables
 
-    if config.snow.pack != "layers":
+    if not config.snowpack:
         return default_rsl_tables()
     from clm_ml.io.snicar import default_snicar_tables
 

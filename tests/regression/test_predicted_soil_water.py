@@ -62,7 +62,8 @@ def _experiment(
         workdir,
         namelist=ROOT / "data" / "namelists" / "nl.CHATS7.1day",
         run=run,
-        model={"soil": {"water": "predicted", **(soil or {})}},
+        # snow as the store (the snowpack, the default, has test_snowpack.py)
+        model={"soil": {"water": "predicted", **(soil or {})}, "snow": {"pack": "store"}},
         domain=lambda data: data["towers"]["CHATS7"]["soil"].update(surface),
     )
     return load_experiment(workdir)
@@ -190,6 +191,7 @@ def test_grid_run_with_predicted_soil_water(tmp_path):
     def model(d):
         d["numerics"].update(on_patch_error="stop", max_failed_patch_fraction=0.01)
         d["soil"]["water"] = "predicted"
+        d["snow"]["pack"] = "store"  # the snowpack has test_snowpack.py
 
     folder = make_experiment(
         tmp_path / "grid", compset="grid_1deg_2000", run=run, model=model,

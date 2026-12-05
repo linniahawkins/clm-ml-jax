@@ -297,7 +297,8 @@ What differs is mostly how the code is written. The few science departures are l
   upgrade` adds them to older files at CLM6's values). It starts from the soil water a
   prescribed run has at its first step, or from a restart. What it does not have:
   irrigation and any exchange between soil columns; soil water freezes and thaws by
-  default (the next option), and CLM's snowpack is an option (`snow.pack`, below). Its results are not CLM's soil moisture: the canopy
+  default (the next option), and snow on the ground forms CLM's snowpack by default
+  (`snow.pack`, below). Its results are not CLM's soil moisture: the canopy
   that dries the soil is a different one. It needs two more inputs per tower (see
   [Your own tower](your_own_tower.md)); grids read them from the surface data.
 - **Soil water that freezes and thaws** (`model.yaml` `soil.freeze_thaw`, with predicted
@@ -316,11 +317,11 @@ What differs is mostly how the code is written. The few science departures are l
   is frost. The run starts from the ice of the CLM history (`SOILLIQ`, `SOILICE`) where
   the file has them; otherwise the water is divided by the soil temperature. Where this
   differs from CLM:
-  - *Snow on the ground*: by default (`snow.pack: store`) snow that reaches the ground lies
-    there as a store of water (`snow_on_ground`) until the top soil level's heat melts it,
-    as CLM treats snow too thin for a snow layer. It has no albedo and does not insulate,
-    so the soil in winter is colder and freezes deeper than under snow, and the surface is
-    darker. `snow.pack: layers` gives CLM's snowpack (below).
+  - *Snow on the ground* forms CLM's snowpack by default (`snow.pack: layers`, below).
+    With `snow.pack: store` it lies there as a store of water (`snow_on_ground`) until the
+    top soil level's heat melts it, as CLM treats snow too thin for a snow layer. It has no
+    albedo and does not insulate, so the soil in winter is colder and freezes deeper than
+    under snow, and the surface is darker.
   - *The ground's latent heat and humidity are CLM's* (decision 190): the ground's vapour
     flux takes the heat of sublimation where the top level holds ice and no liquid water,
     and the humidity of the soil pores at the surface counts the ice. The leaves keep
@@ -340,7 +341,7 @@ What differs is mostly how the code is written. The few science departures are l
   grow without bound. Derivatives therefore use a stable approximation by default
   (`numerics.phase_change_derivative: stabilized`); forward results are not affected.
 - **CLM's snowpack** (`model.yaml` `snow.pack: layers`, with predicted soil water that
-  freezes; off by default: `store`). CTSM 5.4's snowpack, translated and checked against
+  freezes; the default there, `store` the alternative). CTSM 5.4's snowpack, translated and checked against
   CLM's Fortran routine by routine and in sequences of days: new snow and its density
   (Slater 2017, with wind), the covered fraction (Swenson and Lawrence 2012), up to 12
   layers started at 1 cm and combined, divided, compacted (Vionnet 2012, wind drift),
@@ -487,10 +488,11 @@ What the model does not do, or does differently from what a user might expect:
 - **Snow and frozen soil only with predicted soil water:** with prescribed soil water (the
   default) all soil water is liquid and there is no snow on the ground. With predicted
   soil water the soil water freezes and thaws as in CLM (`soil.freeze_thaw`, on by default)
-  and snow reaching the ground lies there as a store of water until the soil's heat melts
-  it (`snow.pack: store`, the default; without the insulation of a snowpack, soil under
-  lasting snow is colder in winter than CLM's), or forms CLM's snowpack (`snow.pack:
-  layers`). Tower forcing has no snowfall unless `forcing.meteorology.snowfall` is set.
+  and snow reaching the ground forms CLM's snowpack (`snow.pack: layers`, the default), or
+  lies there as a store of water until the soil's heat melts it (`snow.pack: store`;
+  without the insulation of a snowpack, soil under lasting snow is colder in winter than
+  CLM's). Under a leafless forest the snowpack lasts longer than CLM's: the heat it takes
+  from warm air is CLM-ml v2's weak exchange with the ground (decision 201). Tower forcing has no snowfall unless `forcing.meteorology.snowfall` is set.
 - **No bare ground:** every patch has a canopy; a patch with almost no leaves is a sparse
   canopy, not bare soil.
 - **Solvers** run a fixed number of iterations instead of Fortran's tolerances, and Fortran's

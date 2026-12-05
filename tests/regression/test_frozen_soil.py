@@ -101,7 +101,11 @@ def _experiment(
         workdir,
         namelist=ROOT / "data" / "namelists" / "nl.CHATS7.1day",
         run=run,
-        model={"soil": {"water": "predicted", "freeze_thaw": True, **(soil or {})}},
+        # snow as the store (the snowpack, the default, has test_snowpack.py)
+        model={
+            "soil": {"water": "predicted", "freeze_thaw": True, **(soil or {})},
+            "snow": {"pack": "store"},
+        },
         domain=lambda data: data["towers"]["CHATS7"]["soil"].update(SURFACE),
     )
     return load_experiment(workdir, list(overrides))

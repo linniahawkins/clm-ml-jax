@@ -86,19 +86,16 @@ forcing:                    # run.yaml
 ```
 
 The run takes the soil's ice at the start from `SOILLIQ` and `SOILICE` of the CLM history
-file if it has them, and divides the water by the soil temperature if not. Snow lies on the
-ground until the soil's heat melts it, so the winter soil is colder than under a
-snowpack (see [How the model works](how_the_model_works.md)). More output variables:
+file if it has them, and divides the water by the soil temperature if not. Snow on the
+ground forms CLM's snowpack (below; `snow.pack: store` instead keeps it as a store of water
+until the soil's heat melts it, so the winter soil is colder than under a snowpack, see
+[How the model works](how_the_model_works.md)). More output variables:
 `soil_ice`, `snow_on_ground`, `snow_melt`, `soil_phase_change_heat`, `frost_table_depth`,
 `perched_water_table_depth`, `perched_drainage`, `ice_runoff`, `ground_sublimation`.
 
-**A snowpack.** For CLM's snowpack, add to `model.yaml` (with predicted soil water that
-freezes) and to the tower's soil in `domain.yaml`:
-
-```yaml
-snow:                       # model.yaml
-  pack: layers
-```
+**The snowpack.** With predicted soil water that freezes, snow on the ground forms CLM's
+snowpack (`model.yaml` `snow.pack: layers`, the default). Give the tower's soil in
+`domain.yaml`:
 
 ```yaml
     soil:                   # domain.yaml
@@ -106,7 +103,8 @@ snow:                       # model.yaml
 ```
 
 The CLM history file must then have `TLAI` and `TSAI` (the leaf and stem area before CLM's
-snow buries them): the model buries the canopy under its own snow. The parameters are in the
+snow buries them): the model buries the canopy under its own snow. A history without them
+(for a season without snow, for example) can be used with `snow.pack: store`. The parameters are in the
 `snow` section of `params.yaml`. Output variables: `snow_water`, `snow_depth`,
 `snow_cover_fraction`, `snow_layers`, `ground_albedo_direct`, `ground_albedo_diffuse`,
 `snow_albedo_direct`, `snow_albedo_diffuse`, `snowpack_melt`, `snowpack_refreezing`,

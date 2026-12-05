@@ -11,7 +11,7 @@ CLM's snowpack, end to end (model.yaml ``snow.pack: layers``).
   the snow and soil's energy), the snow's water adds up over the run, and the run resumed
   from a restart written after its first day gives the same results, bit for bit: the
   snowpack is in the restart.
-- ``snow.pack: layers`` needs predicted soil water that freezes and thaws.
+- ``snow.pack: layers`` (the default) is used with predicted soil water that freezes and thaws.
 
 (The cold CHATS is not a site: it tests the code.)
 """
@@ -164,13 +164,15 @@ def test_a_cold_day_builds_a_snowpack_that_conserves_and_restarts(tmp_path, monk
         np.testing.assert_array_equal(second.data[name], full[name][-49:], err_msg=name)
 
 
-def test_the_snowpack_needs_predicted_soil_water_that_freezes():
+def test_the_snowpack_is_the_default_with_predicted_soil_water_that_freezes():
     from clm_ml.config import ModelConfig
-    from clm_ml.io.yaml_schema import ConfigError
 
-    with pytest.raises(ConfigError, match="snow.pack: layers needs"):
-        ModelConfig.from_dict({"snow": {"pack": "layers"}})
-    with pytest.raises(ConfigError, match="snow.pack: layers needs"):
-        ModelConfig.from_dict(
-            {"soil": {"water": "predicted", "freeze_thaw": False}, "snow": {"pack": "layers"}}
-        )
+    assert ModelConfig().snow.pack == "layers"
+    assert not ModelConfig().snowpack  # prescribed soil water (CHATS7): no snow kept
+    assert ModelConfig.from_dict({"soil": {"water": "predicted"}}).snowpack
+    assert not ModelConfig.from_dict(
+        {"soil": {"water": "predicted", "freeze_thaw": False}}
+    ).snowpack
+    assert not ModelConfig.from_dict(
+        {"soil": {"water": "predicted"}, "snow": {"pack": "store"}}
+    ).snowpack

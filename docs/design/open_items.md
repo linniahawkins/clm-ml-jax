@@ -43,7 +43,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
 | O8 | Minimum plant area protects radiation only for clumping above ~0.55 | science issue | after 8 | M |
 | O9 | Frozen soil: all prescribed soil water is liquid (with predicted soil water it freezes and thaws as an option: `soil.freeze_thaw`, Phase 12, decisions 152-167) | science issue | prescribed runs, and the default: open | M |
-| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153; planned as Phase 14, `snow_plan.md`) | science issue | Phase 14 | M |
+| O10 | ~~No snowpack on the ground~~ (closed 2026-12-05: CLM's snowpack, the default with predicted soil water that freezes, Phase 14, decisions 182-204) | science issue | closed | M |
 | O11 | Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs) | science issue | after 8 | M |
 | O12 | Initial state from monthly means, not a spun-up restart (grid runs; a CLM restart start decided for Phase 13, decision 172) | science issue | Phase 13 | M |
 | O13 | Forcing height fixed at setup; CLM6 uses Meier2022 roughness (varies with LAI) | science issue | after 8 | M |
@@ -58,8 +58,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O101 | ~~US-UMB's forcing misses most of its snow~~ (closed 2026-12-05: CRUJRA's meteorology, decision 198) | science issue | closed | M |
 | O102 | CLM's ground exchange under a leafless canopy is far stronger than CLM-ML's (decision 199): at US-UMB CLM-ML's snow lasts weeks longer than CLM's; evaluate against observed snow | science issue | after Phase 14 | M |
 | O103 | Grid runs started from a CLM restart start without snow: the restart's snowpack is not read | science issue | after Phase 14 | M |
-| O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | Phase 14 | M |
-| O105 | The frozen-soil gradient tests that compare derivatives with wide secants fail since decision 195 (the derivatives match narrow finite differences) | bug (tests) | Phase 14 | M |
+| O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | after Phase 14 | M |
+| O105 | ~~Frozen-soil gradient tests against wide secants fail since decision 195~~ (closed 2026-12-05: compared with the trend, decision 204) | bug (tests) | closed | M |
 | O106 | ~~CPU: the checkpointed chunk gradient differs at 2.3e-8 since decision 195~~ (closed 2026-12-05: tolerance 1e-6, decision 202) | bug (tests) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
@@ -263,6 +263,9 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** `global_input.md` issue 3.
 
 ### O10. No snowpack on the ground
+- **Closed 2026-12-05:** CLM's snowpack (CTSM 5.4), `snow.pack: layers`, the default with
+  predicted soil water that freezes (Phase 14; decisions 182-204). Left open from it: O99,
+  O100, O102, O103, O104.
 - **Kind:** science issue · **Target:** after 8 · **Decides:** M
 - **What:** snowfall is intercepted by the canopy but snow reaching the ground is not
   accumulated: no change of ground albedo, ground heat flux or LAI burial.
@@ -481,7 +484,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 14 step 14.8 (2026-12-05).
 
 ### O104. GPU: shortwave balance of a canopy buried under bright snow
-- **Kind:** bug (robustness) · **Target:** Phase 14 · **Decides:** M
+- **Kind:** bug (robustness) · **Target:** after Phase 14 (maintainer, 2026-12-05) · **Decides:** M
 - **What:** on the January-April globe (decision 200) one patch (a crop of weight 1e-5 at
   51.4°N 67.5°W; exposed leaf area 0.04, stem area 0; 235 mm of snow in 5 layers, albedo
   about 0.95) missed the two-stream shortwave balance by 2.8e-5 W m⁻² on 21 April (Fortran
@@ -495,6 +498,9 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 14 step 14.8 (2026-12-05).
 
 ### O105. Frozen-soil gradient tests against wide secants fail since decision 195
+- **Closed 2026-12-05:** the tests compare with the trend of the rough forward values
+  (decision 204); a derivative rule does not help (the switch is not crossed). Kept below as
+  it was found.
 - **Kind:** bug (tests) · **Target:** Phase 14 · **Decides:** M
 - **What:** the gradient tier's `test_gradient_accuracy_frozen_soil.py` fails two tests from
   commit `cbf9ad8` (decision 195) on: the defaults on the freezing night, where one

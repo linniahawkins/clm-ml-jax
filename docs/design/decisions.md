@@ -1773,6 +1773,50 @@ Reason: a checkpoint changes what is stored, not the derivative; the tolerance i
 round-off already accepted for the reverse pass, not a value that happened to be small.
 Source: maintainer, 2026-12-05 (O106).
 
+**203. CLM's snowpack is the default with predicted soil water that freezes**
+2026-12-05 · Phase 14 (step 14.9) · maintainer · in force · Departure from Fortran: n/a (not in CLM-ml v2)
+`model.yaml` `snow.pack` defaults to `layers` (was `store`). It is used only with
+`soil.water: predicted` and `soil.freeze_thaw: true` (`ModelConfig.snowpack`); otherwise
+snow reaching the ground enters the soil at once (`freeze_thaw: false`) or is not kept
+(prescribed soil water), as before, so `snow.pack: layers` with other soil settings is no
+longer an error. Prescribed runs (CHATS7, the default) are unchanged bit for bit. A tower run
+with the snowpack reads CLM's total leaf and stem area (`TLAI`, `TSAI`) from its CLM history;
+a history without them needs `snow.pack: store` (the compset `chats7_1day_soil` sets it: a May
+day, its history has `ELAI` and `ESAI` only). The tests of the soil's physics with predicted
+soil water (`test_frozen_soil`, `test_predicted_soil_water`, `test_excess_ice_step`,
+`test_clm_restart_start`, `test_gradient_accuracy_frozen_soil`) set `snow.pack: store` and
+test what they tested; the snowpack has its own (`test_snowpack`,
+`test_gradient_accuracy_snow`).
+Reason: the snowpack equals CTSM 5.4's routines and CLM's snow at US-UMB in its budgets,
+albedo and radiation (decision 200); the store has no albedo and no insulation and makes the
+soil under snow too cold (December-February at 10 cm −4.0 °C against the snowpack's 0.0 and
+CLM's −2.5); the cost is 1.05 times. Phase 13 made CLM's processes the defaults of predicted
+soil water likewise (decisions 169, 176).
+Source: maintainer, 2026-12-05.
+
+**204. The frozen-soil gradient tests compare with the trend of rough forward values**
+2026-12-05 · Phase 14 (step 14.9) · maintainer · in force · Departure from Fortran: no
+`test_gradient_accuracy_frozen_soil.py` (O105): the three-day gradient of the fluxes with
+respect to the ice impedance is compared with the least-squares trend of 21 runs over ±1 %
+(the same sign, within 50 %), not with one central difference of ±1 % (15 %); on the
+freezing night the porosity's row is left out of the largest error (at most 5 times) and
+kept in the share within 25 % (90 %). Probes: over three days the soil freezes in pulses, and
+central differences of ±1 % to ±0.01 % range from −3.6 to +1.1 for the latent heat (before
+decision 195 from −4.6 to +442); the derivative (−2.80; before −3.09) lies in that range,
+the trend over ±1 % is −2.26 (before −3.06) and moves by up to 30 % with the range, and before
+decision 195 the ground heat was already 18 % from it. On the freezing night the liquid water
+at the end bends in a V at the unperturbed porosity (before decision 195 as well), where a
+trend is about 0 (O98's brim-full level). The derivatives agree with narrow finite
+differences; decision 195 changed the physics and so which values the single secants hit.
+A derivative rule that smooths decision 195's switch (O105's option B) changes nothing:
+probes with the latent heat's switch or the humidity's saturation cap smoothed give the
+same failures (the switch is not crossed in these windows: frozen soil keeps supercooled
+water).
+Reason: the tests measure the derivative against a quantity that is defined for rough
+forward values.
+Source: maintainer, 2026-12-05 (O105, option A after the probes);
+`/glade/derecho/scratch/linnia/phase14/close/o105_probe/`, `rule105/`.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

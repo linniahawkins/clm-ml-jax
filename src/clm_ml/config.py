@@ -465,10 +465,11 @@ class SnowOptions:
     """Snow on the ground."""
 
     pack: Literal["store", "layers"] = option(
-        "store",
+        "layers",
+        "Used with soil.water: predicted and soil.freeze_thaw: true (otherwise snow reaching "
+        "the ground enters the soil at once, or with prescribed soil water is not kept). "
         "store: snow reaching the ground lies on it as a store of water until the top soil "
-        "level's heat melts it (no snow albedo, no insulation; with soil.freeze_thaw), or "
-        "enters the soil at once without freezing soil. layers: CLM's snowpack (CTSM 5.4): "
+        "level's heat melts it (no snow albedo, no insulation). layers: CLM's snowpack (CTSM 5.4): "
         "up to 12 layers that are started, combined and divided, compacted, percolated and "
         "capped; their temperature solved with the soil's, melting and refreezing; SNICAR's "
         "albedo (clean snow) and the sunlight absorbed in each layer; grain growth; the "
@@ -476,7 +477,7 @@ class SnowOptions:
         "surface of the canopy's fluxes (its temperature, conductivity, saturated humidity, "
         "the ground's emissivity and Meier's roughness over snow), and the canopy's leaf and "
         "stem area are buried by its depth (towers then read CLM's total leaf and stem "
-        "area, TLAI and TSAI). Needs soil.water: predicted and soil.freeze_thaw: true.",
+        "area, TLAI and TSAI).",
         "Not in CLM-ml v2: CLM's snowpack (CTSM 5.4), with one ground surface "
         "(use_subgrid_fluxes = .false.).",
     )
@@ -492,6 +493,13 @@ class ModelConfig:
     soil: SoilOptions = SoilOptions()
     snow: SnowOptions = SnowOptions()
 
+    @property
+    def snowpack(self) -> bool:
+        """CLM's snowpack is on: ``snow.pack: layers`` with predicted soil water that freezes."""
+        return (
+            self.snow.pack == "layers" and self.soil.water == "predicted" and self.soil.freeze_thaw
+        )
+
     def __post_init__(self):
         if self.soil.columns == "shared":
             raise ConfigError(
@@ -500,13 +508,6 @@ class ModelConfig:
         if self.processes.photosynthesis.acclimation_days <= 0:
             raise ConfigError(
                 "model.yaml: processes.photosynthesis.acclimation_days must be positive"
-            )
-        if self.snow.pack == "layers" and not (
-            self.soil.water == "predicted" and self.soil.freeze_thaw
-        ):
-            raise ConfigError(
-                "model.yaml: snow.pack: layers needs soil.water: predicted and "
-                "soil.freeze_thaw: true"
             )
         if self.numerics.substep_seconds <= 0:
             raise ConfigError("model.yaml: numerics.substep_seconds must be positive")

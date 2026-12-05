@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 203.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 205.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -106,10 +106,21 @@ Guidance for Claude (and other contributors) working in this repository.
   out; kept as CLM, decision 180). Left open: O97 (which CLM restart for the globe; left on
   scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
   diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
-  (`git show 14567ad:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack, branch
-  `phase14/snow`): choices settled 2026-12-04 (decisions 182-192); 14.1 probes done; 14.2 done (`processes/snow.py`: the layers, equal to CTSM 5.4's Fortran; decision 193: combining and dividing our own translation). US-UMB's CLM runs done (O101: its forcing misses most snow). Where
-  CLM5.0 and 5.4 agree, functions of a colleague's JAX port (`gentine/cesm-jax`, permission
-  given) are adapted into this model's style; CTSM 5.4's Fortran stays the reference.
+  (`git show 14567ad:docs/design/soil_completion_plan.md`).
+- **Phase 14, CLM's snowpack** (closed 2026-12-05 on branch `phase14/snow`, not yet merged;
+  decisions 182-204; plan `docs/design/snow_plan.md`): `model.yaml` `snow.pack: layers`, the
+  default with predicted soil water that freezes (decision 203): up to 12 layers, compaction,
+  water, heat solved with the soil, SNICAR-AD (clean snow), grain growth, covered fraction,
+  burial, Meier's roughness; each routine equal to CTSM 5.4's Fortran (golden tests
+  `tests/fortran_validation/test_golden_snow_*.py`); one ground surface (no `use_subgrid_fluxes`). Tower runs with it read
+  `TLAI`/`TSAI` from the CLM history (`store` otherwise). Where CLM5.0 and 5.4 agree,
+  functions of a colleague's JAX port (`gentine/cesm-jax`, permission given) were adapted.
+  Cost 1.05x. Coupled runs (decision 200): US-UMB with CRUJRA (decision 198; experiment
+  folders in `/glade/work/linnia/phase14_us_umb/`), US-MMS (`/glade/work/linnia/phase14_us_mms/`),
+  the 1° globe January-April. Under a leafless canopy the snow lasts 1-3 weeks longer than
+  CLM's: CLM-ml v2's weak ground exchange, kept (decisions 199, 201). Left open: O102
+  (observed snow at US-UMB), O103 (grid runs start without snow), O104 (GPU shortwave
+  balance under a buried canopy), O99, O100.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
