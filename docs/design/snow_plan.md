@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1-14.5 done (section 13; decisions 193-195).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.6 done (section 13; decisions 193-197).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -638,4 +638,23 @@ or zero (`"exact"`); also for the grain radius in the low-sun correction.
   0.03 ms a step (gradient 0.23 ms; compile 0.6 s, gradient 6 s); 4 096 columns 36 ms a
   step. The model's step on a tower is about 12 ms, so SNICAR every step is affordable (CLM
   calls it once per radiation step).
+
+**Step 14.6 (2026-12-04), into the model** (decision 196). `model.yaml` `snow.pack: store |
+layers` and `numerics.snow_table_derivative`; `params.yaml` `snow:` (27 parameters, CLM's
+`clm6_0` values; `clm-ml params` reads those a CLM file holds); `domain.yaml`
+`soil.elevation_std` (grids: `STD_ELEV`); `state.SnowState` and restart format 10; the step
+in CLM's order (decision 196's list); 22 outputs (snow water, depth, covered fraction,
+layers, ground and snow albedo, melt, refreezing, drainage, sublimation, unmet evaporation,
+capping, roughness, exposed leaf and stem area, and each layer's temperature, thickness,
+ice, liquid water and grain radius); a snow-water conservation check. The canopy takes the
+ground's emissivity and roughness as inputs (None: CLM-ml v2's constants and arithmetic).
+- **Store runs unchanged**: CHATS bit for bit and noise twin; the regression reference
+  regenerated only for the new (unset) diagnostic fields, every existing field bit for bit.
+- **`tests/regression/test_snowpack.py`**: without snow the snowpack run equals the store
+  run to round-off (two compiled programs; the water bit for bit); a cold CHATS day with 30
+  mm of snowfall builds a bright pack of up to 4 layers (albedo above 0.85, Meier's fresh
+  roughness 0.08 mm), melts by day, passes every conservation check, and resumes from a
+  restart bit for bit.
+- **Found on the way**: `test_setup.py` still expected the CHATS7 tower without CLM's FMAX
+  (decision 181 gave it 0.384); corrected.
 

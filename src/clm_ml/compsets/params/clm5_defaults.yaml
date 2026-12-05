@@ -92,6 +92,63 @@ hydrology:
   slopemax: 0.4
   # Drainage of a saturated zone perched on frozen soil: this x sine of the slope x its mean saturated conductivity x its thickness (m-1).
   perched_baseflow_scalar: 1.0e-05
+# The snowpack (CLM's parameters; the same for every PFT). Used by runs with
+# model.yaml snow.pack: layers.
+snow:
+  # Pore space below which water does not percolate through snow (-).
+  wimp: 0.05
+  # Irreducible water saturation of snow (-).
+  ssi: 0.033
+  # Wind drift compaction: grain size (m).
+  drift_gs: 0.00035
+  # Overburden compaction: viscosity coefficient (Vionnet et al. 2012) (kg s m-2).
+  eta0_vionnet: 7622370.0
+  # Overburden compaction: density scale (kg m-3).
+  ceta: 358.0
+  # Wind drift compaction: largest density (kg m-3).
+  rho_max: 350.0
+  # Wind drift compaction: reference time (s).
+  tau_ref: 172800.0
+  # Wind speed above which new snow is much denser (m s-1).
+  wind_snowcompact_fact: 5.0
+  # Density above which destructive metamorphism slows (kg m-3).
+  upplim_destruct_metamorph: 250.0
+  # Effective radius of fresh cold snow grains (um).
+  snw_rds_min: 54.526
+  # Effective radius of refrozen snow grains (um).
+  snw_rds_refrz: 1500.0
+  # Largest effective radius of fresh snow (um).
+  fresh_snw_rds_max: 400.0
+  # Factor on the grain growth rate (-).
+  xdrdt: 5.0
+  # Wet grain growth constant (Brun 1989) (m3 s-1).
+  c2_liq_brun89: 4.22e-13
+  # Snow-covered fraction: accumulation constant (mm-1).
+  accum_factor: 0.1
+  # Snow-covered fraction: melt curve shape times the elevation's standard deviation (m).
+  n_melt_coef: 200.0
+  # Snow-covered fraction: largest integrated snowfall of the melt curve (mm; a CLM namelist value).
+  int_snow_max: 2000.0
+  # Smallest thickness of the top snow layer (m; a CLM namelist value).
+  snow_dzmin_1: 0.01
+  # Smallest thickness of the second snow layer (m; a CLM namelist value).
+  snow_dzmin_2: 0.015
+  # Largest thickness of the top snow layer when it is the only one (m; a CLM namelist value).
+  snow_dzmax_l_1: 0.03
+  # Largest thickness of the second snow layer when it is the bottom one (m; a CLM namelist value).
+  snow_dzmax_l_2: 0.07
+  # Largest thickness of the top snow layer with layers below (m; a CLM namelist value).
+  snow_dzmax_u_1: 0.02
+  # Largest thickness of the second snow layer with layers below (m; a CLM namelist value).
+  snow_dzmax_u_2: 0.05
+  # Snow roughness (Meier et al. 2022): slope (-; a CLM clm_varcon value).
+  b1_param: 1.4
+  # Snow roughness (Meier et al. 2022): offset (-; a CLM clm_varcon value).
+  b4_param: -0.31
+  # Snow roughness (Meier et al. 2022): melt offset (-; a CLM clm_varcon value).
+  meier_param1: 0.23
+  # Snow roughness (Meier et al. 2022): melt scale (-; a CLM clm_varcon value).
+  meier_param2: 0.08
 pft:
   needleleaf_evergreen_temperate_tree:
     vcmax25: 62.5

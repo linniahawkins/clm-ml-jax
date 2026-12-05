@@ -41,8 +41,8 @@ from clm_ml.io import netcdf
 
 #: The restart format this code writes and reads (1-5: pickles of earlier phases; 6: without
 #: the soil water of the state; 7: without the ice, the snow and the tables of frozen soil;
-#: 8: without the excess ice)
-FORMAT_VERSION = 9
+#: 8: without the excess ice; 9: without the snowpack)
+FORMAT_VERSION = 10
 
 #: State field -> (netCDF variable, dimensions after patch, units, long name)
 STATE_FIELDS = {
@@ -56,7 +56,27 @@ STATE_FIELDS = {
     ("soil", "water_table_depth"): (), ("soil", "ice"): ("water_level",),
     ("soil", "snow"): (), ("soil", "frost_table_depth"): (),
     ("soil", "perched_water_table_depth"): (), ("soil", "excess_ice"): ("water_level",),
+    ("snow", "n_layers"): (), ("snow", "thickness"): ("snow_level",),
+    ("snow", "ice"): ("snow_level",), ("snow", "liquid_water"): ("snow_level",),
+    ("snow", "temperature"): ("snow_level",), ("snow", "grain_radius"): ("snow_level",),
+    ("snow", "depth"): (), ("snow", "covered_fraction"): (),
+    ("snow", "integrated_snowfall"): (), ("snow", "melt_since_snowfall"): (),
+    ("snow", "drainage"): (),
 }  # fmt: skip
+#: Long names of the snowpack's fields (they share short names with the soil's)
+SNOW_UNITS = {
+    "n_layers": ("1", "number of snow layers"),
+    "thickness": ("m", "snow layer thickness"),
+    "ice": ("kg m-2", "snow layer ice"),
+    "liquid_water": ("kg m-2", "snow layer liquid water"),
+    "temperature": ("K", "snow layer temperature"),
+    "grain_radius": ("um", "snow layer effective grain radius"),
+    "depth": ("m", "snow depth"),
+    "covered_fraction": ("1", "fraction of the ground covered by snow"),
+    "integrated_snowfall": ("mm", "snow fallen since the pack started"),
+    "melt_since_snowfall": ("m", "melt since the last snowfall"),
+    "drainage": ("mm s-1", "water that left the bottom of the snowpack in the last step"),
+}
 UNITS = {
     "air_temperature": ("K", "canopy air temperature"),
     "vapor_pressure": ("Pa", "canopy air water vapor pressure"),
@@ -189,10 +209,14 @@ def write_restart(path: Path, content: dict, calendar: str = "GREGORIAN") -> Non
         ds.createDimension("leaf", temp.shape[2])
         ds.createDimension("soil_level", np.asarray(state.soil.temperature).shape[1])
         ds.createDimension("water_level", np.asarray(state.soil.liquid_water).shape[1])
+        if state.snow is not None:
+            ds.createDimension("snow_level", np.asarray(state.snow.thickness).shape[1])
         g = ds.createGroup("state")
         for (part, name), dims in STATE_FIELDS.items():
+            if getattr(state, part) is None:
+                continue
             var = g.createVariable(f"{part}_{name}", "f8", ("patch",) + dims)
-            var.units, var.long_name = UNITS[name]
+            var.units, var.long_name = (SNOW_UNITS if part == "snow" else UNITS)[name]
             var[...] = np.asarray(getattr(getattr(state, part), name), dtype=np.float64)
         alive = ds.createVariable("alive", "i1", ("patch",))
         alive.long_name = "1: the patch is still in the run"
@@ -216,7 +240,7 @@ def write_restart(path: Path, content: dict, calendar: str = "GREGORIAN") -> Non
 
 def _read_one(path: Path) -> dict:
 
-    from clm_ml.state import CanopyState, SoilState, State
+    from clm_ml.state import CanopyState, SnowState, SoilState, State
 
     with open(path, "rb") as fh:
         if fh.read(1) == b"\x80":  # a pickle (formats 1-5: older restart files were pickles)
@@ -233,10 +257,16 @@ def _read_one(path: Path) -> dict:
                 "(write it again with the current code)"
             )
         g = ds.groups["state"]
-        parts: dict = {"canopy": {}, "soil": {}}
+        parts: dict = {"canopy": {}, "soil": {}, "snow": {}}
         for part, name in STATE_FIELDS:
-            parts[part][name] = np.asarray(g.variables[f"{part}_{name}"][...], dtype=np.float64)
-        state = State(canopy=CanopyState(**parts["canopy"]), soil=SoilState(**parts["soil"]))
+            if f"{part}_{name}" in g.variables:
+                values = g.variables[f"{part}_{name}"][...]
+                parts[part][name] = np.asarray(values, dtype=np.float64)
+        state = State(
+            canopy=CanopyState(**parts["canopy"]),
+            soil=SoilState(**parts["soil"]),
+            snow=SnowState(**parts["snow"]) if parts["snow"] else None,
+        )
         collectors, streams = [], []
         for i in range(len(ds.groups["streams"].groups)):
             s = ds.groups["streams"].groups[f"stream_{i}"]

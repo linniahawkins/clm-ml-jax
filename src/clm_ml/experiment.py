@@ -800,6 +800,7 @@ def write_experiment(
                 generated,
             ],
             params.hydrology,
+            params.snow,
         ),
     }
     folder.mkdir(parents=True, exist_ok=True)

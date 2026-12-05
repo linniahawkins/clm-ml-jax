@@ -184,7 +184,9 @@ def test_hydrology_section_is_required_complete_and_upgradable(tmp_path):
     params = Params.from_yaml("chats")
     assert dict(params.hydrology) == dict(HYDROLOGY_DEFAULTS)
     changed = params.set_hydrology(fff=0.8, baseflow_scalar=0.01)
-    path = write_table(params_table(changed), tmp_path / "p.yaml", ["test"], changed.hydrology)
+    path = write_table(
+        params_table(changed), tmp_path / "p.yaml", ["test"], changed.hydrology, changed.snow
+    )
     again = Params.from_yaml(path)
     assert again.hydrology["fff"] == 0.8 and again.hydrology["baseflow_scalar"] == 0.01
     assert again.hydrology["e_ice"] == HYDROLOGY_DEFAULTS["e_ice"]

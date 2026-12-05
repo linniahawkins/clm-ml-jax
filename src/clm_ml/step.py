@@ -31,12 +31,14 @@ from clm_ml.checks import (  # the conservation checks' indices
     BALANCE_CHECKS,
     CANOPY_ENERGY_1,
     PLANT_AREA,
+    SNOW_WATER,
     SOIL_TEMPERATURE,
     SOIL_WATER,
 )
-from clm_ml.processes import canopy, soil
+from clm_ml.processes import canopy, snow, snow_albedo, snow_cover, soil
 from clm_ml.processes.atm_forcing import ForcingRecord, clm_forcing_to_ml
 from clm_ml.processes.constants import denh2o, denice, hsub, hvap, mmh2o
+from clm_ml.processes.constants import z0mg as Z0MG_SOIL
 from clm_ml.processes.hydrology import soil_hydrology
 from clm_ml.processes.layers import keep
 from clm_ml.processes.leaf_heat_capacity import leaf_heat_capacity
@@ -55,7 +57,15 @@ from clm_ml.processes.surface_runoff import (
     pond_fraction,
     pond_threshold,
 )
-from clm_ml.state import CanopyState, Diagnostics, PatchLayers, SoilState, State, StepState
+from clm_ml.state import (
+    CanopyState,
+    Diagnostics,
+    PatchLayers,
+    SnowState,
+    SoilState,
+    State,
+    StepState,
+)
 
 
 class StepOptions(NamedTuple):
@@ -99,6 +109,10 @@ class StepOptions(NamedTuple):
     #: with predicted soil water, the fine root biomass: the patch's prescribed value or
     #: from the leaf area (model.yaml soil.root_biomass; plant_hydraulics.ROOT_BIOMASS)
     root_biomass: str = "prescribed"
+    #: snow on the ground (model.yaml snow.pack): "store" or CLM's snowpack ("layers")
+    snow_pack: str = "store"
+    #: "interpolated" | "exact": the derivative of the snow's table lookups
+    snow_table_derivative: str = "interpolated"
 
     @property
     def n_substeps(self) -> int:
@@ -201,6 +215,9 @@ class PatchConstants(NamedTuple):
     # Predicted soil water only (CLM's surface data FMAX and SLOPE)
     wtfact: Array  # () largest saturated fraction of the surface
     topo_slope: Array  # () topographic slope, degrees
+    # The snowpack only
+    topo_std: Array = 10.0  # () standard deviation of the elevation, m (CLM STD_ELEV)
+    short_vegetation: Array = False  # () grasses and crops (CLM's burial by bending)
 
 
 def interpolation_days(calday, calday_beg, options: StepOptions) -> tuple:
@@ -379,10 +396,36 @@ def step(
     o2ref = inputs.po2 / inputs.pref * 1.0e3  # Pa -> mmol/mol
     solar_zen = solar_zenith(inputs.calday_beg, k.latdeg, k.londeg, options)
 
+    # The snowpack (snow.pack: layers; not in CLM-ml v2): the snow at the start of the step,
+    # its albedo (SNICAR, with the soil's below it), and the canopy buried by its depth
+    layers_mode = freezes and options.snow_pack == "layers"
+    rsl_tables = tables[0] if layers_mode else tables
+    elai, esai = inputs.elai, inputs.esai
+    if layers_mode:
+        snicar_tables = tables[1]
+        sp = params.snow
+        snow0 = state.snow
+        pack = snow.SnowLayers(
+            snow0.n_layers.astype(jnp.int32), snow0.thickness, snow0.ice, snow0.liquid_water,
+            snow0.temperature, snow0.grain_radius,
+        )  # fmt: skip
+        store0 = state.soil.snow
+        snow_total0 = snow.total_snow_water(pack, store0)
+        ga = snow_albedo.ground_albedo(
+            jnp.cos(solar_zen), pack.ice, pack.liquid, pack.n, snow_total0, pack.grain_radius,
+            snow0.covered_fraction, albgrd, albgri, snicar_tables, sp.snw_rds_min,
+            derivative=options.snow_table_derivative,
+        )  # fmt: skip
+        albgrd, albgri = ga.albgrd, ga.albgri
+        # CLM's burial (decision 187); the canopy's height above its lowest leaves: the
+        # whole height (CLM-ml's plant area starts at the ground)
+        elai, esai = snow.buried_plant_area(
+            inputs.elai, inputs.esai, snow0.depth, snow0.covered_fraction, k.ztop, 0.0,
+            k.short_vegetation,
+        )  # fmt: skip
+
     # Plant area of the layers for the step's LAI and SAI
-    area = canopy.plant_area(
-        lay, k.dlai_frac, k.dsai_frac, inputs.elai, inputs.esai, options.layer_pai_floor
-    )
+    area = canopy.plant_area(lay, k.dlai_frac, k.dsai_frac, elai, esai, options.layer_pai_floor)
     fill_layer = _fill(lay.dz)
     dlai = keep(use, area.dlai, fill_layer)
     dsai = keep(use, area.dsai, fill_layer)
@@ -413,7 +456,7 @@ def step(
         roots = root_zone_by_conductance(
             options.root_conductance, hk_roots, k.hksat[:n_soil], smp_l, k.dz[:n_soil],
             k.z[:n_soil], k.rootfr, soil_level_ice(ice, n_soil), k.nbedrock, area.lai,
-            inputs.esai, root_biomass,
+            esai, root_biomass,
             RootParameters(*(getattr(params, name) for name in RootParameters._fields)),
             exclude_frozen=not clm_frozen,
         )  # fmt: skip
@@ -437,6 +480,33 @@ def step(
     else:
         rhg = canopy.soil_surface_humidity(smp_l[0], t_soil[0])
         lam_ground = None
+    # The ground surface of the canopy's fluxes: the top snow layer where there are layers
+    # (CLM-ml v2's interface to CLM: its temperature, the depth of its middle, its
+    # conductivity), the air at it saturated, CLM's latent heat by its water; the ground's
+    # emissivity and Meier's roughness with the covered fraction (decisions 184, 189)
+    soil_t_g, soil_dz_g, soil_tk_g = t_soil[0], k.soil_dz, thermal.thk[0]
+    emg_ground = z0mg_ground = None
+    if layers_mode:
+        fse0 = snow_cover.effective_fraction(snow0.covered_fraction)
+        thk_snow0, _ = snow.snow_thermal_properties(pack, fse0)
+        top0 = pack.n - 1
+        has0 = pack.n > 0
+        liq_top0, ice_top0 = snow._at(pack.liquid, top0), snow._at(pack.ice, top0)
+        soil_t_g = jnp.where(has0, snow._at(pack.temperature, top0), soil_t_g)
+        soil_dz_g = jnp.where(has0, 0.5 * snow._at(pack.dz, top0), soil_dz_g)
+        soil_tk_g = jnp.where(has0, snow._at(thk_snow0, top0), soil_tk_g)
+        rhg = jnp.where(has0, 1.0, rhg)
+        lam_snow = jnp.where((liq_top0 <= 0.0) & (ice_top0 > 0.0), hsub, hvap) * mmh2o
+        lam_ground = jnp.where(has0, lam_snow, lam_ground)
+        emg_ground = snow.ground_emissivity(snow0.covered_fraction)
+        z0mg_ground = jnp.where(
+            snow0.covered_fraction > 0.0,
+            snow.snow_roughness(
+                snow0.melt_since_snowfall, sp.b1_param, sp.b4_param, sp.meier_param1,
+                sp.meier_param2,
+            ),
+            Z0MG_SOIL,
+        )  # fmt: skip
 
     # The canopy sub-steps
     times = tuple(
@@ -450,8 +520,8 @@ def step(
         albsoib=albgrd, albsoid=albgri, lai=area.lai, sai=area.sai,
         tacclim=state.canopy.acclimation_temperature, ztop=k.ztop, o2ref=o2ref,
         qflx_rain=inputs.rain, qflx_snow=inputs.snow, rhg=rhg, soilres=soilresis,
-        soil_t=t_soil[0], soil_dz=k.soil_dz, soil_tk=thermal.thk[0], cpleaf=cpleaf, lsc=lsc,
-        psis=roots.psis, lam_ground=lam_ground,
+        soil_t=soil_t_g, soil_dz=soil_dz_g, soil_tk=soil_tk_g, cpleaf=cpleaf, lsc=lsc,
+        psis=roots.psis, lam_ground=lam_ground, emg_ground=emg_ground, z0mg_ground=z0mg_ground,
     )  # fmt: skip
     c = state.canopy
     n_slots = lay.dz.shape[-1]
@@ -471,7 +541,9 @@ def step(
 
     def body(carry, calday):
         return (
-            canopy.substep(carry, calday, sub_inputs, params, tables, options=sub_options, c3=c3),
+            canopy.substep(
+                carry, calday, sub_inputs, params, rsl_tables, options=sub_options, c3=c3
+            ),
             None,
         )
 
@@ -509,27 +581,98 @@ def step(
     # Soil temperature — MLSoilTemperatureMod::SoilTemperature (thermal properties of
     # before the canopy fluxes: unchanged in between)
     gsoi = means.gsoi
-    t_soil_new, soil_error = soil.soil_temperature(
-        t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds
-    )
     dtime = float(options.step_seconds)
-    if freezes:
-        # Freeze and thaw, after the temperature solution (CLM's Phasechange_beta). The
-        # snow that reached the ground in the step joins the snow lying there first. The
-        # ground heat flux is given to the soil, so the routine has no surface feedback
-        # (dhsdT = 0) and takes the heat capacity of the temperature solution: what the
-        # levels lose in heat is the latent heat. Not in CLM-ml v2.
-        snow = snow_before + means.qflx_tflsnow * dtime
+    if layers_mode:
+        # The snowpack's step up to its water (CLM's order; not in CLM-ml v2): the step's
+        # snowfall on the ground and the first layer at 1 cm; the snow layers' and soil
+        # levels' temperature in one solve, the ground heat flux into the top layer and the
+        # sunlight absorbed below it a source in each level; melting and refreezing of the
+        # snow layers, then of the soil (with the snow without layers)
+        n_melt = snow_cover.melt_shape(sp.n_melt_coef, k.topo_std)
+        limits = snow.thickness_limits(
+            sp.snow_dzmin_1, sp.snow_dzmin_2, sp.snow_dzmax_l_1, sp.snow_dzmax_l_2,
+            sp.snow_dzmax_u_1, sp.snow_dzmax_u_2,
+        )  # fmt: skip
+        frac_iceold = snow.ice_fraction(pack)
+        new_snow = snow.add_new_snow(
+            pack, store0, snow0.depth, snow0.covered_fraction, snow0.integrated_snowfall,
+            snow0.melt_since_snowfall, means.qflx_tflsnow, snow0.drainage, inputs.tref,
+            inputs.uref, dtime, wind_snowcompact_fact=sp.wind_snowcompact_fact, n_melt=n_melt,
+            accum_factor=sp.accum_factor, int_snow_max=sp.int_snow_max,
+        )  # fmt: skip
+        started = snow.initialize_snow_pack(
+            new_snow.layers, new_snow.h2osno_no_layers, new_snow.snow_depth,
+            new_snow.frac_sno_eff, inputs.tref, new_snow.snomelt_accum, limits.dzmin[0],
+            sp.snw_rds_min,
+        )  # fmt: skip
+        layers1, store1, fse1 = started.layers, started.h2osno_no_layers, new_snow.frac_sno_eff
+        frac_iceold = jnp.where(
+            (pack.n == 0) & (layers1.n > 0) & (snow.SLOTS == 0), 1.0, frac_iceold
+        )
+        thermal = soil.soil_thermal_properties(
+            t_soil, liq, ice, zero, store1, dz_x, z_x, zi_x, k.watsat, k.tkmg, k.tkdry,
+            k.csol, k.nbedrock, excess_ice=excess,
+        )  # fmt: skip
+        column = snow.snow_column(layers1, fse1, t_soil, thermal.thk, thermal.cv, z_x, zi_x)
+        sabg = means.swsoi[0] + means.swsoi[1]
+        absorbed = snow_albedo.absorbed_by_layer(
+            layers1.n, ga.flx_absd, ga.flx_absi, means.swbeam[0], means.swdwn[0], sabg,
+            new_snow.snow_depth,
+        )  # fmt: skip
+        rows = jnp.arange(column.t.shape[0])
+        sources = jnp.concatenate(
+            [absorbed[: snow.NLEVSNO][::-1], absorbed[snow.NLEVSNO :], jnp.zeros(rows.size - 13)]
+        )
+        sources = jnp.where(rows > column.first, sources, 0.0)
+        t_column, soil_error = soil.soil_temperature(
+            column.t, column.tk, column.cv, column.z, gsoi - jnp.sum(sources), dtime,
+            first=column.first, sources=sources,
+        )  # fmt: skip
+        t_snow_solved = t_column[: snow.NLEVSNO][::-1]
+        t_soil_new = t_column[snow.NLEVSNO :]
+        in_pack = snow.SLOTS < layers1.n
+        heated = layers1._replace(
+            temperature=jnp.where(in_pack, t_snow_solved, layers1.temperature)
+        )
+        cv_snow = column.cv[: snow.NLEVSNO][::-1]
+        snow_change = snow.snow_phase_change(
+            heated, dtime / cv_snow, fse1, 0.0, started.snomelt_accum, dtime
+        )
         change = soil.phase_change(
-            t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], snow, zero,
+            t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], store1, new_snow.snow_depth,
             dtime / thermal.cv[:n_soil], zero, pond.frac_h2osfc, k.watsat[:n_soil],
             k.sucsat[:n_soil], k.bsw[:n_soil], dz_x[:n_soil], dtime,
             excess_ice=None if excess is None else excess[:n_soil],
-            derivative=options.phase_change_derivative,
+            derivative=options.phase_change_derivative, snow_above=layers1.n > 0,
+            frac_sno_eff=fse1, xmf_above=snow_change.xmf,
         )  # fmt: skip
-        heat = jnp.sum(thermal.cv[:n_soil] * (change.t_soisno - t_soil_new[:n_soil])) / dtime
+        heat = (
+            jnp.sum(thermal.cv[:n_soil] * (change.t_soisno - t_soil_new[:n_soil]))
+            + jnp.sum(jnp.where(in_pack, cv_snow * (snow_change.layers.temperature - heated.temperature), 0.0))
+        ) / dtime  # fmt: skip
         soil_error = soil_error - (heat + change.xmf)
         t_soil_new = jnp.concatenate([change.t_soisno, t_soil_new[n_soil:]])
+    else:
+        t_soil_new, soil_error = soil.soil_temperature(
+            t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds
+        )
+        if freezes:
+            # Freeze and thaw, after the temperature solution (CLM's Phasechange_beta). The
+            # snow that reached the ground in the step joins the snow lying there first. The
+            # ground heat flux is given to the soil, so the routine has no surface feedback
+            # (dhsdT = 0) and takes the heat capacity of the temperature solution: what the
+            # levels lose in heat is the latent heat. Not in CLM-ml v2.
+            snow_store = snow_before + means.qflx_tflsnow * dtime
+            change = soil.phase_change(
+                t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], snow_store, zero,
+                dtime / thermal.cv[:n_soil], zero, pond.frac_h2osfc, k.watsat[:n_soil],
+                k.sucsat[:n_soil], k.bsw[:n_soil], dz_x[:n_soil], dtime,
+                excess_ice=None if excess is None else excess[:n_soil],
+                derivative=options.phase_change_derivative,
+            )  # fmt: skip
+            heat = jnp.sum(thermal.cv[:n_soil] * (change.t_soisno - t_soil_new[:n_soil])) / dtime
+            soil_error = soil_error - (heat + change.xmf)
+            t_soil_new = jnp.concatenate([change.t_soisno, t_soil_new[n_soil:]])
     errors = _record(errors, SOIL_TEMPERATURE, soil_error)
 
     # Soil hydrology (predicted soil water): the step means of the canopy's fluxes move the
@@ -549,6 +692,22 @@ def step(
         "qflx_sublimation_soil", "exice_melt_soil", "exice_subs_soil",
     )  # fmt: skip
     frozen_diagnostics = {name: unset for name in frozen_names}
+    # the snowpack: unchanged, and its outputs unset, without snow.pack: layers
+    snow_state = state.snow
+    snow_diagnostics = {
+        name: _fill(zero)
+        for name in Diagnostics._fields
+        if name.endswith("_snow") and not name.endswith("_snow_snow")
+    }
+    snow_diagnostics.update(
+        albgrd_snow=_fill(albgrd), albgri_snow=_fill(albgrd), albsnd_snow=_fill(albgrd),
+        albsni_snow=_fill(albgrd),
+        **{
+            name: _fill(jnp.zeros(snow.NLEVSNO))
+            for name in Diagnostics._fields
+            if name.endswith("_snow_snow")
+        },
+    )  # fmt: skip
     frozen_diagnostics["h2osoi_ice_soil"] = _fill(liq)
     frozen_diagnostics["excess_ice_soil"] = _fill(liq)
     if predicted:
@@ -573,10 +732,38 @@ def step(
                 ground_evaporation, change.h2osoi_liq[0], change.h2osoi_ice[0],
                 c.ground_temperature, pond.frac_h2osfc, dtime,
             )  # fmt: skip
+            pond_evaporation = ground_evaporation
+            if layers_mode:
+                # Water in the snow (CLM's SnowWater): with layers the ground's vapour flux
+                # is the snow's (one surface) and the rain reaches the pack; what leaves its
+                # bottom, and the melt of snow without layers, reaches the soil
+                melted = snow_change.layers
+                on_snow = melted.n > 0
+                top1 = melted.n - 1
+                sv = snow.snow_vapor_fluxes(
+                    ground_evaporation, snow._at(melted.liquid, top1), snow._at(melted.ice, top1),
+                    c.ground_temperature, fse1, dtime,
+                )  # fmt: skip
+                sv = sv._replace(**{
+                    name: jnp.where(on_snow, getattr(sv, name), 0.0) for name in sv._fields
+                })  # fmt: skip
+                water_in_snow = snow.snow_water(
+                    melted, change.h2osno, new_snow.int_snow, new_snow.frac_sno,
+                    change.snow_depth, fse1, sv.qflx_soliddew_to_top_layer,
+                    sv.qflx_solidevap_from_top_layer, means.qflx_tflrain,
+                    sv.qflx_liqdew_to_top_layer, sv.qflx_liqevap_from_top_layer,
+                    change.qflx_snomelt, snow_change.qflx_snomelt + change.qflx_snomelt, dtime,
+                    wimp=sp.wimp, ssi=sp.ssi,
+                )  # fmt: skip
+                ground_input = water_in_snow.qflx_rain_plus_snomelt
+                vapor = vapor._replace(**{
+                    name: jnp.where(on_snow, 0.0, getattr(vapor, name)) for name in vapor._fields
+                })  # fmt: skip
+                pond_evaporation = jnp.where(on_snow, 0.0, ground_evaporation)
             hyd = soil_hydrology(
                 change.h2osoi_liq, change.h2osoi_ice, pond.h2osfc,
                 state.soil.water_table_depth, ground_input,
-                vapor.qflx_liqevap_from_top_layer, ground_evaporation,
+                vapor.qflx_liqevap_from_top_layer, pond_evaporation,
                 vapor.qflx_liqdew_to_top_layer, root_uptake, *soil_constants,
                 qflx_soliddew_to_top_layer=vapor.qflx_soliddew_to_top_layer,
                 qflx_solidevap_from_top_layer=vapor.qflx_solidevap_from_top_layer,
@@ -586,20 +773,111 @@ def step(
                 fixed_trials=options.richards_trials,
                 soil_overflow_derivative=options.soil_overflow_derivative,
             )  # fmt: skip
+            soil_liq_new, soil_ice_new, store_new = hyd.h2osoi_liq, hyd.h2osoi_ice, change.h2osno
+            if layers_mode:
+                # The snowpack's end of step (CLM's HydrologyNoDrainage, SnowAge_grain):
+                # capping, compaction, combining (a vanished bottom layer's water and the
+                # liquid water of a pack too thin to keep go to the top soil level),
+                # dividing, the empty slots zeroed; grain growth
+                capped = snow.snow_capping(water_in_snow.layers, change.h2osno, dtime)
+                compacted = capped.layers._replace(
+                    dz=snow.snow_compaction(
+                        capped.layers, fse1, frac_iceold, snow_change.imelt, inputs.uref, dtime,
+                        upplim_destruct_metamorph=sp.upplim_destruct_metamorph,
+                        eta0_vionnet=sp.eta0_vionnet, ceta=sp.ceta, drift_gs=sp.drift_gs,
+                        rho_max=sp.rho_max, tau_ref=sp.tau_ref,
+                    )
+                )  # fmt: skip
+                combined = snow.combine_snow_layers(
+                    compacted, change.h2osno, water_in_snow.snow_depth, water_in_snow.frac_sno,
+                    fse1, water_in_snow.int_snow, hyd.h2osoi_liq[0], hyd.h2osoi_ice[0],
+                    limits.dzmin, dtime,
+                )  # fmt: skip
+                final = snow.zero_empty_snow_layers(
+                    snow.divide_snow_layers(
+                        combined.layers, combined.frac_sno_eff, limits.dzmax_l,
+                        limits.dzmax_u, sp.snw_rds_min,
+                    )
+                )  # fmt: skip
+                final = final._replace(
+                    grain_radius=snow_albedo.snow_grain_growth(
+                        final, change.t_soisno[0], k.dz[0], combined.frac_sno_eff,
+                        means.qflx_tflsnow, snow_change.qflx_snofrz_lyr, inputs.tref,
+                        combined.h2osno_no_layers, dtime, snicar_tables,
+                        snw_rds_min=sp.snw_rds_min, snw_rds_refrz=sp.snw_rds_refrz,
+                        fresh_snw_rds_max=sp.fresh_snw_rds_max, xdrdt=sp.xdrdt,
+                        c2_liq_brun89=sp.c2_liq_brun89,
+                        derivative=options.snow_table_derivative,
+                    )
+                )  # fmt: skip
+                to_soil = (combined.soil_liquid_top - hyd.h2osoi_liq[0]) + (
+                    combined.soil_ice_top - hyd.h2osoi_ice[0]
+                )
+                soil_liq_new = hyd.h2osoi_liq.at[0].set(combined.soil_liquid_top)
+                soil_ice_new = hyd.h2osoi_ice.at[0].set(combined.soil_ice_top)
+                store_new = combined.h2osno_no_layers
+                # the snow's water balance: snowfall, and rain, dew and frost less
+                # evaporation over the layers, less what left for the soil and capping
+                snow_total1 = snow.total_snow_water(final, store_new)
+                gained = means.qflx_tflsnow * dtime + jnp.where(
+                    on_snow,
+                    fse1 * (
+                        means.qflx_tflrain + sv.qflx_liqdew_to_top_layer
+                        + sv.qflx_soliddew_to_top_layer - sv.qflx_liqevap_from_top_layer
+                        - sv.qflx_solidevap_from_top_layer
+                    ) * dtime,
+                    0.0,
+                )  # fmt: skip
+                lost = (
+                    water_in_snow.qflx_snow_drain + capped.qflx_snwcp_ice + capped.qflx_snwcp_liq
+                ) * dtime + to_soil
+                errors = _record(errors, SNOW_WATER, snow_total1 - snow_total0 - (gained - lost))
+                snow_state = SnowState(
+                    n_layers=final.n.astype(t_soil.dtype), thickness=final.dz, ice=final.ice,
+                    liquid_water=final.liquid, temperature=final.temperature,
+                    grain_radius=final.grain_radius, depth=combined.snow_depth,
+                    covered_fraction=combined.frac_sno, integrated_snowfall=combined.int_snow,
+                    melt_since_snowfall=snow_change.snomelt_accum,
+                    drainage=water_in_snow.qflx_snow_drain,
+                )  # fmt: skip
+                snow_diagnostics = dict(
+                    h2osno_total_snow=snow_total1,
+                    snow_depth_snow=combined.snow_depth,
+                    frac_sno_snow=combined.frac_sno,
+                    snl_snow=final.n.astype(t_soil.dtype),
+                    albgrd_snow=ga.albgrd,
+                    albgri_snow=ga.albgri,
+                    albsnd_snow=ga.albsnd,
+                    albsni_snow=ga.albsni,
+                    qflx_snomelt_snow=snow_change.qflx_snomelt + change.qflx_snomelt,
+                    qflx_snofrz_snow=snow_change.qflx_snofrz,
+                    qflx_snow_drain_snow=water_in_snow.qflx_snow_drain,
+                    qflx_sub_snow=sv.qflx_solidevap_from_top_layer - sv.qflx_soliddew_to_top_layer,
+                    qflx_evap_unmet_snow=sv.unmet,
+                    qflx_snwcp_snow=capped.qflx_snwcp_ice + capped.qflx_snwcp_liq,
+                    z0mg_snow=z0mg_ground,
+                    elai_snow=elai,
+                    esai_snow=esai,
+                    t_snow_snow=final.temperature,
+                    dz_snow_snow=final.dz,
+                    ice_snow_snow=final.ice,
+                    liq_snow_snow=final.liquid,
+                    rds_snow_snow=final.grain_radius,
+                )
             soil_state = SoilState(
                 temperature=t_soil_new,
-                liquid_water=hyd.h2osoi_liq,
+                liquid_water=soil_liq_new,
                 surface_water=hyd.h2osfc,
                 water_table_depth=hyd.zwt,
-                ice=hyd.h2osoi_ice,
-                snow=change.h2osno,
+                ice=soil_ice_new,
+                snow=store_new,
                 frost_table_depth=hyd.frost_table,
                 perched_water_table_depth=hyd.zwt_perched,
                 excess_ice=state.soil.excess_ice if excess is None else change.excess_ice,
             )
             frozen_diagnostics = dict(
                 h2osoi_ice_soil=ice,
-                h2osno_soil=change.h2osno,
+                h2osno_soil=store_new,
                 qflx_snomelt_soil=change.qflx_snomelt,
                 xmf_soil=change.xmf,
                 frost_table_soil=hyd.frost_table,
@@ -674,6 +952,7 @@ def step(
             acclimation_steps=c.acclimation_steps,
         ),
         soil=soil_state,
+        snow=snow_state,
     )
     diagnostics = Diagnostics(
         tref_forcing=end.tref_forcing,
@@ -738,6 +1017,7 @@ def step(
         h2osoi_vol_soil=water.h2osoi_vol,
         **hydrology_diagnostics,
         **frozen_diagnostics,
+        **snow_diagnostics,
         wind_profile=end.wind_profile,
         shair_profile=keep(use, means.shair, end.shair_profile),
         etair_profile=keep(use, means.etair, end.etair_profile),

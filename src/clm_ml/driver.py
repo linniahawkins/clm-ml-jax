@@ -393,6 +393,8 @@ def step_options(run):
             ),
             phase_change_derivative=run.config.numerics.phase_change_derivative,
             soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
+            snow_pack=run.config.snow.pack,
+            snow_table_derivative=run.config.numerics.snow_table_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
             ),
@@ -402,11 +404,22 @@ def step_options(run):
     )
 
 
+def step_tables(config):
+    """The tables every step reads, one copy for all patches: the psihat tables, and with
+    snow.pack: layers also SNICAR's (``(rsl, snicar)``)."""
+    from clm_ml.io.rsl_tables import default_rsl_tables
+
+    if config.snow.pack != "layers":
+        return default_rsl_tables()
+    from clm_ml.io.snicar import default_snicar_tables
+
+    return (default_rsl_tables(), default_snicar_tables())
+
+
 def simulation(run) -> Simulation:
     """The :class:`Simulation` of ``run`` (``clm_ml.experiment.Experiment``): every patch set up
     (``clm_ml.setup``), domain order, not yet laid out for devices (:meth:`Simulation.
     laid_out`)."""
-    from clm_ml.io.rsl_tables import default_rsl_tables
     from clm_ml.params import PFT_NAMES
     from clm_ml.setup.patches import build_patches
 
@@ -461,7 +474,7 @@ def simulation(run) -> Simulation:
             else "running_mean"
         ),
         acclimation_days=float(run.config.processes.photosynthesis.acclimation_days),
-        tables=default_rsl_tables(),
+        tables=step_tables(run.config),
         max_layers=int(run.config.canopy_layers.max_layers),
         params_table=table,
         pft_names=pft_names,

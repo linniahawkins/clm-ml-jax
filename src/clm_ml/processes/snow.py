@@ -1095,6 +1095,7 @@ class SnowPhaseChange(NamedTuple):
     qflx_snofrz: Array  # () refreezing, mm s-1
     snomelt_accum: Array  # () melt accumulated since the snow fell, m
     imelt: Array  # (slot,) 1 where a layer melted, 2 where it froze, 0 elsewhere
+    qflx_snofrz_lyr: Array  # (slot,) refreezing in each layer, mm s-1
 
 
 def snow_phase_change(
@@ -1176,7 +1177,7 @@ def snow_phase_change(
         add, (zero, zero, zero, jnp.asarray(snomelt_accum, t.dtype)), flips
     )
     return SnowPhaseChange(
-        layers._replace(temperature=t, ice=ice, liquid=liq), xmf, qm, qf, accum, imelt
+        layers._replace(temperature=t, ice=ice, liquid=liq), xmf, qm, qf, accum, imelt, frz
     )
 
 
@@ -1218,3 +1219,91 @@ def snow_vapor_fluxes(qflx_ev_snow, h2osoi_liq_top, h2osoi_ice_top, t_grnd, frac
     solidevap = jnp.where(limited, jnp.maximum(h2osoi_ice_top / (fse * dtime), 0.0), solidevap)
     ev = jnp.where(limited, limit, qflx_ev_snow)
     return SnowVaporFluxes(liqevap, solidevap, liqdew, soliddew, ev, unmet)
+
+
+# ---------------------------------------------------------------------------
+# Parameters; the ground's roughness and emissivity with snow; burial of the canopy
+# ---------------------------------------------------------------------------
+
+
+class SnowParameters(NamedTuple):
+    """CLM's snow parameters (``params.yaml`` ``snow`` section; the same for every PFT)."""
+
+    wimp: Array  # pore space below which water does not percolate
+    ssi: Array  # irreducible water saturation of snow
+    drift_gs: Array  # wind drift compaction: grain size, m
+    eta0_vionnet: Array  # overburden viscosity coefficient, kg s m-2
+    ceta: Array  # overburden compaction density scale, kg m-3
+    rho_max: Array  # wind drift compaction: largest density, kg m-3
+    tau_ref: Array  # wind drift compaction: reference time, s
+    wind_snowcompact_fact: Array  # wind speed above which new snow is much denser, m s-1
+    upplim_destruct_metamorph: Array  # density above which destructive compaction slows
+    snw_rds_min: Array  # smallest (fresh, cold) grain radius, um
+    snw_rds_refrz: Array  # grain radius of refrozen water, um
+    fresh_snw_rds_max: Array  # largest radius of fresh snow, um
+    xdrdt: Array  # factor on the grain growth rate
+    c2_liq_brun89: Array  # wet grain growth constant, m3 s-1
+    accum_factor: Array  # covered fraction: accumulation constant, mm-1
+    n_melt_coef: Array  # covered fraction: melt curve, m
+    int_snow_max: Array  # covered fraction: largest integrated snowfall, mm
+    snow_dzmin_1: Array  # smallest thickness of the top layer, m
+    snow_dzmin_2: Array  # of the second layer, m
+    snow_dzmax_l_1: Array  # largest thickness of the top layer as the bottom layer, m
+    snow_dzmax_l_2: Array  # of the second layer as the bottom layer, m
+    snow_dzmax_u_1: Array  # largest thickness of the top layer with layers below, m
+    snow_dzmax_u_2: Array  # of the second layer with layers below, m
+    b1_param: Array  # snow roughness (Meier et al. 2022)
+    b4_param: Array
+    meier_param1: Array
+    meier_param2: Array
+
+
+def snow_roughness(snomelt_accum, b1_param, b4_param, meier_param1, meier_param2) -> Array:
+    """Momentum roughness length of snow (m), from the melt accumulated since the snow fell
+    (m of water): smooth fresh snow, rougher as it melts (Meier et al. 2022).
+
+    Fortran reference: CTSM FrictionVelocityMod.F90::SetRoughnessLengthsAndForcHeightsNonLake
+    (``z0param_method = 'Meier2022'``, ``use_z0m_snowmelt``).
+    """
+    from clm_ml.processes.snow_albedo import PI_CLM
+
+    melted = snomelt_accum >= 1.0e-5
+    safe = jnp.where(melted, snomelt_accum, 1.0)
+    fresh = jnp.exp(-b1_param * PI_CLM * 0.5 + b4_param) * 1.0e-3
+    aged = (
+        jnp.exp(b1_param * (jnp.arctan((jnp.log10(safe) + meier_param1) / meier_param2)) + b4_param)
+        * 1.0e-3
+    )
+    return jnp.where(melted, aged, fresh)
+
+
+def ground_emissivity(frac_sno) -> Array:
+    """Emissivity of the ground: soil's 0.96 and snow's 0.97 weighted by the covered
+    fraction.
+
+    Fortran reference: CTSM BiogeophysPreFluxCalcsMod.F90::BiogeophysPreFluxCalcs.
+    """
+    return (1.0 - frac_sno) * 0.96 + frac_sno * 0.97
+
+
+def buried_plant_area(tlai, tsai, snow_depth, frac_sno, htop, hbot, short):
+    """Leaf and stem area above the snow: each reduced, on the snow-covered part, by the
+    fraction of the canopy between ``hbot`` and ``htop`` under the snow; for grasses and
+    crops (``short``) by the snow depth over 80 % of their height (at least 5 cm, for their
+    bending). Areas under 0.05 m² m⁻² are 0.
+
+    Fortran reference: CTSM SatellitePhenologyMod.F90::SatellitePhenology.
+
+    Returns:
+        ``(elai, esai)``.
+    """
+    h = jnp.maximum(_single(0.05), htop * 0.8)
+    fb_short = 1.0 - (jnp.maximum(jnp.minimum(snow_depth, h), 0.0) / h)
+    ol = jnp.minimum(jnp.maximum(snow_depth - hbot, 0.0), htop - hbot)
+    fb_tall = 1.0 - ol / jnp.maximum(1.0e-06, htop - hbot)
+    fb = jnp.where(short, fb_short, fb_tall)
+    elai = jnp.maximum(tlai * (1.0 - frac_sno) + tlai * fb * frac_sno, 0.0)
+    esai = jnp.maximum(tsai * (1.0 - frac_sno) + tsai * fb * frac_sno, 0.0)
+    elai = jnp.where(elai < 0.05, 0.0, elai)
+    esai = jnp.where(esai < 0.05, 0.0, esai)
+    return elai, esai

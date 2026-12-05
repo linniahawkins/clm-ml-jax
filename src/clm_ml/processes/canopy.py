@@ -585,6 +585,10 @@ class SubstepInputs(NamedTuple):
     psis: Array  # () soil water potential, MPa (psis_soil)
     #: latent heat of the ground's vapour flux, J/mol (None: that of the air, CLM-ml v2's)
     lam_ground: Array | None = None
+    #: emissivity of the ground (None: CLM-ml v2's 0.96)
+    emg_ground: Array | None = None
+    #: roughness length of the ground, m (None: CLM-ml v2's 0.01)
+    z0mg_ground: Array | None = None
 
 
 #: Fields of :class:`Substep` by kind (their CLM-ml v2 ``mlcanopy_type`` names; the kind gives the
@@ -787,7 +791,7 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         tables,
         sparse_canopy=opt.sparse_canopy, ground_conductance=opt.ground_conductance,
         table_search=opt.table_search, unroll=opt.unroll_loops,
-        zeta_max_stable=params.zeta_max_stable, obu=obu,
+        zeta_max_stable=params.zeta_max_stable, obu=obu, z0mg_ground=x.z0mg_ground,
     )  # fmt: skip
     c = c._replace(
         obu_canopy=t.obu,
@@ -936,6 +940,7 @@ def _fluxes_stabilized_obukhov(opt: SubstepOptions, c3: bool):
             x.layers, c.tair_profile, c.eair_profile, c.pref_forcing, x.ztop, x.lai, x.sai,
             x.zref, c.uref_forcing, c.thref_forcing, c.thvref_forcing, c.qref_forcing,
             c.rhomol_forcing, params.zeta_max_stable,
+            *(() if x.z0mg_ground is None else (x.z0mg_ground,)),
         )  # fmt: skip
         return turbulence.ObuInputs(*(jnp.asarray(v, dtype=float) for v in inp))
 
@@ -1022,7 +1027,7 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
     # Longwave radiation — Fortran LongwaveRadiation (layers and levels up to the canopy top)
     lw = longwave.norman(
         c.tleaf_leaf, c.fracsun_profile, c.td_profile, x.dpai, c.lwsky_forcing, c.tg_soil,
-        lay, params.leaf_emissivity, opt.unroll_loops,
+        lay, params.leaf_emissivity, opt.unroll_loops, x.emg_ground,
     )  # fmt: skip
     errors = _record(errors, LONGWAVE, lw.error)
     upto_top = jnp.arange(lay.dz.shape[0] + 1) <= lay.n_within  # levels 0..ntop

@@ -1611,6 +1611,54 @@ Reason: decision 190 asks for CLM's rule; the leaves' latent heat is CLM-ml's ow
 Source: implementation, Phase 14 step 14.4 (`step.py`, `processes/flux_profile.py`,
 `processes/canopy.py`, `processes/soil.py::surface_matric_potential`).
 
+**196. How the snowpack enters the step (step 14.6)**
+2026-12-04 · Phase 14 (step 14.6) · implementation · in force · Departure from CLM: as listed
+`model.yaml` `snow.pack: store | layers` (default `store`, unchanged); `numerics.snow_table_derivative`
+(decision 191); `params.yaml` gains a `snow:` section (CLM's `clm6_0` values; `clm-ml upgrade`
+adds it); `domain.yaml` towers gain `soil.elevation_std` (CLM's `STD_ELEV`, at least 10 m; grids
+read it from the surface data); restart format 10 (the pack: layers, depth, covered fraction,
+integrated snowfall, melt since snowfall, last drainage). The order of a step with layers:
+(1) from the pack at the step's start: SNICAR's albedo at the step's sun (CLM computes it at
+the end of the step before, from the same pack), the ground surface of the canopy (the top
+layer's temperature, half its thickness, its conductivity; saturated air; CLM's latent
+heat), the ground's emissivity (0.96 soil, 0.97 snow, by the covered fraction) and Meier's
+roughness over snow, the canopy buried by the depth; (2) the canopy's sub-steps; (3) the
+step's snowfall joins the pack and the first layer starts at 1 cm (after the canopy, as the
+store already did, because interception is inside the sub-steps; CLM adds it before); (4) the
+thermal properties after the snowfall (as CLM), the snow layers and soil levels in one solve,
+the sunlight absorbed below the top layer a source in each level (CLM's `sabg_lyr`, from the
+albedo's absorption profile); (5) the phase change of the snow layers, then of the soil;
+(6) the vapour flux over the top snow layer (all of it with layers: one surface), the water
+in the snow, the soil hydrology under it (rain and dew enter the pack; what leaves its bottom
+and the melt of snow without layers reach the soil); (7) capping, compaction, combining,
+dividing, the empty slots zeroed (a vanished layer's water joins the top soil level); (8)
+grain growth. Choices: the snow without layers stays `SoilState.snow` (the plan had it move
+to the snow state; keeping it keeps the store mode's state and restarts as they were); the
+canopy's lowest leaves are at the ground for burial (`hbot` = 0: CLM-ml's plant area profile
+starts at the ground; CLM's satellite phenology reads `hbot` from the surface data, which the
+model does not have), so trees lose the fraction of their height under the snow; towers read
+the history's total leaf and stem area (`TLAI`, `TSAI`) and bury them themselves; the vapour
+flux the top snow layer cannot give in a step (CTSM 5.4's limit) is reported
+(`snowpack_unmet_evaporation`) but not taken back from the canopy's solution, which has
+already given its latent heat (CLM moves it to sensible heat in its diagnostics); a new
+conservation check: the snow's water. Runs without snow equal the store runs to round-off
+(different compiled programs).
+Reason: CLM's order and rules wherever the canopy's solution allows them; the store mode and
+its restarts unchanged.
+Source: implementation, Phase 14 step 14.6 (`step.py`, `config.py`, `params.py`, `state.py`,
+`io/restart.py`, `outputs.py`).
+
+**197. No derivative rule for the snow layers' phase change**
+2026-12-04 · Phase 14 (step 14.4) · implementation · in force · Departure from Fortran: no
+The plan (section 7.5) extended the stabilized phase-change rule (decision 163) to the snow
+layers. It is not needed: a snow layer has no supercooled water, so its freezing has no
+overshoot (decision 163's problem comes from the soil's supercooled water, taken at the
+temperature before the change). The snow layers' melting and refreezing take their exact
+derivative; the soil under the snow keeps `numerics.phase_change_derivative`.
+Reason: the derivatives through the snow's phase change are finite for 0 to 12 layers and
+equal to finite differences between events (step 14.4's tests).
+Source: implementation, Phase 14 step 14.4.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

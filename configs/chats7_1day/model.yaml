@@ -176,6 +176,15 @@ numerics:
   # choices: smoothed | exact; Fortran: Not in CLM.; default: smoothed.
   soil_overflow_derivative: smoothed
 
+  # Derivative of the snow albedo and of grain growth with respect to the grains' radius,
+  # temperature and density (gradients only; forward results are the same either way; used with
+  # snow.pack: layers). CLM reads SNICAR's optical table at the radius rounded to a micrometre and
+  # the grain growth table at rounded temperature, temperature gradient and density, so the exact
+  # derivative is zero. interpolated: CLM's values, the derivative the table's slope between its
+  # neighbouring rows. exact: zero.
+  # choices: interpolated | exact; Fortran: Not in CLM.; default: interpolated.
+  snow_table_derivative: interpolated
+
   # Recompute each step when taking gradients instead of storing its intermediate values
   # (jax.checkpoint, as jax-gcm): much less memory for gradients over a chunk, some more compute.
   # Results are the same either way.
@@ -258,9 +267,26 @@ soil:
   # step, as CLM-ml v2. predicted: soil water, ponded surface water and the water table are part
   # of the model state, moved by CLM's soil hydrology (runoff, infiltration, the Richards
   # equation, drainage) from the canopy's throughfall, soil evaporation and root uptake; the
-  # forcing gives only the soil water at the start. Without a snowpack; freezes and thaws unless
-  # freeze_thaw is false. Needs each tower's soil.max_saturated_fraction and soil.slope in
-  # domain.yaml (grids: FMAX and SLOPE of the surface data).
+  # forcing gives only the soil water at the start. Freezes and thaws unless freeze_thaw is false;
+  # snow.pack sets the snow on the ground. Needs each tower's soil.max_saturated_fraction and
+  # soil.slope in domain.yaml (grids: FMAX and SLOPE of the surface data).
   # choices: prescribed | predicted; Fortran: Not in CLM-ml v2: CLM's soil hydrology (CTSM 5.4).;
   # default: prescribed.
   water: prescribed
+
+snow:
+  # Snow on the ground.
+
+  # store: snow reaching the ground lies on it as a store of water until the top soil level's heat
+  # melts it (no snow albedo, no insulation; with soil.freeze_thaw), or enters the soil at once
+  # without freezing soil. layers: CLM's snowpack (CTSM 5.4): up to 12 layers that are started,
+  # combined and divided, compacted, percolated and capped; their temperature solved with the
+  # soil's, melting and refreezing; SNICAR's albedo (clean snow) and the sunlight absorbed in each
+  # layer; grain growth; the covered fraction (Swenson and Lawrence 2012). The snow, when present,
+  # is the ground surface of the canopy's fluxes (its temperature, conductivity, saturated
+  # humidity, the ground's emissivity and Meier's roughness over snow), and the canopy's leaf and
+  # stem area are buried by its depth (towers then read CLM's total leaf and stem area, TLAI and
+  # TSAI). Needs soil.water: predicted and soil.freeze_thaw: true.
+  # choices: store | layers; Fortran: Not in CLM-ml v2: CLM's snowpack (CTSM 5.4), with one ground
+  # surface (use_subgrid_fluxes = .false.).; default: store.
+  pack: store

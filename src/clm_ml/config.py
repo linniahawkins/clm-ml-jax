@@ -255,6 +255,17 @@ class NumericsOptions:
         "limit. exact: the exact derivative.",
         "Not in CLM.",
     )
+    snow_table_derivative: Literal["interpolated", "exact"] = option(
+        "interpolated",
+        "Derivative of the snow albedo and of grain growth with respect to the grains' "
+        "radius, temperature and density (gradients only; forward results are the same "
+        "either way; used with snow.pack: layers). CLM reads SNICAR's optical table at the "
+        "radius rounded to a micrometre and the grain growth table at rounded temperature, "
+        "temperature gradient and density, so the exact derivative is zero. interpolated: "
+        "CLM's values, the derivative the table's slope between its neighbouring rows. "
+        "exact: zero.",
+        "Not in CLM.",
+    )
     checkpoint_steps: bool = option(
         True,
         "Recompute each step when taking gradients instead of storing its intermediate values "
@@ -384,7 +395,8 @@ class SoilOptions:
         "the water table are part of the model state, moved by CLM's soil hydrology "
         "(runoff, infiltration, the Richards equation, drainage) from the canopy's "
         "throughfall, soil evaporation and root uptake; the forcing gives only the soil "
-        "water at the start. Without a snowpack; freezes and thaws unless freeze_thaw is false. Needs "
+        "water at the start. Freezes and thaws unless freeze_thaw is false; snow.pack sets the "
+        "snow on the ground. Needs "
         "each tower's soil.max_saturated_fraction and soil.slope in domain.yaml (grids: "
         "FMAX and SLOPE of the surface data).",
         "Not in CLM-ml v2: CLM's soil hydrology (CTSM 5.4).",
@@ -397,9 +409,11 @@ class SoilOptions:
         "the freezing point while its water changes phase, and some water stays liquid "
         "below it); the ice slows the water's movement, a water table can perch on frozen "
         "soil and drain, and vapour is taken from and given to the top level's ice. Snow "
-        "reaching the ground lies on it until the top soil level's heat melts it: there is "
-        "no snowpack (no snow albedo, no insulation), so winter soil is colder than under "
-        "snow. The canopy's ground evaporation keeps the latent heat of vaporization.",
+        "reaching the ground lies on it until the top soil level's heat melts it (snow.pack: "
+        "store: no snow albedo, no insulation, so winter soil is colder than under snow), or "
+        "forms CLM's snowpack (snow.pack: layers). The ground's vapour flux takes CLM's "
+        "latent heat (of sublimation where the top level holds ice and no liquid water) and "
+        "the pore air's humidity counts the ice.",
         "Not in CLM-ml v2: CLM's phase change and perched water table (CTSM 5.4).",
         when={"water": "predicted"},
     )
@@ -447,6 +461,28 @@ class SoilOptions:
 
 
 @dataclasses.dataclass(frozen=True)
+class SnowOptions:
+    """Snow on the ground."""
+
+    pack: Literal["store", "layers"] = option(
+        "store",
+        "store: snow reaching the ground lies on it as a store of water until the top soil "
+        "level's heat melts it (no snow albedo, no insulation; with soil.freeze_thaw), or "
+        "enters the soil at once without freezing soil. layers: CLM's snowpack (CTSM 5.4): "
+        "up to 12 layers that are started, combined and divided, compacted, percolated and "
+        "capped; their temperature solved with the soil's, melting and refreezing; SNICAR's "
+        "albedo (clean snow) and the sunlight absorbed in each layer; grain growth; the "
+        "covered fraction (Swenson and Lawrence 2012). The snow, when present, is the ground "
+        "surface of the canopy's fluxes (its temperature, conductivity, saturated humidity, "
+        "the ground's emissivity and Meier's roughness over snow), and the canopy's leaf and "
+        "stem area are buried by its depth (towers then read CLM's total leaf and stem "
+        "area, TLAI and TSAI). Needs soil.water: predicted and soil.freeze_thaw: true.",
+        "Not in CLM-ml v2: CLM's snowpack (CTSM 5.4), with one ground surface "
+        "(use_subgrid_fluxes = .false.).",
+    )
+
+
+@dataclasses.dataclass(frozen=True)
 class ModelConfig:
     """Contents of ``model.yaml``; the defaults reproduce CLM-ml v2/CHATS."""
 
@@ -454,6 +490,7 @@ class ModelConfig:
     numerics: NumericsOptions = NumericsOptions()
     canopy_layers: CanopyLayerOptions = CanopyLayerOptions()
     soil: SoilOptions = SoilOptions()
+    snow: SnowOptions = SnowOptions()
 
     def __post_init__(self):
         if self.soil.columns == "shared":
@@ -463,6 +500,13 @@ class ModelConfig:
         if self.processes.photosynthesis.acclimation_days <= 0:
             raise ConfigError(
                 "model.yaml: processes.photosynthesis.acclimation_days must be positive"
+            )
+        if self.snow.pack == "layers" and not (
+            self.soil.water == "predicted" and self.soil.freeze_thaw
+        ):
+            raise ConfigError(
+                "model.yaml: snow.pack: layers needs soil.water: predicted and "
+                "soil.freeze_thaw: true"
             )
         if self.numerics.substep_seconds <= 0:
             raise ConfigError("model.yaml: numerics.substep_seconds must be positive")
@@ -560,7 +604,8 @@ class ModelConfig:
             and k not in ("numerics.checkpoint_steps", "numerics.checkpoint_substeps",
                           "numerics.table_search", "numerics.solver_loops",
                           "numerics.water_stress_derivative", "numerics.obukhov_derivative",
-                          "numerics.phase_change_derivative", "numerics.soil_overflow_derivative")
+                          "numerics.phase_change_derivative", "numerics.soil_overflow_derivative",
+                          "numerics.snow_table_derivative")
             and not (k == "processes.photosynthesis.temperature_acclimation"
                      and self.processes.photosynthesis.temperature_acclimation == "run_mean")
         ]  # fmt: skip
