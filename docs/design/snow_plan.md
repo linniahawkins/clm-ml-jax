@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1-14.3 done (section 13; decisions 193-194).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.4 done (section 13; decisions 193-195).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -585,4 +585,32 @@ with CLM's π (CLM-ml v2's `rpi` has ten digits). Decision 194: CLM's `use_subgr
   and compaction, and at the depletion curve's ends (no melt yet, no snow left); equal to
   finite differences between events.
 - **Port cross-check not run**, as in 14.2: the comparison with the Fortran is to round-off.
+
+**Step 14.4 (2026-12-04), heat.** `processes/snow.py`: the snow layers' thermal properties
+(Sturm 1997 with CLM's single-precision constants; heat capacity per covered area, at least
+1e-6), their node depths, the column of snow slots above soil levels in CLM's order with the
+conductivity at each interface (`snow_column`), melting and refreezing of snow layers
+(`snow_phase_change`) and the vapour flux over the top snow layer with CTSM 5.4's limit
+(`snow_vapor_fluxes`); `processes/soil.py`: the heat solve takes a first row (slots above
+the pack keep their values) and sources absorbed below the top level (decision 185); the
+soil's phase change knows the snow above it (its top level is then not the surface).
+- **Equal to CTSM 5.4's Fortran** (new driver file `test_snow_heat.pf`): the thermal
+  properties of snow and soil with 0 to 12 layers (400 cases), the phase change of snow
+  layers and the soil under them with and without a surface feedback, covered fractions
+  below 1 and a pond (500 cases), and the vapour flux with the evaporation limit (300
+  cases).
+- **Sequences against CLM (plan 8.4)**: a new driver (`snow_sequence` in
+  `test_snow_layers.pf`) runs CLM's snow routines in CLM's order over 24 sequences of up
+  to five days (accumulation on bare ground, deep packs, rain on snow, diurnal melt and
+  refreeze, spring melt to bare ground, sublimation), the temperature solution stood for by
+  a relaxation. Our chain of functions gives the same layers at every step and the same
+  values to 1e-9 one step ahead, and free running stays within 1e-7 with the same number of
+  layers throughout.
+- **No derivative rule for snow layers** (plan 7.5): a snow layer has no supercooled water,
+  so its phase change has no overshoot (decision 163's problem is in the soil's supercooled
+  water); the derivatives through the heat solve and the snow's phase change are finite for
+  0 to 12 layers and equal to finite differences between events.
+- **Decision 190** (built as decision 195): the ground's own latent heat in the canopy's
+  solution and the pore humidity from liquid water plus ice, with freeze and thaw only.
+  Runs without freezing are bit for bit unchanged.
 

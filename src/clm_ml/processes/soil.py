@@ -329,6 +329,24 @@ def soil_hydraulic_properties(
     return jnp.where(active, hk, hk_l), jnp.where(active, smp, smp_l)
 
 
+def surface_matric_potential(h2osoi_liq, h2osoi_ice, dz, watsat, sucsat, bsw) -> Array:
+    """Matric potential (mm) of the top soil level's pore water for the humidity of the air
+    at the surface: CLM's, from its liquid water plus ice (the ice as the liquid water it
+    would melt to), in the form of :func:`soil_hydraulic_properties` (so that a level
+    without ice gives its value).
+
+    Not in CLM-ml v2, which takes the liquid water alone.
+
+    Fortran reference: CTSM SurfaceHumidityMod.F90::CalculateSurfaceHumidity.
+    """
+    vwc = jnp.maximum(h2osoi_liq + h2osoi_ice * (denh2o / denice), 1.0e-6) / (dz * denh2o)
+    s = vwc / watsat
+    s = jnp.minimum(s, 1.0)
+    s = jnp.maximum(s, 0.01)
+    smp = -sucsat * s ** (-bsw)
+    return jnp.maximum(smp, -1.0e8)
+
+
 # ---------------------------------------------------------------------------
 # Soil temperature
 # ---------------------------------------------------------------------------

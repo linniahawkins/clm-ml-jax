@@ -1592,6 +1592,25 @@ Reason: decision 184 chose CLM's own one-surface option; taking it only in the f
 not in the routines that read it would mix two of CLM's configurations.
 Source: implementation, Phase 14 step 14.3 (`processes/snow.py`, `processes/snow_cover.py`).
 
+**195. How decision 190 is built: the ground's own latent heat in the canopy's solution**
+2026-12-04 · Phase 14 (step 14.4) · implementation · in force · Departure from CLM-ml v2: yes (with `soil.freeze_thaw`)
+With `soil.freeze_thaw`, the multilayer canopy's ground surface gets its own latent heat
+(`flux_profile.Ground.lam`): the heat of sublimation when the top snow layer or soil level
+holds ice and no liquid water, of vaporization otherwise (CLM's `htvp`); the leaves keep
+CLM-ml v2's (that of the air at the reference height). The canopy-top latent heat counts
+the ground's vapour flux with the ground's heat, so the canopy's energy checks stay closed
+(as CLM's total counts `htvp`). The humidity of the pore air comes from the top level's
+liquid water plus its ice taken as the liquid it melts to, in CLM-ml's form, so a level
+without ice gives exactly today's value. Over snow (step 14.6) the air at the surface is
+saturated at the snow's temperature. As CLM, the soil's evaporative resistance (Swenson and
+Lawrence 2014, from the top soil level) still applies over snow. Not taken: CLM's limit of
+the soil's surface humidity to the air's (`qsatg = forc_q`), which is not part of CLM-ml's
+solution. Runs without freezing soil are unchanged bit for bit; runs with predicted soil
+water whose ground freezes change (no committed reference holds such a run).
+Reason: decision 190 asks for CLM's rule; the leaves' latent heat is CLM-ml's own physics.
+Source: implementation, Phase 14 step 14.4 (`step.py`, `processes/flux_profile.py`,
+`processes/canopy.py`, `processes/soil.py::surface_matric_potential`).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

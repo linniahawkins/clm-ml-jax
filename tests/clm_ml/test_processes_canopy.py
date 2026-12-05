@@ -105,7 +105,7 @@ def test_average_over_substeps():
 def test_canopy_totals_by_hand():
     rng = np.random.default_rng(2)
     lay = _layers()
-    m = _random_fluxes(rng)
+    m = _random_fluxes(rng)._replace(lhtop_ground=jnp.asarray(0.0))
     dpai = jnp.array([0.3, 0.5, 0.4, 0.0, 1e36, 1e36])
     fracsun = jnp.linspace(0.2, 0.7, N_SLOTS)
     leaves = canopy.CanopyLeaves(
@@ -136,6 +136,11 @@ def test_canopy_totals_by_hand():
     # the canopy's fluxes at the top layer in use, its albedo at the canopy top (ntop)
     assert float(t.shflx) == float(m.shair[N_CAN - 1])
     assert float(t.lhflx) == float(m.lhtop)
+    # the ground's own latent heat (with freeze and thaw) is added to it
+    t_g = canopy.canopy_totals(
+        lay, m._replace(lhtop_ground=jnp.asarray(2.5)), leaves, 0.9, 0.3, flux_profile_type=1
+    )
+    assert float(t_g.lhflx) == float(m.lhtop) + 2.5
     inc = np.asarray(m.swskyb) + np.asarray(m.swskyd)
     np.testing.assert_allclose(np.asarray(t.albcan), np.asarray(m.swupw)[3] / inc)
     # sunlit/shaded mean of the leaf water potential in leafy layers

@@ -36,7 +36,7 @@ from clm_ml.checks import (  # the conservation checks' indices
 )
 from clm_ml.processes import canopy, soil
 from clm_ml.processes.atm_forcing import ForcingRecord, clm_forcing_to_ml
-from clm_ml.processes.constants import denh2o, denice, mmh2o
+from clm_ml.processes.constants import denh2o, denice, hsub, hvap, mmh2o
 from clm_ml.processes.hydrology import soil_hydrology
 from clm_ml.processes.layers import keep
 from clm_ml.processes.leaf_heat_capacity import leaf_heat_capacity
@@ -425,7 +425,18 @@ def step(
         )  # fmt: skip
     lsc = plant_resistance(dpai, roots.rsoil, params.plant_conductance)
     cpleaf = leaf_heat_capacity(dpai, params.sla_top)
-    rhg = canopy.soil_surface_humidity(smp_l[0], t_soil[0])
+    if freezes:
+        # CLM's surface humidity and latent heat (not in CLM-ml v2): the pore water is the
+        # liquid water and the ice, and the ground's vapour flux takes the heat of
+        # sublimation when the top level holds ice and no liquid water
+        smp_top = soil.surface_matric_potential(
+            liq[0], ice[0], k.dz[0], k.watsat[0], k.sucsat[0], k.bsw[0]
+        )
+        rhg = canopy.soil_surface_humidity(smp_top, t_soil[0])
+        lam_ground = jnp.where((liq[0] <= 0.0) & (ice[0] > 0.0), hsub, hvap) * mmh2o
+    else:
+        rhg = canopy.soil_surface_humidity(smp_l[0], t_soil[0])
+        lam_ground = None
 
     # The canopy sub-steps
     times = tuple(
@@ -440,7 +451,7 @@ def step(
         tacclim=state.canopy.acclimation_temperature, ztop=k.ztop, o2ref=o2ref,
         qflx_rain=inputs.rain, qflx_snow=inputs.snow, rhg=rhg, soilres=soilresis,
         soil_t=t_soil[0], soil_dz=k.soil_dz, soil_tk=thermal.thk[0], cpleaf=cpleaf, lsc=lsc,
-        psis=roots.psis,
+        psis=roots.psis, lam_ground=lam_ground,
     )  # fmt: skip
     c = state.canopy
     n_slots = lay.dz.shape[-1]

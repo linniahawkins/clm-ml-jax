@@ -51,6 +51,10 @@ class Ground(NamedTuple):
     soil_dz: Array  # depth from the surface to the first soil layer's node, m
     soil_tk: Array  # thermal conductivity from the surface to that node, W/m/K
     gac0: Array  # aerodynamic conductance from the ground to the first layer, mol/m2/s
+    #: latent heat of the ground's water vapour flux, J/mol (None: CLM-ml v2's, that of
+    #: the air at the reference height). Not in CLM-ml v2: CLM's, by the water of the top
+    #: snow or soil layer.
+    lam: Array | None = None
 
 
 class Canopy(NamedTuple):
@@ -186,7 +190,7 @@ def soil_fluxes(tair1, eair1, ground: Ground, ref: Reference) -> SoilFluxes:
     ``tg_soil``, ``eg_soil``; the soil energy balance check.
     """
     g, r = ground, ref
-    lam = lat_vap(r.tref)
+    lam = lat_vap(r.tref) if g.lam is None else g.lam
     gws = (1.0 / g.soilres) * r.rhomol  # soil conductance for water vapor, mol H2O/m2/s
     gw = g.gac0 * gws / (g.gac0 + gws)  # in series with the aerodynamic conductance
     esat, desat = sat_vap(g.tg_bef)
@@ -260,10 +264,11 @@ def implicit(
     gs0 = g.gac0 * gsw / (g.gac0 + gsw)
     c02 = g.soil_tk / g.soil_dz
     c01 = -c02 * g.soil_t
-    den = r.cpair * g.gac0 + lambda_ * g.rhg * gs0 * dqsat0 + c02
+    lam_g = lambda_ if g.lam is None else g.lam  # the ground's latent heat
+    den = r.cpair * g.gac0 + lam_g * g.rhg * gs0 * dqsat0 + c02
     alpha0 = r.cpair * g.gac0 / den
-    beta0 = lambda_ * gs0 / den
-    delta0 = (g.rnsoi - lambda_ * g.rhg * gs0 * (qsat0 - dqsat0 * g.tg_bef) - c01) / den
+    beta0 = lam_g * gs0 / den
+    delta0 = (g.rnsoi - lam_g * g.rhg * gs0 * (qsat0 - dqsat0 * g.tg_bef) - c01) / den
 
     # Leaf temperature coefficients (Bonan et al. 2018, eqs. 10-13, A1-A5), (layer, leaf)
     active = (dpai > 0.0)[:, None]
@@ -437,6 +442,7 @@ def implicit_errors(f: FluxProfile, canopy: Canopy, ground: Ground, layers: Patc
         return jnp.max(jnp.where(mask, jnp.abs(err), 0.0))
 
     lam = imp.lambda_
+    lam_g = lam if ground.lam is None else ground.lam  # the ground's latent heat
     below_sh = jnp.concatenate([jnp.reshape(imp.sh0, (1,)), f.shair[:-1]])
     below_et = jnp.concatenate([jnp.reshape(imp.et0, (1,)), f.etair[:-1]])
     ntop = layers.n_within - 1
@@ -452,7 +458,7 @@ def implicit_errors(f: FluxProfile, canopy: Canopy, ground: Ground, layers: Patc
         leaf_storage=largest(imp.stveg - per_area(lf.stleaf), leafy),
         leaf_temperature=largest(jnp.max(jnp.abs(lf.tleaf - imp.tleaf), axis=1), leafy),
         soil_sh=jnp.abs(sl.shsoi - imp.sh0),
-        soil_lh=jnp.abs(lam * (sl.etsoi - imp.et0)),
+        soil_lh=jnp.abs(lam_g * (sl.etsoi - imp.et0)),
         soil_g=jnp.abs(sl.gsoi - imp.g0),
         soil_temperature=jnp.abs(sl.tg - imp.t0),
         soil_vapor_pressure=jnp.abs(sl.eg - imp.e0),
@@ -461,7 +467,7 @@ def implicit_errors(f: FluxProfile, canopy: Canopy, ground: Ground, layers: Patc
         layer_lh=largest((imp.storage_et - (below_et + imp.etsrc - f.etair)) * lam, use),
         canopy_sh=jnp.abs(canopy_sh - f.shair[ntop]),
         canopy_lh=jnp.abs((canopy_et - f.etair[ntop]) * lam),
-        ground_energy=jnp.abs(ground.rnsoi - imp.sh0 - lam * imp.et0 - imp.g0),
+        ground_energy=jnp.abs(ground.rnsoi - imp.sh0 - lam_g * imp.et0 - imp.g0),
     )
 
 
