@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1-14.6 done (section 13; decisions 193-197).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.7 done (section 13; decisions 193-197).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -657,4 +657,21 @@ ground's emissivity and roughness as inputs (None: CLM-ml v2's constants and ari
   restart bit for bit.
 - **Found on the way**: `test_setup.py` still expected the CHATS7 tower without CLM's FMAX
   (decision 181 gave it 0.384); corrected.
+
+**Step 14.7 (2026-12-05), derivatives and cost.** `tests/test_gradient_accuracy_snow.py`
+(gradient tier, and the GPU tier's job): on the cold CHATS with 30 mm of snow, a melting
+day and a freezing night, forward derivatives of ten steps with respect to snow parameters
+(`ssi`, `eta0_vionnet`, `xdrdt`, `snw_rds_min`), the pack's ice and temperature and
+`vcmax25`. With the exact table rule they equal central finite differences (within 1e-3);
+with the default interpolated rule the derivatives through the grain radius (CLM rounds it
+to a micrometre, so a finite difference of 1e-5 sees nothing) follow a secant over a 20 %
+change within a factor of two and have the sign of the physics (coarser grains darker).
+Three days in reverse mode, through the snowfall, the first layers, merging, dividing and
+melt: finite. **Found and fixed**: with no snow at all SNICAR's one stand-in layer held no
+water, its optical depth 0 and its single-scattering albedo 0/0 in a result that is
+discarded: forward values right, reverse-mode gradients NaN for every parameter from the
+first step; the stand-in now gets water (forward values unchanged).
+- **Timing test** (CPU, the cold CHATS tower, 48 steps): the snowpack costs 1.05 times the
+  store's run time per step forward (10.96 against 10.42 ms) and 1.04 times with the
+  gradient (56.7 against 54.6 ms); compiling takes 1.35 times (18 s) and 1.49 times (150 s).
 

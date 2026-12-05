@@ -77,7 +77,7 @@ def test_albedo_derivatives_are_finite_and_match_finite_differences():
     def scalar(q, n, rds):
         ice = _slots(list(10.0 * q[0] * np.ones(n)), n)
         out = snow_albedo.ground_albedo(
-            q[1], ice, ice * 0.01, jnp.int32(n), 5.0 * q[0], _slots(rds, n), q[2],
+            q[1], ice, ice * 0.01, jnp.int32(n), 5.0 * q[0] * q[0], _slots(rds, n), q[2],
             ALBSOI, ALBSOI, TABLES, 54.526,
         )  # fmt: skip
         return jnp.sum(out.albgrd + out.albgri) + jnp.sum(out.flx_absd + out.flx_absi)
@@ -87,6 +87,9 @@ def test_albedo_derivatives_are_finite_and_match_finite_differences():
         for coszen in (0.1, 0.8):
             g = jax.grad(scalar)(jnp.asarray([1.0, coszen, 0.8]), n, rds)
             assert np.all(np.isfinite(np.asarray(g))), (n, coszen)
+    # no snow at all (the albedo is the soil's)
+    g = jax.grad(scalar)(jnp.asarray([0.0, 0.5, 0.0]), 0, [])
+    assert np.all(np.isfinite(np.asarray(g)))
 
     def albedos(q):
         out = snow_albedo.ground_albedo(

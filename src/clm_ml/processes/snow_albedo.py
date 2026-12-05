@@ -257,7 +257,9 @@ def snicar(
 
     # Optical depth, single-scattering albedo and asymmetry of each layer (clean snow:
     # the aerosols' sums are zero), delta-scaled
-    l_snw = jnp.where(active, ice + liq, 1.0)
+    # rows not in use, and the one row of a column without snow (whose result is not
+    # used), get water so that their optics stay finite
+    l_snw = jnp.where(active & (ice + liq > 0.0), ice + liq, 1.0)
     tau_snw = l_snw * ext_cff
     tau = 0.0 + tau_snw
     omega = (1.0 / tau) * (0.0 + (ss_alb * tau_snw))
