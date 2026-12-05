@@ -1562,6 +1562,23 @@ The coupled runs of Phase 14 (plan step 14.8): US-UMB (deciduous forest, Michiga
 Reason: seasonal snow under a deciduous canopy, with a tower set-up begun.
 Source: maintainer, 2026-12-04 (choice 13).
 
+**193. The routines that change the snow layers are our own translation, not the port's**
+2026-12-04 · Phase 14 (step 14.2) · maintainer · in force · Departure from Fortran: no
+Narrows decision 182. New snow, the first layer, combining, dividing and zeroing empty layers
+are translated from CTSM 5.4 in this model's form: one column, 12 slots numbered from the
+ground, the number of layers and masks, a `lax.scan` over the slots. Combining makes one pass
+from the top down that merges a layer into its neighbour in place and empties its slot (the
+neighbour above being the nearest slot still in use), then packs the layers back onto the
+ground with one gather; dividing makes one pass from the top down on the layers in top-down
+order, then one gather back. The layers are visited in CLM's order and CLM's decisions are
+made on the same values, so the result is CLM's. The port's functions that act layer by
+layer (`Combo`, compaction, percolation) are still adapted, and the port stays a second check.
+Reason: the port's combining and dividing are its 12-slot loops written out over all 37
+snow and soil levels, each pass shifting every field; in the probe of step 14.1 they made most
+of a 485 000-line program (combining alone 209 000 lines, 17 s to compile). Fixing that, the
+column form, the aerosol fields and the derivatives would rewrite them anyway.
+Source: maintainer, 2026-12-04 ("yes, record decision 193 and start 14.2"); plan section 13.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

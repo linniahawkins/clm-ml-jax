@@ -55,6 +55,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
 | O99 | Snow on the canopy: CLM-ml's one interception store for rain and snow; CLM keeps canopy snow apart and unloads it by wind and warmth (decision 188) | science issue | after Phase 14 | M |
 | O100 | Aerosols in snow: no black carbon or dust deposition, clean-snow albedo (decision 186) | science issue | after Phase 14 | M |
+| O101 | US-UMB's forcing misses most of its snow: 10 % of winter precipitation falls in the 82 % of hours below freezing (an unheated rain gauge), so CLM's snowpack is thin and short (decision 192) | science issue | Phase 14 (before 14.8) | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -421,6 +422,22 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   (decision 186), so its spring albedo is higher than CLM's default runs.
 - **Needs:** a deposition input (grids; towers have none) and eight masses per snow layer.
 - **Source:** Phase 14 plan, choice 4 (2026-12-04).
+
+### O101. US-UMB's forcing misses most of its snow
+- **Kind:** science issue · **Target:** Phase 14, before the coupled runs (14.8) · **Decides:** M
+- **What:** the PLUMBER2 forcing of US-UMB (`CTSM_DATM_US-UMB_2000-2014.nc`,
+  PLUMBER2.c20260729) has 470-730 mm of precipitation a year and 5-94 mm in December to
+  February; only 10 % of the winter's precipitation falls in the 82 % of winter hours below
+  0 °C. That is the mark of an unheated rain gauge, which records snow only when it melts.
+  CTSM 5.4 at US-UMB with this forcing (2000-2014) has at most 63 mm of snow water and
+  0.19 m of depth, layers in 9 906 of 131 496 hours, at most 3 of them; northern Michigan
+  usually keeps a snowpack all winter.
+- **Why it matters:** CLM and CLM-ML share the forcing, so the comparison of 14.8 stays
+  fair, but a thin, short-lived pack tests little of the snowpack (few layers, little
+  combining and dividing, short melt seasons).
+- **Options:** keep US-UMB as it is; correct its winter precipitation from another source
+  (a gridded product or a nearby station); or add a snowier tower.
+- **Source:** Phase 14 step 14.2, the CLM runs at US-UMB (2026-12-04).
 
 ## 2. Other maintainer decisions pending
 

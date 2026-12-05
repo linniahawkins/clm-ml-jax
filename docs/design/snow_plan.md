@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); the phase itself is not started.**
+maintainer on 2026-12-04 (decisions 182-192); 14.1 done (section 13), 14.2 started (decision 193).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -191,7 +191,7 @@ the 5.4 constants are given; that is where the port saves most work.
 
 | From the port | Taken as | Changes needed |
 |---|---|---|
-| `SnowHydrologyMod.py` (new snow, first layer, snow water, compaction, combine, divide, zero, capping) | code to adapt | one column; 0-based slots (5.2); 5.4's constants and `snomelt_accum`; derivative fixes (7.2); aerosol fields left out (decision 186) |
+| `SnowHydrologyMod.py` (snow water, compaction, capping, `Combo`) | code to adapt; new snow, the first layer, combine, divide and zero are our own translation (decision 193), the port a reference | one column; 0-based slots (5.2); 5.4's constants and `snomelt_accum`; derivative fixes (7.2); aerosol fields left out (decision 186) |
 | `SnowCoverFractionSwensonLawrence2012Mod.py` | code to adapt | one column; derivative fixes (`acos` at 1, power with a parameter exponent) |
 | `SnowSnicarMod.py`: `SnowAge_grain`, `FreshSnowRadius`, table readers | code to adapt (`SnowAge_grain`, `FreshSnowRadius`); reference (readers: 5.4's table file differs) | 5.4's constants; derivative rule for the table lookups (7.4) |
 | `SnowSnicarMod.py`: `SNICAR_RT` | not used | CLM5.0's solver; 5.4's adding-doubling solver is translated new |
@@ -403,7 +403,7 @@ twin, not bit for bit (section 11).
 |---|---|---|
 | 14.0 | Branch `phase14/snow` from `main` (done, with this plan and decisions 182-192); the credit in the documentation | |
 | 14.1 | Probes, no model code: the port's snow functions callable from a probe; their derivatives on random packs (confirm 7.2); harness builds of `SnowHydrologyMod` and `SnowSnicarMod` with the 5.4 tables; compile time of the 12-slot loops written out against a `lax.scan` inside the time scan; a canopy with all plant area buried (the minimum of decision 187); what US-UMB's set-up and CLM run need | a short report to the maintainer |
-| 14.2 | Layers: new snow, the first layer, combine, divide, zero, capping (adapted) | golden tests; port cross-check; derivative and NaN tests |
+| 14.2 | Layers: new snow, the first layer, combine, divide, zero (ours, decision 193), capping (adapted) | golden tests; port cross-check; derivative and NaN tests |
 | 14.3 | Snow water: top-layer fluxes, percolation, compaction, covered fraction (adapted) | the same |
 | 14.4 | Heat: snow thermal properties, the heat solve with snow, the phase change of snow layers (ours, extended); sequences against CLM. Then, in its own commit, CLM's humidity and latent heat over ice and snow (decision 190) | golden tests; energy and water checks; sequences; derivative tests; references regenerated for decision 190 |
 | 14.5 | Radiation: SNICAR-AD (new), grain growth (adapted), the tables, ground albedo, absorption by layer, the table derivative rule | golden tests; derivative tests; cost on a tower and on the GPU |
@@ -527,3 +527,16 @@ of the port in `port/`, a copy of the harness in `harness_probe/`).
    (spin-up, then 2000-2014) with `snicar_use_aerosol = .false.` and an hourly history with
    `TLAI`, `TSAI`, `ELAI`, `ESAI`, soil water and temperature, and the snow fields (snow water,
    depth, covered fraction, layer temperatures, ground albedo, melt, sublimation, roughness).
+   **Done 2026-12-04:** CTSM 5.4.004 cases `/glade/work/linnia/cases/US-UMB_ctsm54_SP.spinup`
+   (45 years cycling 2000-2014; water storage steady from the second cycle) and
+   `US-UMB_ctsm54_SP.transient` (2000-2014, hourly double-precision `h2` with those fields),
+   made by `/glade/work/linnia/phase14_us_umb/clm_runs/setup_cases.sh`; output in
+   `/glade/derecho/scratch/linnia/archive/US-UMB_ctsm54_SP.transient/`. CTSM 5.4 calls
+   `snicar_use_aerosol = .false.` experimental: build-namelist needs `-ignore_warnings`, and
+   the model stops at start-up (`controlMod.F90`), so each case has a SourceMods copy of
+   `controlMod.F90` without that one condition; the option only zeroes the aerosol deposition
+   on snow (`AerosolMod.F90`). Balance errors below 2e-9. Found: the forcing misses most of the
+   snow (O101): at most 63 mm of snow water and 3 layers.
+8. **Combining and dividing are our own translation** (decision 193): the port's code written
+   out over 37 levels is replaced by one top-down pass over the 12 slots each, merging in
+   place, then one gather.
