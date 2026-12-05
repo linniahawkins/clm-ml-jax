@@ -1674,6 +1674,29 @@ Reason: the tower's own precipitation misses most of the snow (an unheated gauge
 thin, short-lived pack tests little of the snowpack; CLM and CLM-ML still share the forcing.
 Source: maintainer, 2026-12-05 (O101).
 
+**199. The ground's exchange with the air keeps CLM-ml v2's log profile, also under snow**
+2026-12-05 · Phase 14 (step 14.8) · maintainer · in force · Departure from CLM: yes (CLM-ml v2's formulation)
+The conductance between the ground and the lowest canopy layer stays `model.yaml`
+`ground_conductance: log_profile` with snow too: a neutral log wind profile from the lowest
+layer's wind down to the ground's roughness, Meier's over snow (decision 189). Over fresh
+snow (z0 about 0.1 mm) its resistance is 150-250 s/m under the leafless canopy of US-UMB,
+against about 30 s/m over soil. CLM's under-canopy resistance there is 1-5 s/m: its
+bare-ground limit (`CanopyFluxesMod.F90`, `csoilb = vkc / (a_coef (z0mg uaf / nu)^a_exp)`) is
+the interfacial sublayer term alone (kB⁻¹, Zeng and Dickinson), without the log layer, which
+grows over a smoother surface; its stability correction acts only on the dense-canopy term.
+With a leafless canopy (w = exp(-(elai+esai)) about 0.4) CLM puts 60-270 W m⁻² of sensible
+heat into the snow in thaws of 1-4 °C, CLM-ML 4-25 W m⁻²; CLM-ML's pack survives them and
+melts later (2008-09: 2 May against CLM's 8 April). Not taken: `extend_hf` (the Harman-
+Finnigan exponential profile to the ground; it matches CLM's melt-out in 2008-09 but ignores
+the surface layer, so the snow's smoothness does not count, and weakens the exchange in dense
+canopies); the soil's roughness under snow (contradicts Meier et al. 2022); CLM's formula (a
+big-leaf rule on top of a resolved canopy air space). Not in CLM-ml v2 either way: stability
+and a roughness for heat below that for momentum, which would both weaken the exchange
+further. Whether CLM-ML's snow is right is a question for observations (O102).
+Reason: surface-layer physics over a smooth surface and CLM-ml v2's own formulation (the
+CHATS configuration); CLM's strong exchange is not a physical target.
+Source: maintainer, 2026-12-05 (diagnosis of the US-UMB runs, step 14.8).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

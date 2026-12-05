@@ -56,6 +56,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O99 | Snow on the canopy: CLM-ml's one interception store for rain and snow; CLM keeps canopy snow apart and unloads it by wind and warmth (decision 188) | science issue | after Phase 14 | M |
 | O100 | Aerosols in snow: no black carbon or dust deposition, clean-snow albedo (decision 186) | science issue | after Phase 14 | M |
 | O101 | ~~US-UMB's forcing misses most of its snow~~ (closed 2026-12-05: CRUJRA's meteorology, decision 198) | science issue | closed | M |
+| O102 | CLM's ground exchange under a leafless canopy is far stronger than CLM-ML's (decision 199): at US-UMB CLM-ML's snow lasts weeks longer than CLM's; evaluate against observed snow | science issue | Phase 14 (14.8) | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -440,6 +441,26 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Options:** keep US-UMB as it is; correct its winter precipitation from another source
   (a gridded product or a nearby station); or add a snowier tower.
 - **Source:** Phase 14 step 14.2, the CLM runs at US-UMB (2026-12-04).
+
+### O102. Snow under a leafless canopy: CLM-ML keeps it longer than CLM
+- **Kind:** science issue · **Target:** Phase 14, step 14.8 · **Decides:** M
+- **What:** at US-UMB with CRUJRA's meteorology (decision 198), 2000-2014, CLM-ML's snowpack
+  holds more snow than CLM's (mean 29 against 17 mm; peaks up to 220 against 160 mm) and
+  is gone 1-3 weeks later; spring latent heat is lower (March-April 18 against 39 W m⁻²),
+  sensible heat higher (56 against 31), soil under snow warmer (December-February at 10 cm
+  0.0 against -2.5 °C). Snowfall, rain and sublimation agree within a few mm a winter; the
+  difference is melt in thaws: CLM drains 2-5 times more from the pack before February.
+  Cause: the ground's exchange with the air (decision 199): CLM-ML 150-250 s/m over snow,
+  CLM 1-5 s/m under the leafless canopy. In the thaws CLM's ground is 93-100 % covered, so
+  CLM's division into snow and bare ground (`use_subgrid_fluxes`, decision 184) is not the
+  cause; it adds to CLM's latent heat in patchy spring snow.
+- **Still to check:** the radiation that reaches the snow through the leafless canopy (the
+  larger source of melt energy in spring), and observed snow at or near the tower (the
+  University of Michigan Biological Station; Pellston's weather station), to tell whether
+  CLM-ML or CLM is closer.
+- **Probes:** `/glade/derecho/scratch/linnia/phase14/umb_diag/` (budgets; 2008-09 with the
+  ground's energy terms, and with `extend_hf`).
+- **Source:** Phase 14 step 14.8 (2026-12-05).
 
 ## 2. Other maintainer decisions pending
 
