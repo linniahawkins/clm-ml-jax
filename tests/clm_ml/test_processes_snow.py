@@ -4,6 +4,8 @@ finite for packs of every size, and derivatives against finite differences (the 
 with CLM's Fortran is in ``tests/fortran_validation/test_golden_snow_layers.py``).
 """
 
+import functools
+
 import jax
 import numpy as np
 
@@ -11,7 +13,7 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
-from clm_ml.processes import snow  # noqa: E402
+from clm_ml.processes import snow, soil  # noqa: E402
 from clm_ml.processes.constants import cpice, cpliq, tfrz  # noqa: E402
 from clm_ml.processes.soil import HFUS  # noqa: E402
 
@@ -395,3 +397,135 @@ def test_snow_water_and_compaction_derivatives_match_finite_differences():
         )  # fmt: skip
 
     _matches_finite_differences(function, jnp.asarray([1.0, 1.0, 1.0, 1.0, 1.0, 0.5]), "snow water")
+
+
+# ---------------------------------------------------------------------------
+# Heat: the column with snow, melting and refreezing
+# ---------------------------------------------------------------------------
+
+
+@functools.lru_cache
+def _soil_column():
+    """A soil column's temperature and thermal properties (computed once, as constants)."""
+    from clm_ml.setup.soil import soil_layers
+
+    z, dz, zi = (jnp.asarray(x) for x in soil_layers())
+    n = z.shape[0]
+    t = 272.0 + 3.0 * jnp.tanh(z)
+    liq = 0.2 * dz * 1000.0
+    ice = 0.05 * dz * 917.0
+    props = soil.soil_thermal_properties(
+        t, liq, ice, 0.0, 0.0, dz, z, zi[1:], jnp.full(n, 0.45), jnp.full(n, 3.0),
+        jnp.full(n, 0.25), jnp.full(n, 2.2e6), 20,
+    )  # fmt: skip
+    return t, props, z, zi[1:]
+
+
+def _heat(layers, gsoi=-20.0, absorbed=5.0, fse=1.0):
+    t, props, z, zi = _soil_column()
+    col = snow.snow_column(layers, fse, t, props.thk, props.cv, z, zi)
+    sources = jnp.where(jnp.arange(col.t.shape[0]) > col.first, absorbed, 0.0)
+    return col, soil.soil_temperature(
+        col.t, col.tk, col.cv, col.z, gsoi, 1800.0, first=col.first, sources=sources
+    )
+
+
+def test_heat_solve_without_snow_is_the_soil_solve():
+    """With no snow layers the column's solve is CLM-ml's soil solve, bit for bit: the
+    twelve empty slots above keep their values and change nothing below."""
+    t, props, z, _ = _soil_column()
+    empty = _pack([], [], [], [], [])
+    col, (t_col, err) = _heat(empty, absorbed=0.0)
+    t_soil, err_soil = soil.soil_temperature(t, props.tk, props.cv, z, -20.0, 1800.0)
+    np.testing.assert_array_equal(np.asarray(t_col[snow.NLEVSNO :]), np.asarray(t_soil))
+    assert float(err) == float(err_soil)
+
+
+def test_heat_solve_with_snow_conserves_energy():
+    """The heat taken up by the levels in use is the ground heat flux plus the heat
+    absorbed below the top level; the slots above the pack are unchanged."""
+    rng = np.random.default_rng(5)
+    for n in (1, 2, 5, 12):
+        layers = _random_pack(rng, n)
+        layers = layers._replace(ice=jnp.maximum(layers.ice, 0.5))
+        col, (t_new, err) = jax.jit(_heat)(layers)
+        assert abs(float(err)) < 1e-8, (n, float(err))
+        first = snow.NLEVSNO - n
+        np.testing.assert_array_equal(np.asarray(t_new[:first]), np.asarray(col.t[:first]))
+
+
+def test_snow_phase_change_conserves_water_and_energy():
+    """Each layer keeps its water; with the heat flux given (no surface feedback) the heat
+    change of the layers plus the latent heat is zero."""
+    rng = np.random.default_rng(6)
+    for trial in range(50):
+        n = int(rng.integers(1, snow.NLEVSNO + 1))
+        layers = _random_pack(rng, n)
+        layers = layers._replace(
+            temperature=jnp.where(SLOT < n, tfrz + jnp.asarray(rng.uniform(-3, 3, 12)), 0.0),
+            liquid=layers.liquid + jnp.where(SLOT < n, 2.0, 0.0),
+        )
+        _, cv = snow.snow_thermal_properties(layers, 1.0)
+        fact = 1800.0 / cv
+        out = snow.snow_phase_change(layers, fact, 1.0, 0.0, 0.0, 1800.0)
+        used = np.asarray(SLOT < n)
+        np.testing.assert_allclose(
+            np.asarray(out.layers.ice + out.layers.liquid)[used],
+            np.asarray(layers.ice + layers.liquid)[used],
+            rtol=1e-13,
+        )
+        heat = float(
+            jnp.sum(jnp.where(SLOT < n, cv * (out.layers.temperature - layers.temperature), 0.0))
+        )
+        assert abs(heat / 1800.0 + float(out.xmf)) < 1e-6 * (1.0 + abs(float(out.xmf)))
+
+
+def test_heat_derivatives_are_finite_and_match_finite_differences():
+    """Through the thermal properties, the column's solve and the phase change: finite
+    derivatives for packs of 0, 1, 2 and 12 layers, and equal to finite differences for a
+    melting pack between events."""
+    rng = np.random.default_rng(7)
+
+    def scalar(fields, n, q):
+        layers = snow.SnowLayers(n, *fields)
+        col, (t_new, _) = _heat(layers, -20.0 * q[0], 5.0 * q[1], q[2])
+        first = col.first
+        snow_t = t_new[: snow.NLEVSNO][::-1]
+        heated = layers._replace(temperature=jnp.where(SLOT < n, snow_t, layers.temperature))
+        _, cv = snow.snow_thermal_properties(heated, q[2])
+        out = snow.snow_phase_change(heated, 1800.0 / cv, q[2], 0.0, 0.1, 1800.0)
+        return (
+            jnp.sum(out.layers.liquid)
+            + out.xmf * 1e-3
+            + jnp.sum(jnp.where(jnp.arange(t_new.shape[0]) >= first, t_new, 0.0)) * 1e-2
+        )
+
+    grad = jax.jit(jax.grad(scalar, argnums=(0, 2)))
+    for n in (0, 1, 2, 12):
+        layers = _random_pack(rng, n)
+        g_fields, g_q = grad(tuple(layers[1:]), layers.n, jnp.asarray([1.0, 1.0, 1.0]))
+        for g in (*g_fields, g_q):
+            assert np.all(np.isfinite(np.asarray(g))), n
+
+    melting = _pack(
+        [0.1, 0.06, 0.03], [25.0, 12.0, 5.0], [1.0, 0.5, 0.0], [tfrz, tfrz, tfrz - 0.5],
+        [300.0, 200.0, 80.0],
+    )  # fmt: skip
+
+    def function(q):
+        layers = _fields_scaled(melting, q)
+        col, (t_new, _) = _heat(layers, 60.0, 10.0, q[5])
+        heated = layers._replace(
+            temperature=jnp.where(SLOT < layers.n, t_new[: snow.NLEVSNO][::-1], 0.0)
+        )
+        _, cv = snow.snow_thermal_properties(heated, q[5])
+        out = snow.snow_phase_change(heated, 1800.0 / cv, q[5], 0.0, 0.1, 1800.0)
+        return jnp.concatenate(
+            [
+                _outputs(out.layers),
+                jnp.where(jnp.arange(t_new.shape[0]) >= col.first, t_new, 0.0),
+                jnp.stack([out.xmf, out.qflx_snomelt]),
+            ]
+        )
+
+    _matches_finite_differences(function, jnp.asarray([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]), "heat")

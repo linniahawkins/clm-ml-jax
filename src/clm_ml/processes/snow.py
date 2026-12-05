@@ -973,3 +973,248 @@ def snow_compaction(
     xs = (in_use, layers.dz, layers.ice, layers.liquid, layers.temperature, frac_iceold, imelt)
     _, dz = jax.lax.scan(layer, (zero, zero, jnp.ones((), bool)), tuple(x[::-1] for x in xs))
     return dz[::-1]
+
+
+# ---------------------------------------------------------------------------
+# Heat: thermal properties, the column with snow, freezing and melting
+# ---------------------------------------------------------------------------
+
+#: Smallest heat capacity of a snow layer (J m⁻² K⁻¹), CLM's ``thin_sfclayer``.
+THIN_SFCLAYER = 1.0e-6
+
+
+def _single(x: float) -> float:
+    """A constant that CLM writes without a kind: a single-precision number."""
+    return float(np.float32(x))
+
+
+def snow_thermal_properties(layers: SnowLayers, frac_sno_eff) -> tuple[Array, Array]:
+    """Thermal conductivity (Sturm et al. 1997, W m⁻¹ K⁻¹) and heat capacity (J m⁻² K⁻¹, at
+    least ``THIN_SFCLAYER``) of each snow slot, from the bulk density of its water over the
+    covered fraction of its thickness. Slots not in use get finite values.
+
+    Fortran reference: CTSM SoilTemperatureMod.F90::SoilThermProp (snow layers,
+    ``snow_thermal_cond_method = 'Sturm1997'``; its constants are single precision).
+
+    Returns:
+        ``(thk, cv)``, each ``(slot,)``.
+    """
+    in_use = SLOTS < layers.n
+    depth = frac_sno_eff * layers.dz
+    bw = (layers.ice + layers.liquid) / jnp.where(in_use & (depth > 0.0), depth, 1.0)
+    rho = bw / 1000.0
+    thk = jnp.where(
+        bw <= 156.0,
+        _single(0.023) + _single(0.234) * rho,
+        _single(0.138) - _single(1.01) * rho + (_single(3.233) * (rho * rho)),
+    )
+    fse = jnp.where(frac_sno_eff > 0.0, frac_sno_eff, 1.0)
+    cv = jnp.where(
+        frac_sno_eff > 0.0,
+        jnp.maximum(THIN_SFCLAYER, (cpliq * layers.liquid + cpice * layers.ice) / fse),
+        THIN_SFCLAYER,
+    )
+    return thk, jnp.where(in_use, cv, THIN_SFCLAYER)
+
+
+def snow_node_depths(layers: SnowLayers) -> tuple[Array, Array]:
+    """Depth of each snow slot's middle and of its top interface (m, negative: above the
+    soil surface), from the thicknesses, as CLM builds them from the ground up.
+
+    Fortran reference: CTSM SnowHydrologyMod.F90::CombineSnowLayers (the layer depths).
+    """
+
+    def up(zi_bottom, dz):
+        z = zi_bottom - 0.5 * dz
+        return zi_bottom - dz, (z, zi_bottom - dz)
+
+    _, (z, zi_top) = jax.lax.scan(up, jnp.zeros((), layers.dz.dtype), layers.dz)
+    return z, zi_top
+
+
+class SnowColumn(NamedTuple):
+    """The snow slots above the soil levels in CLM's order: the 12 slots from the highest
+    down (slot ``11 - i`` at row ``i``), then the soil levels."""
+
+    first: Array  # () row of the top layer in use (12 - n)
+    thk: Array  # (row,) thermal conductivity, W m-1 K-1
+    tk: Array  # (row,) conductivity at the interface below each row; 0 at the bottom
+    cv: Array  # (row,) heat capacity, J m-2 K-1
+    z: Array  # (row,) depth of the middle, m
+    t: Array  # (row,) temperature, K
+
+
+def snow_column(
+    layers: SnowLayers,
+    frac_sno_eff,
+    t_soil: Array,
+    thk_soil: Array,
+    cv_soil: Array,
+    z_soil,
+    zi_soil,
+) -> SnowColumn:
+    """The column of the heat solve with snow: snow slots above soil levels, with the
+    conductivity at each interface between two rows (CLM's harmonic form between their
+    middles; the interface below the bottom snow layer is the soil surface).
+
+    Fortran reference: CTSM SoilTemperatureMod.F90::SoilThermProp (``tk`` of the snow and
+    soil levels).
+
+    Args:
+        layers: the pack; frac_sno_eff: the covered fraction.
+        t_soil, thk_soil, cv_soil: ``(n_levels,)`` the soil levels' temperature,
+            conductivity and heat capacity (:func:`clm_ml.processes.soil.soil_thermal_properties`).
+        z_soil, zi_soil: ``(n_levels,)`` depth of each soil level's middle and bottom (m).
+    """
+    thk_snow, cv_snow = snow_thermal_properties(layers, frac_sno_eff)
+    z_snow, zi_snow_top = snow_node_depths(layers)
+    in_use = SLOTS < layers.n
+    first = (NLEVSNO - layers.n).astype(jnp.int32)
+    # rows from the top: slot 11 .. 0, then the soil levels
+    thk = jnp.concatenate([jnp.where(in_use, thk_snow, 1.0)[::-1], thk_soil])
+    cv = jnp.concatenate([cv_snow[::-1], cv_soil])
+    z = jnp.concatenate([z_snow[::-1], z_soil])
+    # bottom interface of each row: of slot s, the top of slot s - 1 (0 for the bottom slot)
+    zi_snow_bottom = jnp.concatenate([jnp.zeros(1, z_snow.dtype), zi_snow_top[:-1]])
+    zi = jnp.concatenate([zi_snow_bottom[::-1], zi_soil])
+    t = jnp.concatenate([jnp.where(in_use, layers.temperature, tfrz)[::-1], t_soil])
+    rows = jnp.arange(thk.shape[0])
+    thk_j, thk_jp1, z_j, z_jp1, zi_j = thk[:-1], thk[1:], z[:-1], z[1:], zi[:-1]
+    used = rows[:-1] >= first
+    denom = thk_j * (z_jp1 - zi_j) + thk_jp1 * (zi_j - z_j)
+    denom = jnp.where(used & (denom != 0.0), denom, 1.0)
+    tk = jnp.where(used, thk_j * thk_jp1 * (z_jp1 - z_j) / denom, 0.0)
+    tk = jnp.concatenate([tk, jnp.zeros(1, tk.dtype)])
+    return SnowColumn(first, thk, tk, cv, z, t)
+
+
+class SnowPhaseChange(NamedTuple):
+    layers: SnowLayers
+    xmf: Array  # () latent heat taken up by melting less that freed by freezing, W m-2
+    qflx_snomelt: Array  # () melt, mm s-1
+    qflx_snofrz: Array  # () refreezing, mm s-1
+    snomelt_accum: Array  # () melt accumulated since the snow fell, m
+    imelt: Array  # (slot,) 1 where a layer melted, 2 where it froze, 0 elsewhere
+
+
+def snow_phase_change(
+    layers: SnowLayers, fact: Array, frac_sno_eff, dhsdT, snomelt_accum, dtime
+) -> SnowPhaseChange:
+    """Melting and refreezing in each snow layer after the temperature solution.
+
+    A layer above freezing that holds ice, or below freezing that holds liquid water, is put
+    at the freezing point; the heat this frees or lacks (per covered area, ``-(tfrz - T) /
+    fact``; for the top layer with the surface feedback ``dhsdT``) melts ice or freezes
+    liquid water, at most what there is. Heat left over moves the temperature again; a
+    layer that still holds both ice and liquid water stays at the freezing point.
+
+    Fortran reference: CTSM SoilTemperatureMod.F90::Phasechange_beta (the snow layers).
+
+    Args:
+        layers: the pack after the temperature solution.
+        fact: (slot,) the step over the heat capacity (K m² W⁻¹).
+        frac_sno_eff: covered fraction; dhsdT: the derivative of the surface heat flux with
+            respect to the top layer's temperature (W m⁻² K⁻¹; 0 where the flux is given).
+        snomelt_accum: melt accumulated since the snow fell (m); dtime: model step (s).
+    """
+    in_use = SLOTS < layers.n
+    top = in_use & (SLOTS == layers.n - 1)
+    t0, wice0, wliq0 = layers.temperature, layers.ice, layers.liquid
+    wmass0 = wice0 + wliq0 + 0.0
+    melting = in_use & (wice0 > 0.0) & (t0 > tfrz)
+    t = jnp.where(melting, tfrz, t0)
+    freezing = in_use & (wliq0 > 0.0) & (t < tfrz)
+    flagged = melting | freezing
+    tinc = jnp.where(freezing, tfrz - t0, jnp.where(melting, tfrz - t0, 0.0))
+    t = jnp.where(flagged, tfrz, t)
+    imelt = jnp.where(freezing, 2, jnp.where(melting, 1, 0))
+
+    fact_safe = jnp.where(in_use, fact, 1.0)
+    hm = jnp.where(
+        top,
+        frac_sno_eff * (dhsdT * tinc - tinc / fact_safe),
+        -frac_sno_eff * (tinc / fact_safe),
+    )
+    hm = jnp.where(flagged, hm, 0.0)
+    wrong = ((imelt == 1) & (hm < 0.0)) | ((imelt == 2) & (hm > 0.0))
+    hm = jnp.where(wrong, 0.0, hm)
+    imelt = jnp.where(wrong, 0, imelt)
+    changing = (imelt > 0) & (jnp.abs(hm) > 0.0)
+    xm = jnp.where(changing, hm * dtime / HFUS, 0.0)
+    ice = jnp.where(
+        changing & (xm > 0.0),
+        jnp.maximum(0.0, wice0 - xm),
+        jnp.where(changing & (xm < 0.0), jnp.minimum(wmass0, wice0 - xm), wice0),
+    )
+    heatr = jnp.where(changing, hm - HFUS * (wice0 - ice) / dtime, 0.0)
+    liq = jnp.where(changing, jnp.maximum(0.0, wmass0 - ice - 0.0), wliq0)
+    fse_safe = jnp.where(frac_sno_eff > 0.0, frac_sno_eff, 1.0)
+    warm_top = t + (fact_safe / fse_safe) * heatr / (1.0 - fact_safe * dhsdT)
+    warm = jnp.where(frac_sno_eff > 0.0, t + (fact_safe / fse_safe) * heatr, t)
+    moved = changing & (jnp.abs(heatr) > 0.0)
+    t = jnp.where(moved, jnp.where(top, warm_top, warm), t)
+    t = jnp.where(moved & (liq * ice > 0.0), tfrz, t)
+
+    latent = jnp.where(changing, HFUS * (wice0 - ice) / dtime, 0.0)
+    melt = jnp.where(changing & (imelt == 1), jnp.maximum(0.0, wice0 - ice) / dtime, 0.0)
+    frz = jnp.where(changing & (imelt == 2), jnp.maximum(0.0, ice - wice0) / dtime, 0.0)
+
+    # Sums over the layers from the top down, as CLM's loop
+    def add(carry, x):
+        xmf, qm, qf, accum = carry
+        use, lat, m, f = x
+        return (
+            jnp.where(use, xmf + lat, xmf),
+            jnp.where(use, qm + m, qm),
+            jnp.where(use, qf + f, qf),
+            jnp.where(use, accum + m * dtime * 1.0e-3, accum),
+        ), None
+
+    zero = jnp.zeros((), t.dtype)
+    flips = tuple(x[::-1] for x in (changing, latent, melt, frz))
+    (xmf, qm, qf, accum), _ = jax.lax.scan(
+        add, (zero, zero, zero, jnp.asarray(snomelt_accum, t.dtype)), flips
+    )
+    return SnowPhaseChange(
+        layers._replace(temperature=t, ice=ice, liquid=liq), xmf, qm, qf, accum, imelt
+    )
+
+
+class SnowVaporFluxes(NamedTuple):
+    qflx_liqevap_from_top_layer: Array  # () mm s-1
+    qflx_solidevap_from_top_layer: Array  # () mm s-1
+    qflx_liqdew_to_top_layer: Array  # () mm s-1
+    qflx_soliddew_to_top_layer: Array  # () mm s-1
+    qflx_ev_snow: Array  # () vapour flux of the snow after the limit, mm s-1
+    unmet: Array  # () vapour flux the snow could not give, mm s-1 (its latent heat
+    #               becomes sensible heat in CLM)
+
+
+def snow_vapor_fluxes(qflx_ev_snow, h2osoi_liq_top, h2osoi_ice_top, t_grnd, frac_sno_eff, dtime):
+    """The water vapour flux of the snow (mm s⁻¹, positive to the air) divided between the
+    top snow layer's liquid water and ice in their proportion, or as frost (ground below
+    freezing) or dew; evaporation is at most the top layer's water in the step (CTSM 5.4:
+    then all of that water leaves and the rest of the demand is not met).
+
+    Fortran reference: CTSM SoilFluxesMod.F90::SoilFluxes (a column with snow layers).
+    """
+    upward = qflx_ev_snow >= 0.0
+    water = h2osoi_liq_top + h2osoi_ice_top
+    wet = water > 0.0
+    liquid = jnp.where(
+        wet, jnp.maximum(qflx_ev_snow * (h2osoi_liq_top / jnp.where(wet, water, 1.0)), 0.0), 0.0
+    )
+    liqevap = jnp.where(upward, liquid, 0.0)
+    solidevap = jnp.where(upward, qflx_ev_snow - liquid, 0.0)
+    cold = t_grnd < tfrz
+    soliddew = jnp.where(~upward & cold, jnp.abs(qflx_ev_snow), 0.0)
+    liqdew = jnp.where(~upward & ~cold, jnp.abs(qflx_ev_snow), 0.0)
+
+    fse = jnp.where(frac_sno_eff > 0.0, frac_sno_eff, 1.0)
+    limit = water / (fse * dtime)
+    limited = qflx_ev_snow > limit
+    unmet = jnp.where(limited, qflx_ev_snow - limit, 0.0)
+    liqevap = jnp.where(limited, jnp.maximum(h2osoi_liq_top / (fse * dtime), 0.0), liqevap)
+    solidevap = jnp.where(limited, jnp.maximum(h2osoi_ice_top / (fse * dtime), 0.0), solidevap)
+    ev = jnp.where(limited, limit, qflx_ev_snow)
+    return SnowVaporFluxes(liqevap, solidevap, liqdew, soliddew, ev, unmet)

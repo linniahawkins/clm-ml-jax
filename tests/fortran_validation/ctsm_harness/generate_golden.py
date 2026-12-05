@@ -1879,6 +1879,206 @@ def snow_compaction_cases() -> list[dict]:
     return cases
 
 
+HARNESS_WATSAT = 0.45  # HarnessColumnMod's soil
+
+
+def _snow_heat_pack(rng, n: int):
+    """``n`` layers from the top down for the heat drivers: dry and cold, wet at freezing,
+    or warmed or cooled past freezing by the temperature solution (to melt or refreeze)."""
+    dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+    kind = rng.integers(4, size=n)
+    t = np.where(kind == 0, t, np.where(kind == 1, TFRZ, t))
+    t = np.where(kind == 2, TFRZ + rng.uniform(0.0, 3.0, n), t)  # warmed: melts if ice
+    t = np.where(kind == 3, TFRZ - rng.uniform(0.0, 3.0, n), t)  # cooled: refreezes liquid
+    liq = np.where((kind == 3) & (rng.random(n) < 0.7), dz * rng.uniform(1.0, 60.0, n), liq)
+    ice = np.where(rng.random(n) < 0.05, 0.0, ice)  # a layer without ice
+    return dz, ice, liq, t
+
+
+def _soil_heat_levels(rng):
+    t = _temperature_profile(rng)
+    liq, ice = _frozen_water(rng, np.full(NLEVSOI, HARNESS_WATSAT), t)
+    return t, liq, ice
+
+
+def snow_therm_prop_cases() -> list[dict]:
+    """Thermal properties with snow layers: packs of 0 to 12 layers, densities from 30 to
+    550 kg/m3 (both sides of Sturm's 156 kg/m3), covered fractions of 1 and below; soil
+    levels frozen, thawed and mixed."""
+    rng = np.random.default_rng(SEED + 309)
+    cases = []
+    for i in range(400):
+        n = int(rng.integers(0, NLEVSNO + 1))
+        dz, ice, liq, t = _snow_heat_pack(rng, n)
+        ts, ls, is_ = _soil_heat_levels(rng)
+        cases.append(
+            {
+                "snl": -n,
+                "frac_sno_eff": _frac_sno_eff(rng),
+                "h2osfc": float(rng.choice([0.0, rng.uniform(0.0, 50.0)])),
+                "dz": _snow_levels(dz, n),
+                "t_soisno": _snow_levels(t, n) + [float(v) for v in ts],
+                "h2osoi_liq": _snow_levels(liq, n) + [float(v) for v in ls],
+                "h2osoi_ice": _snow_levels(ice, n) + [float(v) for v in is_],
+            }
+        )
+    return cases
+
+
+def snow_phase_change_cases() -> list[dict]:
+    """The phase change with snow layers: layers that melt in part or wholly, refreeze in
+    part or wholly, or are left; the top layer with and without a surface feedback
+    (``dhsdT``); covered fractions of 1 and below and a pond beside the snow; the soil
+    levels under the snow freezing and thawing; the factor ``fact`` from the layers' heat
+    capacity times 0.2 to 5 (small and large heat left over)."""
+    rng = np.random.default_rng(SEED + 310)
+    cases = []
+    for i in range(500):
+        n = int(rng.integers(0, NLEVSNO + 1)) if i % 8 else int(rng.integers(1, 3))
+        dz, ice, liq, t = _snow_heat_pack(rng, n)
+        ts, ls, is_ = _soil_heat_levels(rng)
+        dtime = STEPS[i % 2]
+        fse = _frac_sno_eff(rng)
+        cv_snow = np.maximum(1e-6, (4188.0 * liq + 2117.27 * ice) / fse)
+        fact_snow = dtime / cv_snow * _log_uniform(rng, 0.2, 5.0, n)
+        cv_soil = 2.2e6 * (1.0 - HARNESS_WATSAT) * DZ + 2117.27 * is_ + 4188.0 * ls
+        fact_soil = dtime / cv_soil * _log_uniform(rng, 0.5, 2.0, NLEVSOI)
+        cases.append(
+            {
+                "snl": -n,
+                "dtime": dtime,
+                "dhsdT": float(rng.choice([0.0, rng.uniform(-40.0, 0.0)])),
+                "frac_sno_eff": fse,
+                "frac_h2osfc": float(
+                    rng.choice([0.0, 0.0, rng.uniform(0.0, min(0.3, 1.0 - fse + 0.3))])
+                ),
+                "snomelt_accum": float(rng.uniform(0.0, 0.3)),
+                "dz": _snow_levels(dz, n),
+                "t_soisno": _snow_levels(t, n) + [float(v) for v in ts],
+                "h2osoi_liq": _snow_levels(liq, n) + [float(v) for v in ls],
+                "h2osoi_ice": _snow_levels(ice, n) + [float(v) for v in is_],
+                "fact": _snow_levels(fact_snow, n) + [float(v) for v in fact_soil],
+            }
+        )
+    return cases
+
+
+def snow_evaporation_split_cases() -> list[dict]:
+    """The vapour flux of a column with snow layers: evaporation, sublimation, dew and
+    frost; demand below and above the top layer's water (CTSM 5.4's limit), a top layer
+    without liquid or without ice; covered fractions of 1 and below."""
+    rng = np.random.default_rng(SEED + 311)
+    cases = []
+    for i in range(N_RANDOM):
+        dtime = STEPS[i % 2]
+        liq = float(rng.choice([0.0, rng.uniform(0.0, 5.0)]))
+        ice = float(rng.choice([0.0, rng.uniform(0.0, 20.0)]))
+        fse = _frac_sno_eff(rng)
+        limit = (ice + liq) / (fse * dtime)
+        ev = float(rng.choice([-1.0, 1.0]) * max(limit, 1e-6) * rng.uniform(0.0, 2.0))
+        cases.append(
+            {
+                "dtime": dtime,
+                "qflx_ev_snow": ev,
+                "qflx_evap_soi": ev * fse,
+                "h2osoi_liq_top": liq,
+                "h2osoi_ice_top": ice,
+                "t_grnd": float(rng.uniform(TFRZ - 10.0, TFRZ + 3.0)),
+                "frac_sno_eff": fse,
+                "htvp": float(rng.choice([2.501e6, 2.8347e6])),
+            }
+        )
+    return cases
+
+
+SEQUENCE_STEPS = 240  # the sequence driver's longest run (max_steps)
+
+
+def snow_sequence_cases() -> list[dict]:
+    """Snow over days, CLM's routines in CLM's order: accumulation on bare ground in the
+    cold, a pack growing to many layers, rain on snow, a pack cooled and warmed by the day
+    (melt by day, refreezing at night), spring melt down to bare ground, sublimation and
+    frost; light to heavy snowfall, calm to windy. The temperature solution is stood for by
+    a relaxation of each level toward a given temperature (``kappa`` of the step)."""
+    rng = np.random.default_rng(SEED + 312)
+    cases = []
+    kinds = ("accumulate", "deep", "rain", "diurnal", "spring", "dry")
+    for i in range(24):
+        kind = kinds[i % len(kinds)]
+        dtime = STEPS[i % 2]
+        nsteps = (
+            int(rng.integers(120, SEQUENCE_STEPS + 1))
+            if dtime == 1800
+            else int(rng.integers(60, 121))
+        )
+        hours = np.arange(SEQUENCE_STEPS) * dtime / 3600.0
+        day = np.sin(2.0 * np.pi * (hours - 9.0) / 24.0)
+        if kind in ("accumulate", "deep", "dry"):
+            n = 0 if kind == "accumulate" else int(rng.integers(3, NLEVSNO + 1))
+            target = TFRZ - rng.uniform(3.0, 15.0) + rng.uniform(1.0, 5.0) * day
+        elif kind == "rain":
+            n = int(rng.integers(2, 8))
+            target = TFRZ + rng.uniform(-1.0, 1.5) + 1.0 * day
+        elif kind == "diurnal":
+            n = int(rng.integers(2, 10))
+            target = TFRZ - 1.0 + rng.uniform(3.0, 8.0) * day
+        else:  # spring
+            n = int(rng.integers(2, 6))
+            target = TFRZ + rng.uniform(1.0, 4.0) + 3.0 * day + hours * 0.02
+        snowing = rng.random(SEQUENCE_STEPS) < (0.5 if kind in ("accumulate", "deep") else 0.1)
+        snowfall = np.where(snowing, _log_uniform(rng, 1e-5, 2e-3, SEQUENCE_STEPS), 0.0)
+        if kind in ("spring", "rain"):
+            snowfall = snowfall * 0.2
+        raining = rng.random(SEQUENCE_STEPS) < (0.4 if kind == "rain" else 0.05)
+        rain = np.where(
+            raining & (target > TFRZ - 1.0), rng.uniform(0.0, 2e-3, SEQUENCE_STEPS), 0.0
+        )
+        evap = np.where(day > 0.0, 1.0, -0.3) * rng.uniform(0.0, 3e-5, SEQUENCE_STEPS)
+        if kind == "dry":
+            evap = np.abs(evap) * 3.0
+        if n:
+            dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+            dz = np.maximum(dz, SNOW_DZMIN[:n] * 1.2)
+            rho = rng.uniform(80.0, 400.0, n)
+            ice, liq = rho * dz, np.zeros(n)
+            t = np.minimum(t, TFRZ - 0.5)
+            pack = {
+                "h2osno_no_layers": 0.0,
+                "snow_depth": float(np.sum(dz)),
+                "frac_sno": 1.0,
+                "int_snow": float(np.sum(ice) * rng.uniform(1.0, 2.0)),
+            }
+        else:
+            dz = ice = liq = t = rds = np.zeros(0)
+            pack = {"h2osno_no_layers": 0.0, "snow_depth": 0.0, "frac_sno": 0.0, "int_snow": 0.0}
+        ts = np.minimum(_temperature_profile(rng), TFRZ + 3.0)
+        ls, is_ = _frozen_water(rng, np.full(NLEVSOI, HARNESS_WATSAT), ts)
+        z = Z
+        kappa = np.concatenate([np.full(NLEVSNO, 0.25), 0.15 * np.exp(-z / 0.3)])
+        cases.append(
+            {
+                "snl": -n,
+                "dtime": dtime,
+                "nsteps": nsteps,
+                **pack,
+                "snomelt_accum": 0.0,
+                "n_melt": float(200.0 / max(10.0, rng.uniform(0.0, 100.0))),
+                **_pack_levels((dz, ice, liq, t, rds), n),
+                "t_soil": [float(v) for v in ts],
+                "liq_soil": [float(v) for v in ls],
+                "ice_soil": [float(v) for v in is_],
+                "kappa": [float(v) for v in kappa],
+                "qflx_snow_grnd": [float(v) for v in snowfall],
+                "qflx_liq_grnd": [float(v) for v in rain],
+                "forc_t": [float(v) for v in target + rng.uniform(-1.0, 1.0, SEQUENCE_STEPS)],
+                "forc_wind": [float(v) for v in rng.uniform(0.0, 12.0, SEQUENCE_STEPS)],
+                "qflx_evap": [float(v) for v in evap],
+                "t_target": [float(v) for v in target],
+            }
+        )
+    return cases
+
+
 class Routine(NamedTuple):
     fortran: str  # Module.F90::Subroutine
     cases: Callable[[], list[dict]]
@@ -1971,6 +2171,28 @@ ROUTINES = {
     ),
     "snow_water": Routine("SnowHydrologyMod.F90::SnowWater", snow_water_cases),
     "snow_compaction": Routine("SnowHydrologyMod.F90::SnowCompaction", snow_compaction_cases),
+    "snow_therm_prop": Routine(
+        "SoilTemperatureMod.F90::SoilThermProp (snow layers)",
+        snow_therm_prop_cases,
+        "test_SoilTemperatureMod_SoilThermProp_snow.json",
+    ),
+    "snow_phase_change": Routine(
+        "SoilTemperatureMod.F90::Phasechange_beta (snow layers)",
+        snow_phase_change_cases,
+        "test_SoilTemperatureMod_Phasechange_beta_snow.json",
+    ),
+    "snow_evaporation_split": Routine(
+        "SoilFluxesMod.F90::SoilFluxes (statements copied; snow layers)",
+        snow_evaporation_split_cases,
+        "test_SoilFluxesMod_evaporation_split_snow.json",
+    ),
+    "snow_sequence": Routine(
+        "clm_driver.F90: SnowHydrologyMod.F90 (new snow to ZeroEmptySnowLayers), "
+        "SoilTemperatureMod.F90::SoilThermProp and Phasechange_beta, SoilFluxesMod.F90 "
+        "(statements copied) (a column with snow over many steps, in CLM's order)",
+        snow_sequence_cases,
+        "test_SnowHydrology_sequence.json",
+    ),
     "hydrology_sequence": Routine(
         "clm_driver.F90, HydrologyNoDrainageMod.F90::HydrologyNoDrainage, "
         "HydrologyDrainageMod.F90::HydrologyDrainage (the soil hydrology routines, in order)",
