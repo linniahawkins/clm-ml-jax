@@ -2079,6 +2079,128 @@ def snow_sequence_cases() -> list[dict]:
     return cases
 
 
+def write_snicar_tables(path: Path) -> None:
+    """SNICAR's tables for the harness's albedo drivers, from the model's copy of CLM's
+    files (``clm_ml/data/snicar.nc``), in the order and layout the drivers read them."""
+    import netCDF4
+
+    data = Path(__file__).resolve().parents[3] / "src" / "clm_ml" / "data" / "snicar.nc"
+    names = (
+        "flx_wgt_dir5_mlw", "flx_wgt_dif5_mlw", "ss_alb_ice_pic16_dir_mlw",
+        "ss_alb_ice_pic16_dif_mlw", "ext_cff_mss_ice_pic16_dir_mlw",
+        "ext_cff_mss_ice_pic16_dif_mlw", "tau", "kappa", "drdsdt0",
+    )  # fmt: skip
+    with netCDF4.Dataset(data) as ds, open(path, "w") as f:
+        for name in names:
+            values = np.asarray(ds[name][:], dtype=np.float64).ravel()  # Fortran's layout
+            f.write(f"{name} {values.size}\n")
+            f.write("\n".join(repr(float(v)) for v in values) + "\n")
+
+
+def _snicar_pack(rng, n: int):
+    """``n`` layers from the top down for SNICAR: water, liquid and integer grain radii."""
+    ice = _log_uniform(rng, 0.5, 80.0, n)
+    liq = np.where(rng.random(n) < 0.3, rng.uniform(0.0, 5.0, n), 0.0)
+    rds = rng.integers(30, 1501, n)
+    rds = np.where(rng.random(n) < 0.3, rng.integers(54, 200, n), rds)
+    return ice, liq, rds
+
+
+def snow_snicar_cases() -> list[dict]:
+    """SNICAR-AD: packs of 1 to 12 layers (light to heavy, wet and dry, fine to coarse
+    grains: 30 to 1500 um), snow without layers (one layer of the smallest grains), sun from
+    near the horizon (below 15 degrees, the near-infrared correction) to overhead, direct
+    and diffuse light, dark to bright ground below; too little snow (the ground's albedo)."""
+    rng = np.random.default_rng(SEED + 313)
+    cases = []
+    for i in range(400):
+        n = int(rng.integers(0, NLEVSNO + 1))
+        ice, liq, rds = _snicar_pack(rng, n)
+        total = float(np.sum(ice) + np.sum(liq)) if n else float(rng.uniform(0.01, 10.0))
+        if i % 50 == 7:
+            n, ice, liq, rds, total = 0, np.zeros(0), np.zeros(0), np.zeros(0, int), 1e-31
+        cases.append(
+            {
+                "snl": -n,
+                "flg_slr": 1 + i % 2,
+                "coszen": float(rng.choice([rng.uniform(0.02, 0.2588), rng.uniform(0.2588, 1.0)])),
+                "h2osno_total": total,
+                "albsfc": [float(v) for v in rng.uniform(0.05, 0.4, 2)],
+                "h2osoi_liq": _snow_levels(liq, n),
+                "h2osoi_ice": _snow_levels(ice, n),
+                "snw_rds": [int(v) for v in _snow_levels(rds, n)],
+            }
+        )
+    return cases
+
+
+def snow_ground_albedo_cases() -> list[dict]:
+    """The ground's albedo with snow and the sunlight absorbed in each layer: covered
+    fractions from small to 1, packs of 0 to 12 layers shallower and deeper than 10 cm (CLM's
+    rule for shallow snow), direct and diffuse light reaching the ground."""
+    rng = np.random.default_rng(SEED + 314)
+    cases = []
+    for i in range(300):
+        n = int(rng.integers(0, NLEVSNO + 1))
+        ice, liq, rds = _snicar_pack(rng, n)
+        total = float(np.sum(ice) + np.sum(liq)) if n else float(rng.uniform(0.01, 10.0))
+        soil = rng.uniform(0.05, 0.35, 2)
+        cases.append(
+            {
+                "snl": -n,
+                "coszen": float(rng.uniform(0.05, 1.0)),
+                "h2osno_total": total,
+                "frac_sno": float(rng.choice([1.0, rng.uniform(0.05, 1.0)])),
+                "snow_depth": float(rng.choice([rng.uniform(0.01, 0.1), rng.uniform(0.1, 2.0)])),
+                "albsod": [float(v) for v in soil],
+                "albsoi": [float(v) for v in soil * rng.uniform(0.9, 1.1, 2)],
+                "h2osoi_liq": _snow_levels(liq, n),
+                "h2osoi_ice": _snow_levels(ice, n),
+                "snw_rds": [int(v) for v in _snow_levels(rds, n)],
+                "trd": [float(v) for v in rng.uniform(0.0, 400.0, 2)],
+                "tri": [float(v) for v in rng.uniform(0.0, 150.0, 2)],
+            }
+        )
+    return cases
+
+
+def snow_grain_growth_cases() -> list[dict]:
+    """Grain growth: packs of 1 to 12 layers (and none: snow without layers), cold to
+    melting, steep and gentle temperature gradients, light to dense snow (both ends of the
+    table), wet layers, new snow on the top layer and refreezing (also more than the layer
+    holds: CLM's renormalization), warm and cold air for the fresh radius."""
+    rng = np.random.default_rng(SEED + 315)
+    cases = []
+    for i in range(400):
+        n = int(rng.integers(0, NLEVSNO + 1)) if i % 10 else 0
+        dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+        if n:
+            t = np.where(rng.random(n) < 0.2, rng.uniform(200.0, 230.0, n), t)
+            ice = np.maximum(ice, 0.05)
+        water = ice + liq
+        frz = np.where(rng.random(n) < 0.3, water / STEPS[i % 2] * rng.uniform(0.0, 1.2, n), 0.0)
+        cases.append(
+            {
+                "snl": -n,
+                "dtime": STEPS[i % 2],
+                "frac_sno_eff": _frac_sno_eff(rng),
+                "qflx_snow_grnd": float(rng.choice([0.0, rng.uniform(0.0, 2e-3)])),
+                "forc_t": float(rng.uniform(TFRZ - 40.0, TFRZ + 5.0)),
+                "h2osno_no_layers": (
+                    float(rng.choice([0.0, rng.uniform(0.0, 5.0)])) if n == 0 else 0.0
+                ),
+                "t_soil_top": float(rng.uniform(TFRZ - 10.0, TFRZ + 5.0)),
+                "dz": _snow_levels(dz, n),
+                "h2osoi_ice": _snow_levels(ice, n),
+                "h2osoi_liq": _snow_levels(liq, n),
+                "t_soisno": _snow_levels(t, n),
+                "snw_rds": _snow_levels(rds, n),
+                "qflx_snofrz_lyr": _snow_levels(frz, n),
+            }
+        )
+    return cases
+
+
 class Routine(NamedTuple):
     fortran: str  # Module.F90::Subroutine
     cases: Callable[[], list[dict]]
@@ -2193,6 +2315,14 @@ ROUTINES = {
         snow_sequence_cases,
         "test_SnowHydrology_sequence.json",
     ),
+    "snow_snicar": Routine("SnowSnicarMod.F90::SNICAR_RT", snow_snicar_cases),
+    "snow_ground_albedo": Routine(
+        "SnowSnicarMod.F90::SNICAR_RT, SurfaceAlbedoMod.F90::SurfaceAlbedo and "
+        "SurfaceRadiationMod.F90::SurfaceRadiation (the ground with snow; statements copied)",
+        snow_ground_albedo_cases,
+        "test_SurfaceAlbedo_snow.json",
+    ),
+    "snow_grain_growth": Routine("SnowSnicarMod.F90::SnowAge_grain", snow_grain_growth_cases),
     "hydrology_sequence": Routine(
         "clm_driver.F90, HydrologyNoDrainageMod.F90::HydrologyNoDrainage, "
         "HydrologyDrainageMod.F90::HydrologyDrainage (the soil hydrology routines, in order)",
@@ -2292,6 +2422,7 @@ def main() -> None:
         write_cases(work / "cases" / f"{name}.nml", cases[name])
         (work / "out" / f"{name}.out").unlink(missing_ok=True)
 
+    write_snicar_tables(work / "cases" / "snicar_tables.txt")
     build(args.ctsm.resolve(), work, only_harness=True)
 
     for name in args.routines:

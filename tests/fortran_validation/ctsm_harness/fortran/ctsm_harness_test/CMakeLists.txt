@@ -8,7 +8,8 @@ set (pfunit_sources
   test_frozen_sequence.pf
   test_excess_ice.pf
   test_snow_layers.pf
-  test_snow_heat.pf)
+  test_snow_heat.pf
+  test_snow_albedo.pf)
 
 # Sources of the harness that are not tests. HarnessPathsMod.F90 is written by build.py.
 set (extra_sources

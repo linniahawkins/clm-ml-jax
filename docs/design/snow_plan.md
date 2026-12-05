@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1-14.4 done (section 13; decisions 193-195).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.5 done (section 13; decisions 193-195).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -613,4 +613,29 @@ soil's phase change knows the snow above it (its top level is then not the surfa
 - **Decision 190** (built as decision 195): the ground's own latent heat in the canopy's
   solution and the pore humidity from liquid water plus ice, with freeze and thaw only.
   Runs without freezing are bit for bit unchanged.
+
+**Step 14.5 (2026-12-04), radiation.** `processes/snow_albedo.py`: SNICAR-AD as CTSM 5.4
+(`clm6_0`: five bands, hexagonal plates, mid-latitude winter spectrum; clean snow), the
+ground's albedo with snow and the shares of the absorbed sunlight in each layer weighted
+as CLM weights them without subgrid fluxes, the sunlight absorbed per layer with CLM's
+rules for shallow snow, grain growth (`SnowAge_grain`) and the fresh-snow radius;
+`io/snicar.py` and `clm_ml/data/snicar.nc`: the parts of CLM's two SNICAR files the model
+reads (0.3 MB, values unchanged). Decision 191's rule: CLM's rounded table lookups forward,
+the derivative from the table's slope between neighbouring rows (`derivative="interpolated"`),
+or zero (`"exact"`); also for the grain radius in the low-sun correction.
+- **Equal to CTSM 5.4's Fortran** (new driver file `test_snow_albedo.pf`; the tables written
+  from the model's copy): SNICAR for 400 cases (0 to 12 layers, 30 to 1500 µm grains, low
+  and high sun, direct and diffuse, too little snow), the ground's albedo and the absorbed
+  sunlight per layer for 300 cases (covered fractions below 1, snow shallower and deeper
+  than 10 cm), grain growth for 400 cases (both ends of the table, wet layers, new and
+  refrozen snow), all on the first run.
+- **Energy**: albedo plus the absorbed shares is 1 in each band. **Derivatives**: finite
+  for 0 to 12 layers, low and high sun; equal to finite differences with respect to the
+  snow's water, the sun and the covered fraction; with respect to the grain radius the
+  interpolated rule gives the table's slope (within 5 % of a 20 µm secant), the exact rule
+  zero.
+- **Cost** (CPU, a 47-step scan, the ground albedo with both SNICAR calls): one column
+  0.03 ms a step (gradient 0.23 ms; compile 0.6 s, gradient 6 s); 4 096 columns 36 ms a
+  step. The model's step on a tower is about 12 ms, so SNICAR every step is affordable (CLM
+  calls it once per radiation step).
 
