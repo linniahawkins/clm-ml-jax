@@ -70,18 +70,22 @@ module HarnessColumnMod
 
 contains
 
-  subroutine harness_column_setup(this, dtime, nbedrock)
+  subroutine harness_column_setup(this, dtime, nbedrock, snow_levels)
     ! The column with a model step of dtime seconds and bedrock below level nbedrock.
+    ! snow_levels: CLM's nlevsno (default 5; the snow drivers use CLM's 12).
     type(harness_column_type), intent(inout) :: this
     integer, intent(in) :: dtime
     integer, intent(in) :: nbedrock
-    integer :: j, c, nu
+    integer, intent(in), optional :: snow_levels
+    integer :: j, c, nu, my_nlevsno
     real(r8) :: dzj(harness_nlevgrnd), zij(0:harness_nlevgrnd)
 
+    my_nlevsno = 5
+    if (present(snow_levels)) my_nlevsno = snow_levels
     call unittest_timemgr_setup(dtime=dtime)
     call this%water_factory%init()
     call this%water_factory%setup_before_subgrid(my_nlevsoi=harness_nlevsoi, &
-         nlevgrnd_additional=harness_nlevgrnd-harness_nlevsoi, my_nlevsno=5)
+         nlevgrnd_additional=harness_nlevgrnd-harness_nlevsoi, my_nlevsno=my_nlevsno)
     call setup_single_veg_patch(pft_type=7)
     c = bounds%begc
     this%c = c

@@ -1,7 +1,7 @@
 # CTSM test harness: golden data from CLM's own soil water Fortran
 
-The golden files of CLM's soil routines (`../golden_IO/`: soil water, runoff, drainage, frozen
-soil) are made here: CLM's Fortran (CTSM `ctsm5.4.004`) is run for one idealized soil column on
+The golden files of CLM's soil and snow routines (`../golden_IO/`: soil water, runoff,
+drainage, frozen soil, snow layers) are made here: CLM's Fortran (CTSM `ctsm5.4.004`) is run for one idealized soil column on
 inputs that sweep the cases a routine can meet, and its outputs are recorded.
 `../test_golden_jax.py` then requires the JAX functions to reproduce them (relative
 tolerance 1e-9). Running the tests needs none of this; the harness is only needed to remake
@@ -22,8 +22,9 @@ scratch and makes three kinds of change to the copy:
    `SoilTemperatureMod` with `BandDiagonalMod` and `UrbBuildTempOleson2015Mod`.
 2. **Visibility:** on a short list of lines (`VISIBILITY` in `build.py`: routines of
    `SoilWaterMovementMod.F90`, `Phasechange_beta` and `SoilThermProp` of
-   `SoilTemperatureMod.F90`, and the parameter variables of the runoff, surface water and
-   soil hydrology modules, which CLM reads from files), `private` becomes `public`, so that
+   `SoilTemperatureMod.F90`, and the parameter variables of the runoff, surface water,
+   soil hydrology and snow modules (`SnowHydrologyMod`, `SnowSnicarMod`,
+   `WaterDiagnosticBulkType`), which CLM reads from files), `private` becomes `public`, so that
    a driver can call a routine that CLM keeps internal or set a parameter. No science line
    changes.
 3. **The harness's files** (`fortran/`): a six-line stand-in for `controlMod` (the name of
@@ -46,6 +47,7 @@ or has local changes in `src/`.
 | `fortran/ctsm_harness_test/test_hydrology_sequence.pf` | driver of the whole soil hydrology over many steps: CLM's routines in CLM's order, the state carried, forced by time series |
 | `fortran/ctsm_harness_test/test_frozen_soil.pf` | drivers of the routines for frozen soil: the thermal properties (`SoilThermProp`), the phase change (`Phasechange_beta`), the frost table and perched water table (`PerchedWaterTable`), the saturated fraction with them, the perched zone's drainage (`PerchedLateralFlow`); and a copy of the statements of `SoilFluxes` that divide the ground's vapour flux between liquid water and ice |
 | `fortran/ctsm_harness_test/test_frozen_sequence.pf` | driver of a column that freezes and thaws over many steps: CLM's routines in the order of `clm_driver` (new snow, ponded fraction, thermal properties, phase change, vapour flux, hydrology with the perched water table and its drainage), the temperature solution stood for by a relaxation toward a given temperature |
+| `fortran/ctsm_harness_test/test_snow_layers.pf` | drivers of the routines that change the snow layers, on a column with CLM's 12 snow levels: the density of new snow (`NewSnowBulkDensity`), the first layer (`InitializeExplicitSnowPack`), capping (`SnowCapping`), combining (`CombineSnowLayers`), dividing (`DivideSnowLayers`), and the three of `HydrologyNoDrainage` in order with `ZeroEmptySnowLayers`; snow levels read and written in CLM's order (`j = -11 .. 0`) |
 | `fortran/ctsm_harness_test/test_surface_and_drainage.pf` | drivers of the surface chain (saturated-area runoff, infiltration limit, pond, infiltration), the pond fraction, the water table, dew and drainage; and a copy of CLM's statements for the microtopography and the pond threshold, which CLM computes inside initialization routines that cannot be called for one column |
 
 A **driver** reads `<work>/cases/<routine>.nml` (one namelist group `&case ... /` per case),
@@ -59,8 +61,8 @@ solver's cases are arrays over the soil levels and are tested together, in one v
 call, by `../test_golden_soil_water.py`; those of the surface, water table and drainage
 routines by `../test_golden_soil_hydrology.py`, the sequences of the whole hydrology by
 `../test_golden_hydrology_sequences.py`, the routines for frozen soil by
-`../test_golden_frozen_soil.py` and the sequences of a freezing soil by
-`../test_golden_frozen_sequences.py`.
+`../test_golden_frozen_soil.py`, the sequences of a freezing soil by
+`../test_golden_frozen_sequences.py` and the snow layers by `../test_golden_snow_layers.py`.
 
 ## Remaking the golden data
 
@@ -96,6 +98,11 @@ unit tests together with the harness's.
   is compiled again: `build.py` touches it before every build.
 - **The column is unfrozen and snow-free by construction** (`HarnessColumnMod`): the frost
   table and the perched water table are as `PerchedWaterTable` leaves them above freezing.
+  It has 5 snow levels unless `harness_column_setup` is given `snow_levels` (the snow
+  drivers use CLM's 12); the snow drivers fill the snow levels themselves.
+- **Snow parameters live in several modules:** `snw_rds_min` is read separately by
+  `SnowHydrologyMod`, `SnowSnicarMod` and `WaterDiagnosticBulkType` (the last gives a new
+  pack its grain radius); a driver must set each copy it reaches.
 - **CLM constants written without `_r8` are single precision** (`sat_lev=0.9`, `1.0e-8`):
   look for them in any routine translated later; the JAX code must use the same value.
 - **Very dry clay beside wet levels:** levels at the dry bound of the sweeps (relative

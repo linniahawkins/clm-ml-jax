@@ -93,6 +93,18 @@ VISIBILITY = {
         "  type, private :: params_type",
         "  type(params_type), private ::  params_inst",
     ],
+    "biogeophys/SnowHydrologyMod.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+    "biogeophys/SnowSnicarMod.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+    "biogeophys/WaterDiagnosticBulkType.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
 }
 
 # The harness's files: {path under fortran/: path under src/}.

@@ -1,0 +1,354 @@
+module test_snow_layers
+
+  ! Drivers of CLM's routines that change the snow layers, for a vegetated column of the soil
+  ! land unit with CLM's 12 snow levels and no aerosols in the snow:
+  !
+  ! snow_new_density: NewSnowBulkDensity (clm6_0: Slater 2017 below -15 C, wind-dependent).
+  ! snow_initialize: InitializeExplicitSnowPack.
+  ! snow_capping: SnowCapping (h2osno_max 10000 mm, no snow resetting).
+  ! snow_combine: CombineSnowLayers.
+  ! snow_divide: DivideSnowLayers (not a lake).
+  ! snow_restructure: CombineSnowLayers, DivideSnowLayers and ZeroEmptySnowLayers in the
+  !   order of HydrologyNoDrainage, on the snow filter built before them.
+  !
+  ! Snow levels are read and written in CLM's order: array element i is level
+  ! j = i - nlevsno, from the highest slot (j = -11) to the layer on the soil (j = 0). Above
+  ! the top layer (j <= snl) CombineSnowLayers and DivideSnowLayers leave whatever was
+  ! there; the golden tests compare only the layers in use, except after
+  ! ZeroEmptySnowLayers.
+
+  use funit
+  use shr_kind_mod, only : r8 => shr_kind_r8
+  use unittestSubgridMod, only : bounds
+  use unittestTimeManagerMod, only : unittest_timemgr_setup, unittest_timemgr_teardown
+  use clm_varcon, only : h2osno_max
+  use clm_varpar, only : nlevsno
+  use ColumnType, only : col
+  use atm2lndType, only : atm2lnd_type
+  use AerosolMod, only : aerosol_type
+  use TopoMod, only : topo_type
+  use SnowHydrologyMod, only : SnowHydrologySetControlForTesting, SnowHydrologyClean, &
+       InitSnowLayers, NewSnowBulkDensity, InitializeExplicitSnowPack, SnowCapping, &
+       CombineSnowLayers, DivideSnowLayers, ZeroEmptySnowLayers, LoTmpDnsSlater2017, &
+       snowhyd_params => params_inst
+  use SnowSnicarMod, only : snicar_params => params_inst
+  use WaterDiagnosticBulkType, only : waterdiag_params => params_inst
+  use HarnessColumnMod, only : harness_column_type, harness_column_setup, &
+       harness_column_teardown, harness_nlevsoi
+  use HarnessIOMod, only : open_cases, open_output, begin_case, put
+
+  implicit none
+
+  integer, parameter :: nsno = 12   ! CLM's nlevsno for snow
+
+  @TestCase
+  type, extends(TestCase) :: TestSnowLayers
+     type(harness_column_type) :: column
+     type(atm2lnd_type) :: atm2lnd_inst
+     type(aerosol_type) :: aerosol_inst
+     type(topo_type) :: topo_inst
+     integer :: dtime
+   contains
+     procedure :: setUp
+     procedure :: tearDown
+     procedure :: set_step
+     procedure :: set_pack
+     procedure :: put_pack
+  end type TestSnowLayers
+
+contains
+
+  subroutine setUp(this)
+    class(TestSnowLayers), intent(inout) :: this
+    real(r8), allocatable :: depth(:)
+    integer :: c, g
+
+    this%dtime = 1800
+    call harness_column_setup(this%column, dtime=this%dtime, nbedrock=harness_nlevsoi, &
+         snow_levels=nsno)
+    c = this%column%c
+    g = col%gridcell(c)
+    ! clm6_0 namelist and ctsm60_params.c251211.nc values
+    call SnowHydrologySetControlForTesting(set_winddep_snowdensity=.true., &
+         set_new_snow_density=LoTmpDnsSlater2017)
+    snowhyd_params%snw_rds_min = 54.526_r8
+    snowhyd_params%wind_snowcompact_fact = 5._r8
+    snicar_params%snw_rds_min = 54.526_r8
+    waterdiag_params%snw_rds_min = 54.526_r8   ! the grain radius of a new pack (ResetBulk)
+    h2osno_max = 10000._r8
+    ! The thickness limits of the 12 layers (InitSnowLayers allocates them); no snow yet
+    allocate(depth(bounds%begc:bounds%endc))
+    depth(:) = 0._r8
+    call InitSnowLayers(bounds, depth)
+    ! Forcing, aerosols (none: CLM's ResetFilter and the routines' bookkeeping only) and
+    ! the column's elevation
+    allocate(this%atm2lnd_inst%forc_t_downscaled_col(c:c), &
+         this%atm2lnd_inst%forc_wind_grc(g:g))
+    allocate(this%aerosol_inst%mss_bcpho_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_bcphi_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_bctot_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_ocpho_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_ocphi_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_octot_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_dst1_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_dst2_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_dst3_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_dst4_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_dsttot_col(c:c,-nsno+1:0), &
+         this%aerosol_inst%mss_bc_col_col(c:c), this%aerosol_inst%mss_bc_top_col(c:c), &
+         this%aerosol_inst%mss_oc_col_col(c:c), this%aerosol_inst%mss_oc_top_col(c:c), &
+         this%aerosol_inst%mss_dst_col_col(c:c), this%aerosol_inst%mss_dst_top_col(c:c))
+    call this%aerosol_inst%ResetFilter(1, [c])
+    allocate(this%topo_inst%topo_col(c:c))
+    this%topo_inst%topo_col(c) = 0._r8
+  end subroutine setUp
+
+  subroutine tearDown(this)
+    class(TestSnowLayers), intent(inout) :: this
+    call SnowHydrologyClean()
+    call harness_column_teardown(this%column)
+  end subroutine tearDown
+
+  subroutine set_step(this, dtime)
+    class(TestSnowLayers), intent(inout) :: this
+    integer, intent(in) :: dtime
+
+    if (dtime /= this%dtime) then
+       call unittest_timemgr_teardown()
+       call unittest_timemgr_setup(dtime=dtime)
+       this%dtime = dtime
+    end if
+  end subroutine set_step
+
+  subroutine set_pack(this, snl, dz, ice, liq, t, rds)
+    ! The snow levels of the column (CLM's order, j = -nlevsno+1 .. 0)
+    class(TestSnowLayers), intent(inout) :: this
+    integer, intent(in) :: snl
+    real(r8), intent(in), dimension(nsno) :: dz, ice, liq, t, rds
+    integer :: c, j
+
+    c = this%column%c
+    col%snl(c) = snl
+    col%dz(c,-nsno+1:0) = dz
+    this%column%water_inst%waterstatebulk_inst%h2osoi_ice_col(c,-nsno+1:0) = ice
+    this%column%water_inst%waterstatebulk_inst%h2osoi_liq_col(c,-nsno+1:0) = liq
+    this%column%temperature_inst%t_soisno_col(c,-nsno+1:0) = t
+    this%column%water_inst%waterdiagnosticbulk_inst%snw_rds_col(c,-nsno+1:0) = rds
+    col%zi(c,0) = 0._r8
+    do j = 0, -nsno+1, -1
+       col%z(c,j) = col%zi(c,j) - 0.5_r8*col%dz(c,j)
+       col%zi(c,j-1) = col%zi(c,j) - col%dz(c,j)
+    end do
+  end subroutine set_pack
+
+  subroutine put_pack(this, nout)
+    class(TestSnowLayers), intent(inout) :: this
+    integer, intent(in) :: nout
+    integer :: c
+
+    c = this%column%c
+    call put(nout, 'snl', col%snl(c))
+    call put(nout, 'dz', col%dz(c,-nsno+1:0))
+    call put(nout, 'h2osoi_ice', this%column%water_inst%waterstatebulk_inst%h2osoi_ice_col(c,-nsno+1:0))
+    call put(nout, 'h2osoi_liq', this%column%water_inst%waterstatebulk_inst%h2osoi_liq_col(c,-nsno+1:0))
+    call put(nout, 't_soisno', this%column%temperature_inst%t_soisno_col(c,-nsno+1:0))
+    call put(nout, 'snw_rds', this%column%water_inst%waterdiagnosticbulk_inst%snw_rds_col(c,-nsno+1:0))
+  end subroutine put_pack
+
+  @Test
+  subroutine drive_snow_new_density(this)
+    class(TestSnowLayers), intent(inout) :: this
+    real(r8) :: forc_t, forc_wind
+    real(r8) :: bifall(bounds%begc:bounds%endc)
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ forc_t, forc_wind
+
+    call open_cases('snow_new_density', nin, found)
+    if (.not. found) return
+    call open_output('snow_new_density', nout)
+    c = this%column%c
+    i = 0
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       this%atm2lnd_inst%forc_t_downscaled_col(c) = forc_t
+       this%atm2lnd_inst%forc_wind_grc(col%gridcell(c)) = forc_wind
+       call NewSnowBulkDensity(bounds, 1, [c], this%atm2lnd_inst, bifall)
+       call begin_case(nout, i)
+       call put(nout, 'bifall', bifall(c))
+    end do
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_new_density
+
+  @Test
+  subroutine drive_snow_initialize(this)
+    class(TestSnowLayers), intent(inout) :: this
+    integer :: snl
+    real(r8) :: h2osno_no_layers, snow_depth, frac_sno_eff, forc_t, snomelt_accum
+    real(r8), dimension(nsno) :: dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ snl, h2osno_no_layers, snow_depth, frac_sno_eff, forc_t, snomelt_accum, &
+         dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds
+
+    call open_cases('snow_initialize', nin, found)
+    if (.not. found) return
+    call open_output('snow_initialize', nout)
+    c = this%column%c
+    i = 0
+    associate(wsb => this%column%water_inst%waterstatebulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst, &
+         wfb => this%column%water_inst%waterfluxbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_pack(snl, dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds)
+       wsb%h2osno_no_layers_col(c) = h2osno_no_layers
+       wdb%snow_depth_col(c) = snow_depth
+       wdb%frac_sno_eff_col(c) = frac_sno_eff
+       wdb%snomelt_accum_col(c) = snomelt_accum
+       wfb%qflx_snow_grnd_col(c) = 0._r8
+       this%atm2lnd_inst%forc_t_downscaled_col(c) = forc_t
+       call InitializeExplicitSnowPack(bounds, 1, [c], this%atm2lnd_inst, &
+            this%column%temperature_inst, this%aerosol_inst, this%column%water_inst)
+       call begin_case(nout, i)
+       call this%put_pack(nout)
+       call put(nout, 'h2osno_no_layers', wsb%h2osno_no_layers_col(c))
+       call put(nout, 'snomelt_accum', wdb%snomelt_accum_col(c))
+    end do
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_initialize
+
+  @Test
+  subroutine drive_snow_capping(this)
+    class(TestSnowLayers), intent(inout) :: this
+    integer :: snl, dtime
+    real(r8) :: h2osno_no_layers
+    real(r8), dimension(nsno) :: dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds
+    integer :: nin, nout, ios, i, c, num_snowc
+    logical :: found
+    namelist /case/ snl, dtime, h2osno_no_layers, dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds
+
+    call open_cases('snow_capping', nin, found)
+    if (.not. found) return
+    call open_output('snow_capping', nout)
+    c = this%column%c
+    i = 0
+    associate(wsb => this%column%water_inst%waterstatebulk_inst, &
+         wfb => this%column%water_inst%waterfluxbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_step(dtime)
+       call this%set_pack(snl, dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds)
+       wsb%h2osno_no_layers_col(c) = h2osno_no_layers
+       num_snowc = merge(1, 0, snl < 0)
+       call SnowCapping(bounds, 1, [c], num_snowc, [c], this%topo_inst, &
+            this%aerosol_inst, this%column%water_inst)
+       call begin_case(nout, i)
+       call this%put_pack(nout)
+       call put(nout, 'qflx_snwcp_ice', wfb%qflx_snwcp_ice_col(c))
+       call put(nout, 'qflx_snwcp_liq', wfb%qflx_snwcp_liq_col(c))
+       call put(nout, 'qflx_snwcp_discarded_ice', wfb%qflx_snwcp_discarded_ice_col(c))
+       call put(nout, 'qflx_snwcp_discarded_liq', wfb%qflx_snwcp_discarded_liq_col(c))
+    end do
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_capping
+
+  @Test
+  subroutine drive_snow_combine(this)
+    class(TestSnowLayers), intent(inout) :: this
+    call combine_divide(this, 'snow_combine')
+  end subroutine drive_snow_combine
+
+  @Test
+  subroutine drive_snow_divide(this)
+    class(TestSnowLayers), intent(inout) :: this
+    call combine_divide(this, 'snow_divide')
+  end subroutine drive_snow_divide
+
+  @Test
+  subroutine drive_snow_restructure(this)
+    class(TestSnowLayers), intent(inout) :: this
+    call combine_divide(this, 'snow_restructure')
+  end subroutine drive_snow_restructure
+
+  subroutine combine_divide(this, routine)
+    ! snow_combine: CombineSnowLayers; snow_divide: DivideSnowLayers; snow_restructure:
+    ! both, then ZeroEmptySnowLayers. The snow filter is the column if it has layers.
+    class(TestSnowLayers), intent(inout) :: this
+    character(len=*), intent(in) :: routine
+    integer :: snl, dtime
+    real(r8) :: h2osno_no_layers, snow_depth, frac_sno, frac_sno_eff, int_snow, soil_liq, &
+         soil_ice
+    real(r8), dimension(nsno) :: dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds
+    integer :: nin, nout, ios, i, c, num_snowc, filter_snowc(1)
+    logical :: found
+    namelist /case/ snl, dtime, h2osno_no_layers, snow_depth, frac_sno, frac_sno_eff, &
+         int_snow, soil_liq, soil_ice, dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds
+
+    call open_cases(routine, nin, found)
+    if (.not. found) return
+    call open_output(routine, nout)
+    c = this%column%c
+    i = 0
+    associate(wsb => this%column%water_inst%waterstatebulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst, &
+         wfb => this%column%water_inst%waterfluxbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_step(dtime)
+       call this%set_pack(snl, dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds)
+       wsb%h2osno_no_layers_col(c) = h2osno_no_layers
+       wsb%int_snow_col(c) = int_snow
+       wsb%h2osoi_liq_col(c,1) = soil_liq
+       wsb%h2osoi_ice_col(c,1) = soil_ice
+       wdb%snow_depth_col(c) = snow_depth
+       wdb%frac_sno_col(c) = frac_sno
+       wdb%frac_sno_eff_col(c) = frac_sno_eff
+       wfb%qflx_sl_top_soil_col(c) = 0._r8
+       num_snowc = merge(1, 0, snl < 0)
+       filter_snowc(1) = c
+       if (routine == 'snow_combine' .or. routine == 'snow_restructure') then
+          call CombineSnowLayers(bounds, num_snowc, filter_snowc, this%aerosol_inst, &
+               this%column%temperature_inst, this%column%water_inst)
+       end if
+       if (routine == 'snow_divide' .or. routine == 'snow_restructure') then
+          call DivideSnowLayers(bounds, num_snowc, filter_snowc, this%aerosol_inst, &
+               this%column%temperature_inst, this%column%water_inst, is_lake=.false.)
+       end if
+       if (routine == 'snow_restructure') then
+          call ZeroEmptySnowLayers(bounds, num_snowc, filter_snowc, col, &
+               this%column%water_inst, this%column%temperature_inst)
+       end if
+       call begin_case(nout, i)
+       call this%put_pack(nout)
+       call put(nout, 'h2osno_no_layers', wsb%h2osno_no_layers_col(c))
+       call put(nout, 'snow_depth', wdb%snow_depth_col(c))
+       call put(nout, 'frac_sno', wdb%frac_sno_col(c))
+       call put(nout, 'frac_sno_eff', wdb%frac_sno_eff_col(c))
+       call put(nout, 'int_snow', wsb%int_snow_col(c))
+       call put(nout, 'soil_liq', wsb%h2osoi_liq_col(c,1))
+       call put(nout, 'soil_ice', wsb%h2osoi_ice_col(c,1))
+       call put(nout, 'qflx_sl_top_soil', wfb%qflx_sl_top_soil_col(c))
+    end do
+    end associate
+    close(nin)
+    close(nout)
+  end subroutine combine_divide
+
+end module test_snow_layers

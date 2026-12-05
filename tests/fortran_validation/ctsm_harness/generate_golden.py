@@ -1424,6 +1424,306 @@ def frozen_sequence_cases() -> list[dict]:
     return cases
 
 
+# ---------------------------------------------------------------------------
+# Snow layers
+# ---------------------------------------------------------------------------
+
+NLEVSNO = 12
+TFRZ = 273.15
+SNW_RDS_MIN = 54.526
+
+
+def _snow_limits() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """CLM's default thickness limits of the 12 snow layers, from the top layer down (the
+    bottom layer's largest thicknesses, unlimited in CLM, are left finite: they only guide
+    the draws)."""
+    dzmin, dzmax_l, dzmax_u = [0.010, 0.015], [0.03, 0.07], [0.02, 0.05]
+    for j in range(2, NLEVSNO):
+        dzmin.append(dzmax_u[j - 1] * 0.5)
+        dzmax_u.append(2.0 * dzmax_u[j - 1] + 0.01)
+        dzmax_l.append(dzmax_u[j] + dzmax_l[j - 1])
+    return np.array(dzmin), np.array(dzmax_l), np.array(dzmax_u)
+
+
+SNOW_DZMIN, SNOW_DZMAX_L, SNOW_DZMAX_U = _snow_limits()
+
+
+def _snow_levels(top_down, n: int) -> list[float]:
+    """CLM's 12 snow levels (j = -11 .. 0) from ``n`` layers listed from the top down: the
+    top layer is level -n+1, the bottom layer level 0; zeros above the top layer."""
+    out = np.zeros(NLEVSNO)
+    if n:
+        out[NLEVSNO - n :] = top_down
+    return [float(v) for v in out]
+
+
+def _snow_layers(rng, n: int, mode: str):
+    """``n`` layers from the top down: thickness (m), ice and liquid water (kg/m2),
+    temperature (K), grain radius (um). ``combine``: thicknesses about the smallest of
+    each place; ``divide``: about the largest; ``mixed``: anything from 3 mm to 0.8 m.
+    Bulk densities from 30 kg/m3 (lighter than CLM's 50) to 550; a third of the layers
+    wet (at freezing); one layer in twelve with no more than 0.01 kg/m2 of ice."""
+    k = np.arange(n)
+    if mode == "combine":
+        dz = SNOW_DZMIN[k] * _log_uniform(rng, 0.3, 3.0, n)
+    elif mode == "divide":
+        limit = np.where(k == n - 1, SNOW_DZMAX_L[k], SNOW_DZMAX_U[k])
+        dz = np.minimum(limit * _log_uniform(rng, 0.5, 2.5, n), 3.0)
+    else:
+        dz = _log_uniform(rng, 0.003, 0.8, n)
+    rho = _log_uniform(rng, 30.0, 550.0, n)
+    wet = rng.random(n) < 0.3
+    liq_frac = np.where(wet, rng.uniform(0.0, 0.15, n), 0.0)
+    ice = rho * dz * (1.0 - liq_frac)
+    liq = rho * dz * liq_frac
+    tiny = rng.random(n) < 1.0 / 12.0
+    ice = np.where(tiny, rng.uniform(0.0, 0.01, n), ice)
+    t = np.where(wet, TFRZ, rng.uniform(235.0, TFRZ, n))
+    rds = rng.uniform(SNW_RDS_MIN, 1500.0, n)
+    return dz, ice, liq, t, rds
+
+
+def _snow_case(rng, layers, frac_sno_eff: float, dtime: int) -> dict:
+    """A case of the snow drivers: the pack (from the top down) and the column's snow
+    diagnostics and top soil level."""
+    dz, ice, liq, t, rds = layers
+    n = len(dz)
+    return {
+        "snl": -n,
+        "dtime": dtime,
+        "h2osno_no_layers": 0.0 if n else float(rng.uniform(0.0, 5.0)),
+        "snow_depth": float(np.sum(dz)) if n else float(rng.uniform(0.0, 0.009)),
+        "frac_sno": float(min(1.0, frac_sno_eff + rng.uniform(0.0, 0.2))),
+        "frac_sno_eff": frac_sno_eff,
+        "int_snow": float(rng.uniform(0.0, 500.0)),
+        "soil_liq": float(rng.uniform(0.0, 30.0)),
+        "soil_ice": float(rng.choice([0.0, rng.uniform(0.0, 20.0)])),
+        "dz": _snow_levels(dz, n),
+        "h2osoi_ice": _snow_levels(ice, n),
+        "h2osoi_liq": _snow_levels(liq, n),
+        "t_soisno": _snow_levels(t, n),
+        "snw_rds": _snow_levels(rds, n),
+    }
+
+
+def _frac_sno_eff(rng) -> float:
+    """1 (the covered fraction of CLM's use_subgrid_fluxes = .false., the model's choice) for
+    half of the draws, otherwise from 0.2 to 1."""
+    return 1.0 if rng.random() < 0.5 else float(rng.uniform(0.2, 1.0))
+
+
+def _edge_packs() -> list[tuple]:
+    """Hand-picked packs (from the top down) at the edges of combining and dividing."""
+    cold, wet = 260.0, TFRZ
+    packs = [
+        # one layer with almost no ice: its water goes to the soil
+        ([0.02], [0.008], [0.5], [wet], [100.0]),
+        # the bottom layer almost without ice, the others ordinary
+        (
+            [0.03, 0.04, 0.02],
+            [6.0, 8.0, 0.009],
+            [0.0, 0.2, 0.3],
+            [cold, 265.0, wet],
+            [80.0, 150.0, 300.0],
+        ),
+        # every layer almost without ice: the pack is gone, nothing left
+        ([0.01, 0.01], [0.005, 0.004], [0.0, 0.0], [cold, cold], [60.0, 60.0]),
+        # the whole pack under 1 cm
+        ([0.004, 0.005], [1.0, 1.2], [0.0, 0.0], [cold, cold], [60.0, 70.0]),
+        # the whole pack lighter than 50 kg/m3
+        ([0.03, 0.05], [1.0, 1.5], [0.0, 0.0], [cold, cold], [60.0, 70.0]),
+        # two layers, the top one thin: combined, one layer left
+        ([0.004, 0.05], [1.0, 12.0], [0.0, 0.0], [250.0, 268.0], [60.0, 400.0]),
+        # three layers, the middle one thin: the thinner neighbour wins
+        (
+            [0.03, 0.005, 0.06],
+            [6.0, 1.5, 14.0],
+            [0.0, 0.0, 0.5],
+            [255.0, 262.0, wet],
+            [60.0, 120.0, 500.0],
+        ),
+        (
+            [0.06, 0.005, 0.03],
+            [14.0, 1.5, 6.0],
+            [0.0, 0.0, 0.0],
+            [255.0, 262.0, 266.0],
+            [60.0, 120.0, 500.0],
+        ),
+        # twelve thin layers
+        (
+            list(SNOW_DZMIN * 0.6),
+            list(SNOW_DZMIN * 0.6 * 200.0),
+            [0.0] * 12,
+            [cold] * 12,
+            [100.0] * 12,
+        ),
+        # one deep layer: split down to several layers
+        ([0.5], [100.0], [0.0], [265.0], [200.0]),
+        ([1.2], [300.0], [10.0], [wet], [600.0]),
+        ([3.0], [900.0], [0.0], [250.0], [300.0]),
+        # a cold top over a warm bottom: the split extrapolates the temperature gradient
+        ([0.02, 0.2], [4.0, 50.0], [0.0, 0.0], [240.0, 272.9], [60.0, 300.0]),
+        ([0.02, 0.2], [4.0, 50.0], [0.0, 0.0], [240.0, 260.0], [60.0, 300.0]),
+        # twelve layers, all too thick: no more splits possible
+        (
+            list(SNOW_DZMAX_U * 1.5),
+            list(SNOW_DZMAX_U * 1.5 * 300.0),
+            [0.0] * 12,
+            [cold] * 12,
+            [100.0] * 12,
+        ),
+    ]
+    return [tuple(np.array(x, dtype=float) for x in p) for p in packs]
+
+
+def _snow_restructure_cases(mode: str, seed: int, n_cases: int) -> list[dict]:
+    rng = np.random.default_rng(seed)
+    cases = []
+    for i in range(n_cases):
+        n = int(rng.choice(np.arange(NLEVSNO + 1), p=np.r_[0.04, np.full(NLEVSNO, 0.96 / NLEVSNO)]))
+        dtime = STEPS[i % 2]
+        cases.append(_snow_case(rng, _snow_layers(rng, n, mode), _frac_sno_eff(rng), dtime))
+    for pack in _edge_packs():
+        for fse in (1.0, 0.6):
+            cases.append(_snow_case(rng, pack, fse, STEPS[0]))
+    return cases
+
+
+def snow_combine_cases() -> list[dict]:
+    """Combining snow layers: packs of 0 to 12 layers with thicknesses about the smallest
+    of each place, light layers, layers almost without ice (also at the bottom and at the
+    top), packs too thin or too light as a whole; covered fractions of 1 and below; both
+    model steps; the hand-picked packs of ``_edge_packs``."""
+    return _snow_restructure_cases("combine", SEED + 300, 400)
+
+
+def snow_divide_cases() -> list[dict]:
+    """Dividing snow layers: packs of 1 to 12 layers with thicknesses about the largest of
+    each place (bottom and upper), deep single layers, twelve thick layers; covered
+    fractions of 1 and below."""
+    return _snow_restructure_cases("divide", SEED + 301, 400)
+
+
+def snow_restructure_cases() -> list[dict]:
+    """Combining, dividing and zeroing in CLM's order on packs of every kind (3 mm to
+    0.8 m layers)."""
+    return _snow_restructure_cases("mixed", SEED + 302, 400)
+
+
+def snow_capping_cases() -> list[dict]:
+    """Capping: packs whose snow water is about 10 000 mm (from 9 000 to 12 000), most of
+    it in the bottom layer; a bottom layer of mostly liquid water (ice density under 1
+    kg/m3, its thickness kept); the bottom layer smaller than the excess (0.1 % of it
+    kept); no layers (not capped)."""
+    rng = np.random.default_rng(SEED + 303)
+    cases = []
+    for i in range(200):
+        n = int(rng.integers(1, NLEVSNO + 1))
+        dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+        ice[-1] = rng.uniform(8000.0, 12500.0)
+        liq[-1] = rng.choice([0.0, rng.uniform(0.0, 500.0)])
+        dz[-1] = ice[-1] / rng.uniform(250.0, 550.0)
+        cases.append(_snow_case(rng, (dz, ice, liq, t, rds), 1.0, STEPS[i % 2]))
+    edges = [
+        ([30.0], [0.5], [10500.0], [TFRZ], [300.0]),  # mostly liquid
+        (
+            [0.1, 0.2],
+            [9995.0, 50.0],
+            [0.0, 0.0],
+            [260.0, 262.0],
+            [300.0, 300.0],
+        ),  # the bottom layer too small
+        ([20.0], [10000.0], [0.0], [260.0], [300.0]),  # exactly at the cap
+    ]
+    for pack in edges:
+        cases.append(_snow_case(rng, tuple(np.array(x) for x in pack), 1.0, STEPS[0]))
+    cases.append(_snow_case(rng, (np.zeros(0),) * 5, 1.0, STEPS[0]) | {"h2osno_no_layers": 12000.0})
+    return [
+        {
+            k: c[k]
+            for k in (
+                "snl",
+                "dtime",
+                "h2osno_no_layers",
+                "dz",
+                "h2osoi_ice",
+                "h2osoi_liq",
+                "t_soisno",
+                "snw_rds",
+            )
+        }
+        for c in cases
+    ]
+
+
+def snow_initialize_cases() -> list[dict]:
+    """The first snow layer: snow without layers whose covered depth is about 1 cm (both
+    sides), the air above and below freezing; columns that already have layers (no
+    change)."""
+    rng = np.random.default_rng(SEED + 304)
+    cases = []
+    for i in range(300):
+        has_layers = rng.random() < 0.15
+        if has_layers:
+            n = int(rng.integers(1, NLEVSNO + 1))
+            dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+            h2osno = 0.0
+            depth = float(np.sum(dz))
+        else:
+            n = 0
+            dz = ice = liq = t = rds = np.zeros(0)
+            h2osno = float(rng.uniform(0.0, 30.0))
+            depth = float(0.01 * _log_uniform(rng, 0.3, 5.0, 1)[0])
+        cases.append(
+            {
+                "snl": -n,
+                "h2osno_no_layers": h2osno,
+                "snow_depth": depth,
+                "frac_sno_eff": _frac_sno_eff(rng),
+                "forc_t": float(rng.uniform(250.0, 285.0)),
+                "snomelt_accum": float(rng.uniform(0.0, 0.5)),
+                "dz": _snow_levels(dz, n),
+                "h2osoi_ice": _snow_levels(ice, n),
+                "h2osoi_liq": _snow_levels(liq, n),
+                "t_soisno": _snow_levels(t, n),
+                "snw_rds": _snow_levels(rds, n),
+            }
+        )
+    zeros = _snow_levels([], 0)
+    for depth, fse in ((0.01, 1.0), (0.0099999, 1.0), (0.02, 0.5), (0.0199, 0.5)):
+        cases.append(
+            {
+                "snl": 0,
+                "h2osno_no_layers": 3.0,
+                "snow_depth": depth,
+                "frac_sno_eff": fse,
+                "forc_t": TFRZ,
+                "snomelt_accum": 0.1,
+                "dz": zeros,
+                "h2osoi_ice": zeros,
+                "h2osoi_liq": zeros,
+                "t_soisno": zeros,
+                "snw_rds": zeros,
+            }
+        )
+    return cases
+
+
+def snow_new_density_cases() -> list[dict]:
+    """Density of new snow: air from -73 C to +22 C, calm (the wind term only above
+    0.1 m/s) to stormy; the thresholds of the formula (+2 C, -15 C, -57.55 C) and of the
+    wind exactly."""
+    rng = np.random.default_rng(SEED + 305)
+    n = N_RANDOM
+    forc_t = rng.uniform(200.0, 295.0, n)
+    wind = np.where(rng.random(n) < 0.3, 0.0, rng.uniform(0.0, 25.0, n))
+    cases = [{"forc_t": float(a), "forc_wind": float(b)} for a, b in zip(forc_t, wind)]
+    for t in (TFRZ + 2.0, TFRZ - 15.0, TFRZ - 57.55, 200.0):
+        for w in (0.0, 0.1, 0.1000001, 5.0):
+            cases.append({"forc_t": t, "forc_wind": w})
+    return cases
+
+
 class Routine(NamedTuple):
     fortran: str  # Module.F90::Subroutine
     cases: Callable[[], list[dict]]
@@ -1497,6 +1797,19 @@ ROUTINES = {
         "HydrologyDrainage (the soil routines of a column that freezes, in order)",
         frozen_sequence_cases,
         "test_FrozenSoil_sequence.json",
+    ),
+    "snow_new_density": Routine("SnowHydrologyMod.F90::NewSnowBulkDensity", snow_new_density_cases),
+    "snow_initialize": Routine(
+        "SnowHydrologyMod.F90::InitializeExplicitSnowPack", snow_initialize_cases
+    ),
+    "snow_capping": Routine("SnowHydrologyMod.F90::SnowCapping", snow_capping_cases),
+    "snow_combine": Routine("SnowHydrologyMod.F90::CombineSnowLayers", snow_combine_cases),
+    "snow_divide": Routine("SnowHydrologyMod.F90::DivideSnowLayers", snow_divide_cases),
+    "snow_restructure": Routine(
+        "SnowHydrologyMod.F90::CombineSnowLayers, DivideSnowLayers and ZeroEmptySnowLayers "
+        "(in the order of HydrologyNoDrainage)",
+        snow_restructure_cases,
+        "test_SnowHydrologyMod_restructure.json",
     ),
     "hydrology_sequence": Routine(
         "clm_driver.F90, HydrologyNoDrainageMod.F90::HydrologyNoDrainage, "

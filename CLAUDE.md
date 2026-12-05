@@ -107,7 +107,7 @@ Guidance for Claude (and other contributors) working in this repository.
   scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
   diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
   (`git show 14567ad:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack, branch
-  `phase14/snow`): choices settled 2026-12-04 (decisions 182-192); 14.1 probes done, 14.2 started (decision 193: combining and dividing our own translation). US-UMB's CLM runs done (O101: its forcing misses most snow). Where
+  `phase14/snow`): choices settled 2026-12-04 (decisions 182-192); 14.1 probes done; 14.2 done (`processes/snow.py`: the layers, equal to CTSM 5.4's Fortran; decision 193: combining and dividing our own translation). US-UMB's CLM runs done (O101: its forcing misses most snow). Where
   CLM5.0 and 5.4 agree, functions of a colleague's JAX port (`gentine/cesm-jax`, permission
   given) are adapted into this model's style; CTSM 5.4's Fortran stays the reference.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at

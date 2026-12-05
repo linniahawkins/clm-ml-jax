@@ -540,3 +540,25 @@ of the port in `port/`, a copy of the harness in `harness_probe/`).
 8. **Combining and dividing are our own translation** (decision 193): the port's code written
    out over 37 levels is replaced by one top-down pass over the 12 slots each, merging in
    place, then one gather.
+
+**Step 14.2 (2026-12-04), the layers.** `processes/snow.py`: `SnowLayers` (12 slots from the
+ground, the number of layers), CLM's thickness limits, the density of new snow, the first
+layer, capping, combining, dividing and zeroing (decision 193). Not in 14.2: adding the
+step's snowfall to the pack and the snow depth and integrated snowfall it changes
+(`UpdateQuantitiesForNewSnow`): they need the covered fraction and come with it in 14.3.
+- **Equal to CTSM 5.4's Fortran** (`test_golden_snow_layers.py`; harness driver
+  `test_snow_layers.pf` on a column with 12 snow levels): six routines, 1 814 cases, the
+  same number of layers in every case; the layer routines' values 91-100 % bit for bit and
+  the others within 6e-16, the density of new snow 58 % bit for bit and within 1.6e-15
+  (powers and `tanh`). The sweeps remove layers (390 of 430 combining cases), whole packs (34),
+  send a bottom layer's water to the soil, split packs up to 12 layers (41) and cap.
+- **Found:** `WaterDiagnosticBulkType` has its own copy of `snw_rds_min` (the grain radius
+  of a new pack); the harness sets it.
+- **Derivatives:** finite for packs of 0, 1, 2 and 12 layers and random packs through
+  combining, dividing, zeroing and capping; equal to finite differences between events.
+- **Cost:** in a 47-step scan on one column, combining, dividing, zeroing and capping
+  compile in 0.8 s (gradient 2.0 s; 5 700 lines of optimized program) and run in 0.04 ms a
+  step (gradient 0.25 ms); 4 096 columns: 4.0 s and 66 ms a step (gradient 7.0 s, 113 ms).
+  The port's combining and dividing alone took about 20 s to compile.
+- **Port cross-check not run:** for these routines the port is no longer the starting point
+  (decision 193), and the comparison with CTSM 5.4's Fortran is to the last bit.
