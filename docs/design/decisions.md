@@ -1735,6 +1735,44 @@ against measurements. Outputs outside the repository: `/glade/work/linnia/phase1
   passes (O104).
 Source: plan 8.5, step 14.8.
 
+**201. The snowpack under a leafless canopy lasts longer than CLM's: recorded, left as is**
+2026-12-05 · Phase 14 (step 14.8) · maintainer · in force · Departure from CLM: yes (decision 199)
+At US-UMB (2000-2014, CRUJRA, decision 198) CLM-ML's snowpack holds more snow than CLM's
+(mean 29 against 17 mm) and is gone 1-3 weeks later in most years. Finding: the cause is the
+heat the snow takes from the air in mid-winter thaws. The resistance between the lowest
+canopy layer (0.25 m) and the snow surface is 150-250 s/m in CLM-ML (CLM-ml v2's neutral log
+profile down to Meier's roughness of snow, about 0.1 mm; over soil, z0 = 1 cm, about 30
+s/m), 1-5 s/m in CLM (its under-canopy rule with a leafless canopy is close to its bare-ground
+limit, the interfacial sublayer term `k / (a Re*^b)` without the log layer, and its stability
+correction acts only on the dense-canopy term). In thaws of 1-4 °C the snow takes 60-270 W
+m⁻² of sensible heat in CLM, 4-25 in CLM-ML; CLM drains 2-5 times more water from the pack
+before February, and CLM-ML's pack survives to the spring. Ruled out: snowfall, rain and
+sublimation (each winter's budgets agree within a few mm); radiation (with full cover the
+snow's midday albedo is 0.97 visible against CLM's 0.96, and the net radiation at the ground
+in December-February is within about 3 W m⁻²); CLM's division into snow and bare ground
+(93-100 % covered in the thaws; it adds to CLM's latent heat only in patchy spring snow).
+Consequences in CLM-ML: December-February soil at 10 cm 0.0 °C (CLM −2.5), March-April
+latent heat 18 W m⁻² (CLM 39). With `ground_conductance: extend_hf` (a probe, 2008-09) the
+melt-out date equals CLM's (8 April), which confirms the cause. Left as is: the formulation
+is CLM-ml v2's (decision 199); which model is closer to the snow at US-UMB is a question for
+observations (O102).
+Reason: the difference is understood and follows from a recorded choice; an evaluation
+against observed snow comes first.
+Source: maintainer, 2026-12-05; probes in `/glade/derecho/scratch/linnia/phase14/umb_diag/`.
+
+**202. The checkpointed chunk gradient is compared within reverse mode's round-off**
+2026-12-05 · Phase 14 (step 14.9) · maintainer · in force · Departure from Fortran: no
+`test_model_chunk_gradient_same_with_substep_checkpoint` allows a relative difference of
+1e-6 between the chunk gradient with and without a checkpoint on each sub-step (was 1e-9),
+as `test_model_chunk_forward_mode_matches_reverse_mode` allows between forward and reverse
+mode. Since decision 195 the two differ on the CPU by 2.3e-8 (O106): for a run that does not
+freeze its exactly-zero term changes the compiled program and so the rounding of the reverse
+pass; forward values and forward-mode derivatives are bit for bit those of before, and
+forward and reverse mode already differed by 1.3e-8.
+Reason: a checkpoint changes what is stored, not the derivative; the tolerance is the
+round-off already accepted for the reverse pass, not a value that happened to be small.
+Source: maintainer, 2026-12-05 (O106).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

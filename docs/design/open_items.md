@@ -60,7 +60,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O103 | Grid runs started from a CLM restart start without snow: the restart's snowpack is not read | science issue | after Phase 14 | M |
 | O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | Phase 14 | M |
 | O105 | The frozen-soil gradient tests that compare derivatives with wide secants fail since decision 195 (the derivatives match narrow finite differences) | bug (tests) | Phase 14 | M |
-| O106 | CPU: the chunk gradient with sub-step checkpoints differs from the one without by 2.3e-8 relative since decision 195 (the test allows 1e-9; forward and reverse mode already differ by 1.3e-8) | bug (tests) | Phase 14 | M |
+| O106 | ~~CPU: the checkpointed chunk gradient differs at 2.3e-8 since decision 195~~ (closed 2026-12-05: tolerance 1e-6, decision 202) | bug (tests) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -461,6 +461,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Radiation checked (2026-12-05):** not a cause. With full cover the snow's midday albedo
   equals CLM's (0.97 against 0.96 visible), and the net radiation at the ground in
   December-February is within about 3 W m⁻² of CLM's (decision 200).
+- **2026-12-05:** the finding is recorded and the snowpack left as is (decision 201).
 - **Still to check:** observed snow at or near the tower (the University of Michigan
   Biological Station; Pellston's weather station), to tell whether CLM-ML or CLM is closer.
 - **Probes:** `/glade/derecho/scratch/linnia/phase14/umb_diag/` (budgets; 2008-09 with the
@@ -514,6 +515,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 14 step 14.8 (2026-12-05); first seen at step 14.7.
 
 ### O106. Checkpointed chunk gradient differs at 2.3e-8 since decision 195 (CPU)
+- **Closed 2026-12-05:** the test allows reverse mode's round-off, 1e-6 (decision 202). Kept
+  below as it was found.
 - **Kind:** bug (tests) · **Target:** Phase 14 · **Decides:** M
 - **What:** `tests/test_model_api.py::test_model_chunk_gradient_same_with_substep_checkpoint`
   (gradient tier, CPU; it passes on the GPU) fails from commit `cbf9ad8` on: on CHATS7 the
