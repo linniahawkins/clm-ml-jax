@@ -245,3 +245,153 @@ def test_capping_derivatives_match_finite_differences():
         )
 
     _matches_finite_differences(function, jnp.ones(6), "capping")
+
+
+# ---------------------------------------------------------------------------
+# New snow, water in the snow, compaction, the covered fraction
+# ---------------------------------------------------------------------------
+
+COVER = {"n_melt": 10.0, "accum_factor": 0.1, "int_snow_max": 2000.0}
+WATER = {"wimp": 0.05, "ssi": 0.033}
+COMPACTION = {
+    "upplim_destruct_metamorph": 250.0,
+    "eta0_vionnet": 7622370.0,
+    "ceta": 358.0,
+    "drift_gs": 0.00035,
+    "rho_max": 350.0,
+    "tau_ref": 172800.0,
+}
+
+
+def _new_snow(layers, h2osno=0.0, snowfall=1e-3, drain=0.0, frac=0.9, int_snow=50.0):
+    depth = jnp.sum(jnp.where(SLOT < layers.n, layers.dz, 0.0)) + h2osno / 100.0
+    return snow.add_new_snow(
+        layers, h2osno, depth, frac, int_snow, 0.2, snowfall, drain, 265.0, 3.0, 1800.0,
+        wind_snowcompact_fact=5.0, **COVER,
+    )  # fmt: skip
+
+
+def _snow_water(layers, fse=1.0, rain=1e-3, evap=1e-5, h2osno=0.0):
+    return snow.snow_water(
+        layers, h2osno, 100.0, fse, 0.3, fse, 2e-6, evap, rain, 1e-6, evap, 0.0, 0.0, 1800.0,
+        **WATER,
+    )  # fmt: skip
+
+
+def _compaction(layers, fse=1.0, wind=6.0, melted=False):
+    frac_iceold = snow.ice_fraction(layers)
+    if melted:
+        frac_iceold = jnp.minimum(1.0, frac_iceold + 0.05)
+    imelt = jnp.where((SLOT < layers.n) & (layers.temperature >= tfrz), 1, 0)
+    return snow.snow_compaction(layers, fse, frac_iceold, imelt, wind, 1800.0, **COMPACTION)
+
+
+def test_new_snow_water_and_compaction_keep_water():
+    """New snow adds the snowfall to the pack (or to the snow without layers); the water
+    moved through the snow is what entered at the top less what left at the bottom;
+    compaction changes only thicknesses, never below the water and ice packed solid."""
+    rng = np.random.default_rng(3)
+    for trial in range(100):
+        n = int(rng.integers(0, snow.NLEVSNO + 1))
+        layers = _random_pack(rng, n)
+        h2osno = 0.0 if n else float(rng.uniform(0.0, 5.0))
+        before = float(snow.total_snow_water(layers, h2osno))
+        out = jax.jit(_new_snow)(layers, h2osno, 2e-3)
+        after = float(snow.total_snow_water(out.layers, out.h2osno_no_layers))
+        np.testing.assert_allclose(after - before, 2e-3 * 1800.0, rtol=1e-10, atol=1e-10)
+        if n == 0:
+            continue
+        rain, evap = 1e-3, 1e-6
+        water = jax.jit(_snow_water)(layers, 1.0, rain, evap)
+        change = float(snow.total_snow_water(water.layers, 0.0)) - float(
+            snow.total_snow_water(layers, 0.0)
+        )
+        inflow = (2e-6 - evap + rain + 1e-6 - evap) * 1800.0
+        np.testing.assert_allclose(
+            change, inflow - float(water.qflx_snow_drain) * 1800.0, rtol=1e-9, atol=1e-9
+        )
+        dz = jax.jit(_compaction)(layers)
+        used = np.asarray(SLOT < layers.n)
+        solid = np.asarray(layers.ice / 917.0 + layers.liquid / 1000.0)
+        assert np.all(np.asarray(dz)[used] <= np.asarray(layers.dz)[used] + 1e-15)
+        assert np.all(
+            np.asarray(dz)[used] >= np.minimum(solid, np.asarray(layers.dz))[used] - 1e-15
+        )
+
+
+def test_snow_water_derivatives_are_finite_for_packs_of_every_size():
+    """Gradients through new snow, the water in the snow and compaction are finite for
+    packs of 0, 1, 2 and 12 layers and random packs, with and without melt."""
+    rng = np.random.default_rng(4)
+    packs = [_random_pack(rng, n) for n in (0, 1, 2, 12, 4, 8)]
+
+    def scalar(fields, n, q):
+        layers = snow.SnowLayers(n, *fields)
+        new = _new_snow(layers, q[0], q[1] * 1e-3, q[2] * 1e-4, q[3], q[4])
+        water = _snow_water(new.layers, new.frac_sno_eff, q[1] * 1e-3, q[2] * 1e-5)
+        dz = _compaction(water.layers, new.frac_sno_eff, q[5], melted=True)
+        return (
+            jnp.sum(water.layers.ice + 2.0 * water.layers.liquid + 3.0 * dz)
+            + new.snow_depth
+            + new.frac_sno
+            + 1e-3 * new.int_snow
+            + water.qflx_snow_drain
+        )
+
+    grad = jax.jit(jax.grad(scalar, argnums=(0, 2)))
+    for layers in packs:
+        for q in ([0.0, 1.0, 0.0, 0.9, 50.0, 6.0], [3.0, 0.0, 2.0, 1.0, 1.0, 0.0]):
+            g_fields, g_q = grad(tuple(layers[1:]), layers.n, jnp.asarray(q))
+            for g in (*g_fields, g_q):
+                assert np.all(np.isfinite(np.asarray(g))), (int(layers.n), q)
+
+
+def test_snow_cover_derivatives():
+    """The depletion curve and the integrated snowfall have finite derivatives where the
+    snow has not melted yet (r = 1), where it is gone (r = 0) and between, and match
+    finite differences between."""
+    from clm_ml.processes import snow_cover
+
+    def curve(q):
+        return snow_cover.frac_snow_during_melt(q[0], q[1], q[2], 2000.0)
+
+    for q in ([10.0, 10.0, 10.0], [0.0, 10.0, 10.0], [12.0, 10.0, 5.0], [0.0, 0.0, 10.0]):
+        g = jax.grad(curve)(jnp.asarray(q))
+        assert np.all(np.isfinite(np.asarray(g))), q
+    assert float(curve(jnp.asarray([10.0, 10.0, 10.0]))) == 1.0
+    assert float(curve(jnp.asarray([0.0, 10.0, 10.0]))) == 0.0
+
+    def both(q):
+        return jnp.stack(
+            [
+                snow_cover.frac_snow_during_melt(q[0], q[1], q[2], 2000.0),
+                snow_cover.add_newsnow_to_int_snow(q[3], q[0], q[4], q[1], q[2]),
+            ]
+        )
+
+    _matches_finite_differences(both, jnp.asarray([6.0, 10.0, 4.0, 2.0, 0.7]), "snow cover")
+    for frac in (1.0, 1e-7):
+        g = jax.grad(lambda f: snow_cover.add_newsnow_to_int_snow(2.0, 6.0, f, 10.0, 4.0))(frac)
+        assert np.isfinite(float(g))
+
+
+def test_snow_water_and_compaction_derivatives_match_finite_differences():
+    """Between events, derivatives of new snow, the water in the snow and compaction with
+    respect to the pack and the snowfall."""
+    layers = _pack(
+        [0.08, 0.05, 0.03], [18.0, 9.0, 4.0], [3.0, 1.5, 0.0], [tfrz, tfrz, 262.0],
+        [300.0, 200.0, 80.0],
+    )  # fmt: skip
+
+    def function(q):
+        new = _new_snow(_fields_scaled(layers, q), 0.0, q[5] * 1e-3)
+        water = _snow_water(new.layers, new.frac_sno_eff, q[5] * 1e-3)
+        dz = _compaction(water.layers, new.frac_sno_eff, 6.0, melted=True)
+        return jnp.concatenate(
+            [
+                _outputs(water.layers), dz,
+                jnp.stack([new.snow_depth, new.frac_sno, new.int_snow, water.qflx_snow_drain]),
+            ]
+        )  # fmt: skip
+
+    _matches_finite_differences(function, jnp.asarray([1.0, 1.0, 1.0, 1.0, 1.0, 0.5]), "snow water")

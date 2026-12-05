@@ -26,7 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from clm_ml.processes.constants import cpice, cpliq, tfrz
+from clm_ml.processes.constants import cpice, cpliq, denh2o, denice, tfrz
 from clm_ml.processes.soil import HFUS
 
 #: Maximum number of snow layers (CLM's ``nlevsno``).
@@ -619,3 +619,357 @@ def snow_capping(layers: SnowLayers, h2osno_no_layers, dtime) -> CappedSnow:
         q_ice,
         q_liq,
     )
+
+
+# ---------------------------------------------------------------------------
+# New snow
+# ---------------------------------------------------------------------------
+
+
+class NewSnow(NamedTuple):
+    layers: SnowLayers
+    h2osno_no_layers: Array  # () kg m-2
+    snow_depth: Array  # () m
+    frac_sno: Array  # ()
+    frac_sno_eff: Array  # ()
+    int_snow: Array  # () integrated snowfall, mm
+    snomelt_accum: Array  # () melt accumulated since the snow fell, m
+    swe_old: Array  # (slot,) water of each layer before the snowfall, kg m-2 (0 if not in use)
+
+
+def add_new_snow(
+    layers: SnowLayers,
+    h2osno_no_layers,
+    snow_depth,
+    frac_sno,
+    int_snow,
+    snomelt_accum,
+    qflx_snow_grnd,
+    qflx_snow_drain,
+    forc_t,
+    forc_wind,
+    dtime,
+    *,
+    wind_snowcompact_fact,
+    n_melt,
+    accum_factor,
+    int_snow_max,
+) -> NewSnow:
+    """The step's snowfall on the ground: the density of the new snow, the covered fraction
+    and depth (Swenson and Lawrence 2012), the integrated snowfall, the melt accumulated
+    since the snow fell (reduced by the new snow), the top layer's thickness grown by the
+    change in depth, and the new snow added as ice to the top layer (or to the snow without
+    layers).
+
+    Fortran reference: CTSM SnowHydrologyMod.F90::UpdateQuantitiesForNewSnow
+    (``BulkDiag_NewSnowDiagnostics``, ``UpdateState_AddNewSnow``).
+
+    Args:
+        layers: the pack; h2osno_no_layers: snow without layers (kg m⁻²).
+        snow_depth (m), frac_sno, int_snow (mm), snomelt_accum (m): before the snowfall.
+        qflx_snow_grnd: snow reaching the ground (mm s⁻¹); qflx_snow_drain: water that left
+            the bottom of the pack in the step before (mm s⁻¹).
+        forc_t (K), forc_wind (m s⁻¹): the air; dtime: model step (s).
+        wind_snowcompact_fact, n_melt, accum_factor, int_snow_max: parameters
+            (:func:`new_snow_density`, ``snow_cover``).
+    """
+    from clm_ml.processes import snow_cover
+
+    bifall = new_snow_density(forc_t, forc_wind, wind_snowcompact_fact)
+    h2osno_total = total_snow_water(layers, h2osno_no_layers)
+    in_use = SLOTS < layers.n
+    swe_old = jnp.where(in_use, layers.liquid + layers.ice, 0.0)
+
+    temp_snow_depth = snow_depth
+    newsnow = qflx_snow_grnd * dtime
+    snomelt_accum = jnp.maximum(0.0, snomelt_accum - newsnow * 1.0e-3)
+    int_snow = jnp.maximum(int_snow, h2osno_total)
+    snowmelt = qflx_snow_drain * dtime
+    cover = snow_cover.update_snow_depth_and_fraction(
+        h2osno_total, snowmelt, int_snow, newsnow, bifall, snow_depth, frac_sno,
+        n_melt, accum_factor, int_snow_max,
+    )  # fmt: skip
+    int_snow = jnp.where((h2osno_total == 0.0) & (newsnow > 0.0), 0.0, int_snow)
+    int_snow = snow_cover.add_newsnow_to_int_snow(
+        newsnow, h2osno_total, cover.frac_sno, int_snow, n_melt
+    )
+
+    has = layers.n > 0
+    top = has & (SLOTS == layers.n - 1)
+    dz_snowf = (cover.snow_depth - temp_snow_depth) / dtime
+    dz = jnp.where(top, layers.dz + dz_snowf * dtime, layers.dz)
+    ice = jnp.where(top, layers.ice + qflx_snow_grnd * dtime, layers.ice)
+    h2osno_no_layers = jnp.where(has, h2osno_no_layers, h2osno_no_layers + qflx_snow_grnd * dtime)
+    return NewSnow(
+        layers._replace(dz=dz, ice=ice),
+        h2osno_no_layers,
+        cover.snow_depth,
+        cover.frac_sno,
+        cover.frac_sno_eff,
+        int_snow,
+        snomelt_accum,
+        swe_old,
+    )
+
+
+def ice_fraction(layers: SnowLayers) -> Array:
+    """Each layer's ice over its water at the start of a step (CLM's ``frac_iceold``; 0
+    above the top layer), against which melt compaction is measured.
+
+    Fortran reference: CTSM clm_driver.F90::clm_drv_init.
+    """
+    in_use = SLOTS < layers.n
+    water = layers.ice + layers.liquid
+    return jnp.where(in_use & (water > 0.0), layers.ice / jnp.where(water > 0.0, water, 1.0), 0.0)
+
+
+# ---------------------------------------------------------------------------
+# Water in the snow
+# ---------------------------------------------------------------------------
+
+#: CLM's relative size under which a top layer's ice or liquid, after the surface fluxes,
+#: is taken to be exactly zero.
+TOP_LAYER_REL_EPSILON = 1.0e-12
+
+
+class SnowWater(NamedTuple):
+    layers: SnowLayers
+    int_snow: Array  # () mm
+    frac_sno: Array  # ()
+    snow_depth: Array  # () m
+    qflx_snow_percolation: Array  # (slot,) water out of the bottom of each layer, mm s-1
+    qflx_snow_drain: Array  # () water out of the bottom of the pack (and melt of the snow
+    #                          without layers), mm s-1
+    qflx_rain_plus_snomelt: Array  # () water reaching the soil, mm s-1
+
+
+def snow_water(
+    layers: SnowLayers,
+    h2osno_no_layers,
+    int_snow,
+    frac_sno,
+    snow_depth,
+    frac_sno_eff,
+    qflx_soliddew_to_top_layer,
+    qflx_solidevap_from_top_layer,
+    qflx_liq_grnd,
+    qflx_liqdew_to_top_layer,
+    qflx_liqevap_from_top_layer,
+    qflx_snow_drain,
+    qflx_snomelt,
+    dtime,
+    *,
+    wimp,
+    ssi,
+) -> SnowWater:
+    """Water through the snow in a step.
+
+    With layers: frost and sublimation change the top layer's ice; rain, dew and
+    evaporation its liquid water (each times the covered fraction; a value that should be
+    zero and is within 1e-12 of what was there is set to zero); then the liquid water above
+    a layer's holding capacity (``ssi`` of its pore space) percolates into the layer below,
+    unless either layer's pore space is under ``wimp`` (the water ponds), and at most what
+    the layer below has room for; from the bottom layer it drains to the soil. Fluxes are
+    found from the state before any moves. A layer is never thinner than its water and ice
+    packed solid. Rain, dew and frost add to the integrated snowfall.
+
+    Without layers: where no snow is left the integrated snowfall, covered fraction and
+    depth are zero; the water reaching the soil is the rain and the melt.
+
+    Fortran reference: CTSM SnowHydrologyMod.F90::SnowWater (``UpdateState_TopLayerFluxes``,
+    ``BulkFlux_SnowPercolation``, ``UpdateState_SnowPercolation``,
+    ``PostPercolation_AdjustLayerThicknesses``, ``BulkDiag_SnowWaterAccumulatedSnow``,
+    ``SumFlux_AddSnowPercolation``; aerosols not translated).
+
+    Args:
+        layers: the pack; h2osno_no_layers: snow without layers (kg m⁻²).
+        int_snow (mm), frac_sno, snow_depth (m), frac_sno_eff: the pack's diagnostics.
+        qflx_*: the ground's fluxes (mm s⁻¹): frost and sublimation, rain reaching the
+            ground, dew and evaporation of liquid water at the top layer.
+        qflx_snow_drain, qflx_snomelt: melt of the snow without layers in this step's phase
+            change (mm s⁻¹).
+        dtime: model step (s); wimp, ssi: parameters.
+    """
+    has = layers.n > 0
+    in_use = SLOTS < layers.n
+    top = has & (SLOTS == layers.n - 1)
+
+    # The top layer's fluxes
+    ice0, liq0 = _at(layers.ice, layers.n - 1), _at(layers.liquid, layers.n - 1)
+    ice_top = (
+        ice0 + frac_sno_eff * (qflx_soliddew_to_top_layer - qflx_solidevap_from_top_layer) * dtime
+    )
+    liq_top = (
+        liq0
+        + frac_sno_eff
+        * (qflx_liq_grnd + qflx_liqdew_to_top_layer - qflx_liqevap_from_top_layer)
+        * dtime
+    )
+    ice_top = jnp.where(jnp.abs(ice_top) < TOP_LAYER_REL_EPSILON * jnp.abs(ice0), 0.0, ice_top)
+    liq_top = jnp.where(jnp.abs(liq_top) < TOP_LAYER_REL_EPSILON * jnp.abs(liq0), 0.0, liq_top)
+    ice = jnp.where(top, ice_top, layers.ice)
+    liq = jnp.where(top, liq_top, layers.liquid)
+
+    # Percolation from the state after the top layer's fluxes
+    dz = layers.dz
+    depth = jnp.where(in_use, dz * frac_sno_eff, 1.0)  # safe on slots not in use
+    vol_ice = jnp.minimum(1.0, ice / (depth * denice))
+    eff_porosity = 1.0 - vol_ice
+    vol_liq = jnp.minimum(eff_porosity, liq / (depth * denh2o))
+    excess = jnp.maximum(0.0, (vol_liq - ssi * eff_porosity) * dz * frac_sno_eff)
+    below = lambda x: jnp.concatenate([x[:1], x[:-1]])  # noqa: E731  slot s - 1
+    room = (1.0 - below(vol_ice) - below(vol_liq)) * below(dz) * frac_sno_eff
+    blocked = (eff_porosity < wimp) | (below(eff_porosity) < wimp)
+    upper = jnp.where(blocked, 0.0, jnp.minimum(excess, room))
+    perc = jnp.where(SLOTS > 0, upper, excess)
+    perc = jnp.where(has & in_use, (perc * 1000.0) / dtime, 0.0)
+
+    above = jnp.concatenate([perc[1:], jnp.zeros(1, perc.dtype)])  # from slot s + 1
+    gains = in_use & ~top
+    liq = jnp.where(has & gains, liq + above * dtime, liq)
+    liq = jnp.where(has & in_use, liq - perc * dtime, liq)
+    dz = jnp.where(has & in_use, jnp.maximum(dz, liq / denh2o + ice / denice), dz)
+
+    # Accumulated snow, and what leaves for the soil
+    int_snow = jnp.where(
+        has,
+        int_snow
+        + frac_sno_eff
+        * (qflx_soliddew_to_top_layer + qflx_liqdew_to_top_layer + qflx_liq_grnd)
+        * dtime,
+        jnp.where(h2osno_no_layers <= 0.0, 0.0, int_snow),
+    )
+    gone = ~has & (h2osno_no_layers <= 0.0)
+    frac_sno = jnp.where(gone, 0.0, frac_sno)
+    snow_depth = jnp.where(gone, 0.0, snow_depth)
+    bottom = perc[0]
+    qflx_snow_drain = jnp.where(has, qflx_snow_drain + bottom, qflx_snomelt)
+    qflx_rain_plus_snomelt = jnp.where(
+        has, bottom + (1.0 - frac_sno_eff) * qflx_liq_grnd, qflx_liq_grnd + qflx_snomelt
+    )
+    return SnowWater(
+        layers._replace(dz=dz, ice=ice, liquid=liq),
+        int_snow,
+        frac_sno,
+        snow_depth,
+        perc,
+        qflx_snow_drain,
+        qflx_rain_plus_snomelt,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Compaction
+# ---------------------------------------------------------------------------
+
+
+def snow_compaction(
+    layers: SnowLayers,
+    frac_sno_eff,
+    frac_iceold: Array,
+    imelt: Array,
+    forc_wind,
+    dtime,
+    *,
+    upplim_destruct_metamorph,
+    eta0_vionnet,
+    ceta,
+    drift_gs,
+    rho_max,
+    tau_ref,
+) -> Array:
+    """The thickness of each snow layer after compaction in a step.
+
+    From the top layer down, for a layer that is not saturated (void above 0.1 %) and holds
+    more than 0.1 kg m⁻² of ice, the relative rate of change of thickness is the sum of:
+    destructive metamorphism (faster near freezing, slower above a density of
+    ``upplim_destruct_metamorph``, doubled when wet); overburden (Vionnet et al. 2012: the
+    weight of the snow above and half its own, over a viscosity growing with density and
+    cold and falling with liquid water); melt (the loss of ice fraction since the start of
+    the step, where the layer melted; CLM's form without subgrid fluxes); and wind drift
+    (Vionnet et al. 2012, as in Crocus: only down to the first layer that cannot drift, and
+    weaker with depth below the surface). A layer is never compacted below its water and ice
+    packed solid. A saturated or ice-poor layer stops the wind drift of the layers below.
+
+    Fortran reference: CTSM SnowHydrologyMod.F90::SnowCompaction
+    (``OverburdenCompactionVionnet2012``, ``WindDriftCompaction``; CLM's ``clm6_0``
+    choices: Vionnet overburden, wind-dependent density, ``use_subgrid_fluxes = .false.``).
+
+    Args:
+        layers: the pack; frac_sno_eff: covered fraction.
+        frac_iceold: (slot,) ice fraction at the start of the step (:func:`ice_fraction`).
+        imelt: (slot,) 1 where the layer melted in the step.
+        forc_wind: wind speed (m s⁻¹); dtime: model step (s).
+        Others: parameters.
+    Returns:
+        (slot,) thickness (m).
+    """
+    c3, c4, c5 = 2.777e-6, 0.04, 2.0
+    aeta, beta = 0.1, 0.023
+    rho_min, drift_sph = 50.0, 1.0
+    in_use = SLOTS < layers.n
+    fs = frac_sno_eff
+
+    def layer(carry, x):
+        burden, zpseudo, mobile = carry
+        use, dz, ice, liq, t, fio, melt = x
+        wx = ice + liq
+        depth = jnp.where(use & (fs * dz > 0.0), fs * dz, 1.0)
+        void = 1.0 - (ice / denice + liq / denh2o) / depth
+        compacts = use & (void > 0.001) & (ice > 0.1)
+
+        bi = ice / depth
+        wx_safe = jnp.where(wx > 0.0, wx, 1.0)
+        fi = ice / wx_safe
+        td = tfrz - t
+        dexpf = jnp.exp(-c4 * td)
+
+        # Destructive metamorphism
+        ddz1 = -c3 * dexpf
+        ddz1 = jnp.where(
+            bi > upplim_destruct_metamorph,
+            ddz1 * jnp.exp(-46.0e-3 * (bi - upplim_destruct_metamorph)),
+            ddz1,
+        )
+        ddz1 = jnp.where(liq > 0.01 * dz * fs, ddz1 * c5, ddz1)
+
+        # Overburden (Vionnet et al. 2012)
+        dz_safe = jnp.where(dz > 0.0, dz, 1.0)
+        f1 = 1.0 / (1.0 + 60.0 * liq / (denh2o * dz_safe))
+        f2 = 4.0
+        bi_safe = jnp.where(compacts, bi, 1.0)
+        eta = f1 * f2 * (bi_safe / ceta) * jnp.exp(aeta * td + beta * bi_safe) * eta0_vionnet
+        ddz2 = -(burden + wx / 2.0) / eta
+
+        # Melt
+        fio_safe = jnp.where(fio > 0.0, fio, 1.0)
+        ddz3 = jnp.where(
+            melt == 1,
+            -1.0 / dtime * jnp.maximum(0.0, jnp.where(fio > 0.0, (fio - fi) / fio_safe, 0.0)),
+            0.0,
+        )
+
+        # Wind drift
+        frho = 1.25 - 0.0042 * (jnp.maximum(rho_min, bi) - rho_min)
+        mo = 0.34 * (-0.583 * drift_gs - 0.833 * drift_sph + 0.833) + 0.66 * frho
+        si = -2.868 * jnp.exp(-0.085 * forc_wind) + 1.0 + mo
+        drifts = compacts & mobile & (si > 0.0)
+        si = jnp.minimum(si, 3.25)
+        zp_mid = zpseudo + 0.5 * dz * (3.25 - si)
+        gamma_drift = si * jnp.exp(-zp_mid / 0.1)
+        tau_inverse = gamma_drift / tau_ref
+        ddz4 = jnp.where(drifts, -jnp.maximum(0.0, rho_max - bi) * tau_inverse, 0.0)
+        zpseudo = jnp.where(drifts, zp_mid + 0.5 * dz * (3.25 - si), zpseudo)
+        mobile = mobile & ~(use & ~compacts) & ~(compacts & mobile & ~(si > 0.0))
+
+        pdzdtc = ddz1 + ddz2 + ddz3 + ddz4
+        fs_safe = jnp.where(fs > 0.0, fs, 1.0)
+        new_dz = jnp.maximum(dz * (1.0 + pdzdtc * dtime), (ice / denice + liq / denh2o) / fs_safe)
+        dz = jnp.where(compacts, new_dz, dz)
+        burden = jnp.where(use, burden + wx, burden)
+        return (burden, zpseudo, mobile), dz
+
+    zero = jnp.zeros((), layers.dz.dtype)
+    xs = (in_use, layers.dz, layers.ice, layers.liquid, layers.temperature, frac_iceold, imelt)
+    _, dz = jax.lax.scan(layer, (zero, zero, jnp.ones((), bool)), tuple(x[::-1] for x in xs))
+    return dz[::-1]

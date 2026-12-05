@@ -31,6 +31,10 @@ scratch and makes three kinds of change to the copy:
    the namelist file), a stand-in for `UrbanTimeVarType` (the type alone: CLM's module
    reads urban data streams) and the test directory `ctsm_harness_test/`.
 
+Inside a derived type a `public` statement is not allowed, so for the covered fraction's
+type (`SnowCoverFractionSwensonLawrence2012Mod`, whose parameters a driver sets) the
+`private` statement is commented out instead (`COMPONENTS` in `build.py`).
+
 Before building, `build.py` compares the copy with the checkout file by file and stops unless
 the only differences are those three. It also stops if the checkout is not at `ctsm5.4.004`
 or has local changes in `src/`.
@@ -47,7 +51,7 @@ or has local changes in `src/`.
 | `fortran/ctsm_harness_test/test_hydrology_sequence.pf` | driver of the whole soil hydrology over many steps: CLM's routines in CLM's order, the state carried, forced by time series |
 | `fortran/ctsm_harness_test/test_frozen_soil.pf` | drivers of the routines for frozen soil: the thermal properties (`SoilThermProp`), the phase change (`Phasechange_beta`), the frost table and perched water table (`PerchedWaterTable`), the saturated fraction with them, the perched zone's drainage (`PerchedLateralFlow`); and a copy of the statements of `SoilFluxes` that divide the ground's vapour flux between liquid water and ice |
 | `fortran/ctsm_harness_test/test_frozen_sequence.pf` | driver of a column that freezes and thaws over many steps: CLM's routines in the order of `clm_driver` (new snow, ponded fraction, thermal properties, phase change, vapour flux, hydrology with the perched water table and its drainage), the temperature solution stood for by a relaxation toward a given temperature |
-| `fortran/ctsm_harness_test/test_snow_layers.pf` | drivers of the routines that change the snow layers, on a column with CLM's 12 snow levels: the density of new snow (`NewSnowBulkDensity`), the first layer (`InitializeExplicitSnowPack`), capping (`SnowCapping`), combining (`CombineSnowLayers`), dividing (`DivideSnowLayers`), and the three of `HydrologyNoDrainage` in order with `ZeroEmptySnowLayers`; snow levels read and written in CLM's order (`j = -11 .. 0`) |
+| `fortran/ctsm_harness_test/test_snow_layers.pf` | drivers of the routines that change the snow layers, on a column with CLM's 12 snow levels: the density of new snow (`NewSnowBulkDensity`), the first layer (`InitializeExplicitSnowPack`), capping (`SnowCapping`), combining (`CombineSnowLayers`), dividing (`DivideSnowLayers`), and the three of `HydrologyNoDrainage` in order with `ZeroEmptySnowLayers`; new snow (`UpdateQuantitiesForNewSnow`, Swenson and Lawrence's covered fraction), the water in the snow (`SnowWater`) and compaction (`SnowCompaction`), with CLM's `clm6_0` settings and `use_subgrid_fluxes = .false.`; snow levels read and written in CLM's order (`j = -11 .. 0`) |
 | `fortran/ctsm_harness_test/test_surface_and_drainage.pf` | drivers of the surface chain (saturated-area runoff, infiltration limit, pond, infiltration), the pond fraction, the water table, dew and drainage; and a copy of CLM's statements for the microtopography and the pond threshold, which CLM computes inside initialization routines that cannot be called for one column |
 
 A **driver** reads `<work>/cases/<routine>.nml` (one namelist group `&case ... /` per case),

@@ -1724,6 +1724,161 @@ def snow_new_density_cases() -> list[dict]:
     return cases
 
 
+def _pack_levels(layers, n: int) -> dict:
+    dz, ice, liq, t, rds = layers
+    return {
+        "dz": _snow_levels(dz, n),
+        "h2osoi_ice": _snow_levels(ice, n),
+        "h2osoi_liq": _snow_levels(liq, n),
+        "t_soisno": _snow_levels(t, n),
+        "snw_rds": _snow_levels(rds, n),
+    }
+
+
+def _layer_count(rng) -> int:
+    return int(rng.choice(np.arange(NLEVSNO + 1), p=np.r_[0.25, np.full(NLEVSNO, 0.75 / NLEVSNO)]))
+
+
+def snow_new_snow_cases() -> list[dict]:
+    """New snow: bare ground with and without snowfall, snow without layers, packs of 1 to
+    12 layers; melt in the step before (the depletion curve) or none; light to heavy
+    snowfall (to 20 mm in a step), cold to warm air, calm to windy; integrated snowfall
+    below and above the snow there (it is raised to it) and above ``int_snow_max``; the
+    shape ``n_melt`` of smooth (10 m) to rough (300 m) terrain; covered fractions near 1."""
+    rng = np.random.default_rng(SEED + 306)
+    cases = []
+    for i in range(500):
+        n = _layer_count(rng)
+        layers = _snow_layers(rng, n, "mixed")
+        if n:
+            h2osno, depth = 0.0, float(np.sum(layers[0]))
+        else:
+            h2osno = float(rng.choice([0.0, rng.uniform(0.0, 30.0)]))
+            depth = h2osno / rng.uniform(60.0, 200.0)
+        total = h2osno + float(np.sum(layers[1]) + np.sum(layers[2]))
+        frac = 0.0 if total == 0.0 else float(rng.choice([rng.uniform(0.05, 1.0), 1.0 - 1e-9]))
+        dtime = STEPS[i % 2]
+        cases.append(
+            {
+                "snl": -n,
+                "dtime": dtime,
+                "h2osno_no_layers": h2osno,
+                "snow_depth": depth,
+                "frac_sno": frac,
+                "int_snow": float(total * rng.uniform(0.5, 3.0) + rng.choice([0.0, 2500.0])),
+                "snomelt_accum": float(rng.uniform(0.0, 0.5)),
+                "qflx_snow_grnd": float(
+                    0.0 if rng.random() < 0.3 else _log_uniform(rng, 1e-7, 20.0 / dtime, 1)[0]
+                ),
+                "qflx_snow_drain": float(0.0 if rng.random() < 0.5 else rng.uniform(0.0, 1e-3)),
+                "forc_t": float(rng.uniform(240.0, 280.0)),
+                "forc_wind": float(rng.choice([0.0, rng.uniform(0.0, 15.0)])),
+                "n_melt": float(200.0 / max(10.0, rng.uniform(0.0, 300.0))),
+                **_pack_levels(layers, n),
+            }
+        )
+    return cases
+
+
+def snow_water_cases() -> list[dict]:
+    """Water through the snow: packs of 0 to 12 layers, dry and wet, some layers dense
+    enough (to 900 kg/m3) to block percolation; frost, sublimation, rain, dew and
+    evaporation at the top (sublimation and evaporation at most nine tenths of what the top
+    layer holds, and exactly all of it in some cases, which CLM truncates to zero); covered
+    fractions of 1 and below; columns without layers with and without snow left."""
+    rng = np.random.default_rng(SEED + 307)
+    cases = []
+    for i in range(500):
+        n = _layer_count(rng)
+        dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+        if n:
+            dense = rng.random(n) < 0.15
+            ice = np.where(dense, dz * rng.uniform(860.0, 900.0, n), ice)
+            soak = rng.random(n) < 0.4
+            liq = np.where(soak, dz * rng.uniform(0.0, 120.0, n), liq)
+            t = np.where(liq > 0.0, TFRZ, t)
+        dtime = STEPS[i % 2]
+        fse = _frac_sno_eff(rng)
+        ice_top = ice[0] if n else 0.0
+        liq_top = liq[0] if n else 0.0
+        rain = float(0.0 if rng.random() < 0.4 else rng.uniform(0.0, 3e-3))
+        liqdew = float(0.0 if rng.random() < 0.6 else rng.uniform(0.0, 5e-5))
+        soliddew = float(0.0 if rng.random() < 0.6 else rng.uniform(0.0, 5e-5))
+        exact = rng.random() < 0.1
+        if exact and n and ice_top > 0.0 and liq_top > 0.0:
+            # all of the top layer's ice and liquid leaves: CLM truncates the round-off
+            soliddew, rain, liqdew = 0.0, 0.0, 0.0
+            solidevap = ice_top / (fse * dtime)
+            liqevap = liq_top / (fse * dtime)
+        else:
+            solidevap = float(rng.uniform(0.0, 0.9)) * (ice_top / (fse * dtime) + soliddew)
+            liqevap = float(rng.uniform(0.0, 0.9)) * (liq_top / (fse * dtime) + rain + liqdew)
+            if rng.random() < 0.5:
+                solidevap = 0.0
+            if rng.random() < 0.5:
+                liqevap = 0.0
+        h2osno = 0.0 if n else float(rng.choice([0.0, rng.uniform(0.0, 10.0)]))
+        cases.append(
+            {
+                "snl": -n,
+                "dtime": dtime,
+                "h2osno_no_layers": h2osno,
+                "snow_depth": float(np.sum(dz)) if n else h2osno / 100.0,
+                "frac_sno": float(min(1.0, fse + rng.uniform(0.0, 0.2))),
+                "frac_sno_eff": fse,
+                "int_snow": float(rng.uniform(0.0, 500.0)),
+                "qflx_soliddew_to_top_layer": soliddew,
+                "qflx_solidevap_from_top_layer": float(solidevap),
+                "qflx_liq_grnd": rain,
+                "qflx_liqdew_to_top_layer": liqdew,
+                "qflx_liqevap_from_top_layer": float(liqevap),
+                "qflx_snow_drain": float(
+                    0.0 if n == 0 or rng.random() < 0.5 else rng.uniform(0, 1e-4)
+                ),
+                "qflx_snomelt": float(0.0 if n or rng.random() < 0.5 else rng.uniform(0, 1e-3)),
+                **_pack_levels((dz, ice, liq, t, rds), n),
+            }
+        )
+    return cases
+
+
+def snow_compaction_cases() -> list[dict]:
+    """Compaction: packs of 1 to 12 layers (and none); light to dense layers, cold to
+    melting; saturated layers and layers with no more than 0.1 kg/m2 of ice (not
+    compacted, and stopping the wind drift below); melting layers whose ice fraction fell
+    since the start of the step; calm to stormy wind (drift only where the snow is light
+    enough); covered fractions of 1 and below."""
+    rng = np.random.default_rng(SEED + 308)
+    cases = []
+    for i in range(500):
+        n = int(rng.integers(0, NLEVSNO + 1)) if i % 10 else 0
+        dz, ice, liq, t, rds = _snow_layers(rng, n, "mixed")
+        if n:
+            saturated = rng.random(n) < 0.08
+            mass = dz * rng.uniform(0.9995, 1.0, n)
+            ice = np.where(saturated, mass * 917.0 * 0.95, ice)
+            liq = np.where(saturated, (mass - ice / 917.0) * 1000.0, liq)
+            poor = rng.random(n) < 0.08
+            ice = np.where(poor, rng.uniform(0.0, 0.1, n), ice)
+        water = ice + liq
+        fi = np.where(water > 0.0, ice / np.where(water > 0.0, water, 1.0), 0.0)
+        melting = (rng.random(n) < 0.3) & (t >= TFRZ - 1e-9) if n else np.zeros(0, bool)
+        frac_iceold = np.where(melting, np.minimum(1.0, fi + rng.uniform(0.0, 0.2, n)), fi)
+        imelt = np.where(melting, 1, np.where(rng.random(n) < 0.1, 2, 0)) if n else np.zeros(0)
+        cases.append(
+            {
+                "snl": -n,
+                "dtime": STEPS[i % 2],
+                "frac_sno_eff": _frac_sno_eff(rng),
+                "forc_wind": float(rng.choice([0.0, rng.uniform(0.0, 25.0)])),
+                **_pack_levels((dz, ice, liq, t, rds), n),
+                "frac_iceold": _snow_levels(frac_iceold, n),
+                "imelt": [int(v) for v in _snow_levels(imelt, n)],
+            }
+        )
+    return cases
+
+
 class Routine(NamedTuple):
     fortran: str  # Module.F90::Subroutine
     cases: Callable[[], list[dict]]
@@ -1811,6 +1966,11 @@ ROUTINES = {
         snow_restructure_cases,
         "test_SnowHydrologyMod_restructure.json",
     ),
+    "snow_new_snow": Routine(
+        "SnowHydrologyMod.F90::UpdateQuantitiesForNewSnow", snow_new_snow_cases
+    ),
+    "snow_water": Routine("SnowHydrologyMod.F90::SnowWater", snow_water_cases),
+    "snow_compaction": Routine("SnowHydrologyMod.F90::SnowCompaction", snow_compaction_cases),
     "hydrology_sequence": Routine(
         "clm_driver.F90, HydrologyNoDrainageMod.F90::HydrologyNoDrainage, "
         "HydrologyDrainageMod.F90::HydrologyDrainage (the soil hydrology routines, in order)",

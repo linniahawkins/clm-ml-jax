@@ -173,3 +173,105 @@ def test_combine_divide_and_zero_equal_the_fortran():
 
     got = jax.jit(jax.vmap(case))(inputs)
     _compare(got, golden, "combine, divide and zero", all_slots=LEVELS[:-1])
+
+
+# The covered fraction's parameters and the snow water's (ctsm60_params.c251211.nc, clm6_0)
+ACCUM_FACTOR, INT_SNOW_MAX = 0.1, 2000.0
+WATER = {"wimp": 0.05, "ssi": 0.033}
+COMPACTION = {
+    "upplim_destruct_metamorph": 250.0,
+    "eta0_vionnet": 7622370.0,
+    "ceta": 358.0,
+    "drift_gs": 0.00035,
+    "rho_max": 350.0,
+    "tau_ref": 172800.0,
+}
+
+
+def test_new_snow_equals_the_fortran():
+    inputs, golden = _load("test_SnowHydrologyMod_UpdateQuantitiesForNewSnow.json")
+
+    def case(i):
+        out = snow.add_new_snow(
+            _layers(i), i["h2osno_no_layers"], i["snow_depth"], i["frac_sno"], i["int_snow"],
+            i["snomelt_accum"], i["qflx_snow_grnd"], i["qflx_snow_drain"], i["forc_t"],
+            i["forc_wind"], i["dtime"], wind_snowcompact_fact=WIND_SNOWCOMPACT_FACT,
+            n_melt=i["n_melt"], accum_factor=ACCUM_FACTOR, int_snow_max=INT_SNOW_MAX,
+        )  # fmt: skip
+        return {
+            **_levels(out.layers),
+            "h2osno_no_layers": out.h2osno_no_layers,
+            "snow_depth": out.snow_depth,
+            "frac_sno": out.frac_sno,
+            "frac_sno_eff": out.frac_sno_eff,
+            "int_snow": out.int_snow,
+            "snomelt_accum": out.snomelt_accum,
+            "swe_old": out.swe_old,
+        }
+
+    got = jax.jit(jax.vmap(case))(inputs)
+    got["swe_old"] = got["swe_old"][:, ::-1]  # CLM's order, as the golden data
+    _compare(got, golden, "new snow")
+    snowed = np.asarray(inputs["qflx_snow_grnd"]) > 0
+    melted = (np.asarray(inputs["qflx_snow_drain"]) > 0) & (np.asarray(inputs["frac_sno"]) > 0)
+    assert snowed.sum() > 200 and melted.sum() > 100 and (~snowed).sum() > 100
+    assert (golden["frac_sno"] > 0).sum() > 300 and (golden["int_snow"] > 0).sum() > 300
+
+
+def test_snow_water_equals_the_fortran():
+    inputs, golden = _load("test_SnowHydrologyMod_SnowWater.json")
+
+    def case(i):
+        out = snow.snow_water(
+            _layers(i), i["h2osno_no_layers"], i["int_snow"], i["frac_sno"], i["snow_depth"],
+            i["frac_sno_eff"], i["qflx_soliddew_to_top_layer"],
+            i["qflx_solidevap_from_top_layer"], i["qflx_liq_grnd"],
+            i["qflx_liqdew_to_top_layer"], i["qflx_liqevap_from_top_layer"],
+            i["qflx_snow_drain"], i["qflx_snomelt"], i["dtime"], **WATER,
+        )  # fmt: skip
+        return {
+            **_levels(out.layers),
+            "int_snow": out.int_snow,
+            "frac_sno": out.frac_sno,
+            "snow_depth": out.snow_depth,
+            "qflx_snow_percolation": out.qflx_snow_percolation,
+            "qflx_snow_drain": out.qflx_snow_drain,
+            "qflx_rain_plus_snomelt": out.qflx_rain_plus_snomelt,
+        }
+
+    got = jax.jit(jax.vmap(case))(inputs)
+    # the percolation of the slots in use, in CLM's order
+    n = -golden["snl"]
+    in_use = np.arange(snow.NLEVSNO)[None, :] < n[:, None]
+    perc = np.where(in_use, np.asarray(got.pop("qflx_snow_percolation")), 0.0)[:, ::-1]
+    expected = np.where(in_use[:, ::-1], golden.pop("qflx_snow_percolation"), 0.0)
+    np.testing.assert_allclose(perc, expected, rtol=1e-13, atol=1e-20, err_msg="percolation")
+    _compare(got, golden, "snow water")
+    assert (expected[:, -1] > 0).sum() > 50 and (expected[:, :-1] > 0).sum() > 200
+    top = np.asarray(inputs["h2osoi_ice"])[:, ::-1]
+    assert (n > 0).sum() > 300 and (top > 0).sum() > 0
+
+
+def test_snow_compaction_equals_the_fortran():
+    inputs, golden = _load("test_SnowHydrologyMod_SnowCompaction.json")
+
+    def case(i):
+        layers = _layers(i)
+        return {
+            "snl": -layers.n,
+            "dz": snow.snow_compaction(
+                layers, i["frac_sno_eff"], i["frac_iceold"][::-1], i["imelt"][::-1],
+                i["forc_wind"], i["dtime"], **COMPACTION,
+            ),  # fmt: skip
+        }
+
+    got = jax.jit(jax.vmap(case))(inputs)
+    n = -np.asarray(inputs["snl"])
+    in_use = np.arange(snow.NLEVSNO)[None, :] < n[:, None]
+    expected = golden["dz"][:, ::-1]
+    np.testing.assert_allclose(
+        np.where(in_use, np.asarray(got["dz"]), 0.0), np.where(in_use, expected, 0.0),
+        rtol=1e-13, atol=0.0, err_msg="compaction",
+    )  # fmt: skip
+    before = np.asarray(inputs["dz"])[:, ::-1]
+    assert (np.where(in_use, expected < before, False)).sum() > 1000

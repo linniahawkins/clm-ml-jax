@@ -1579,6 +1579,19 @@ of a 485 000-line program (combining alone 209 000 lines, 17 s to compile). Fixi
 column form, the aerosol fields and the derivatives would rewrite them anyway.
 Source: maintainer, 2026-12-04 ("yes, record decision 193 and start 14.2"); plan section 13.
 
+**194. One ground surface (decision 184) is CLM's `use_subgrid_fluxes = .false.` in every snow routine**
+2026-12-04 · Phase 14 (step 14.3) · implementation · in force · Departure from CLM: yes (CLM's default; follows decision 184)
+Wherever CTSM 5.4's snow routines branch on `use_subgrid_fluxes`, the `.false.` branch is
+translated, and only it: the covered fraction for the fluxes is 1 where there is snow
+(`CalcFracSnoEff`); rain, dew and frost reach the snowpack over the whole column (none falls
+on bare ground beside it); compaction during melt is the loss of the layer's ice fraction
+since the start of the step (not CLM's default form from the covered fraction's
+depletion). The covered fraction itself (Swenson and Lawrence 2012) is still computed, for
+the albedo and emissivity. The harness runs CLM's routines with the same setting.
+Reason: decision 184 chose CLM's own one-surface option; taking it only in the fluxes and
+not in the routines that read it would mix two of CLM's configurations.
+Source: implementation, Phase 14 step 14.3 (`processes/snow.py`, `processes/snow_cover.py`).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

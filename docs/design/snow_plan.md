@@ -2,7 +2,7 @@
 
 Revised 2026-12-04 (first draft 2026-12-03, in git history: `git show 797ee6b:docs/design/snow_plan.md`).
 Branch `phase14/snow` from `main`. **Status: the choices of section 10 were settled with the
-maintainer on 2026-12-04 (decisions 182-192); 14.1 done (section 13), 14.2 started (decision 193).**
+maintainer on 2026-12-04 (decisions 182-192); 14.1-14.3 done (section 13; decisions 193-194).**
 
 The method is that of Phases 10 and 12 (decisions 136, 138, 139-144, 158-163): a code
 translation of CLM (`ctsm5.4.004`), each routine equal to CLM's Fortran on idealized sweeps,
@@ -562,3 +562,27 @@ step's snowfall to the pack and the snow depth and integrated snowfall it change
   The port's combining and dividing alone took about 20 s to compile.
 - **Port cross-check not run:** for these routines the port is no longer the starting point
   (decision 193), and the comparison with CTSM 5.4's Fortran is to the last bit.
+
+**Step 14.3 (2026-12-04), the water in the snow.** `processes/snow.py`: new snow
+(`add_new_snow`: the density, covered fraction and depth, integrated snowfall, the melt
+accumulated since the snow fell, the snow added to the top layer or the store), the ice
+fraction at the start of a step, the water in the snow (`snow_water`: the top layer's
+fluxes with CLM's truncation, percolation, the thickness kept above solid, what drains to
+the soil) and compaction (`snow_compaction`: destructive, Vionnet overburden, melt, wind
+drift, one pass from the top down); `processes/snow_cover.py`: Swenson and Lawrence (2012)
+with CLM's π (CLM-ml v2's `rpi` has ten digits). Decision 194: CLM's `use_subgrid_fluxes =
+.false.` in every snow routine (decision 184's one surface).
+- **Equal to CTSM 5.4's Fortran** (three new harness drivers in `test_snow_layers.pf`,
+  500 cases each; `SnowCoverFractionSwensonLawrence2012Mod` added to the test build, the
+  `private` statement of its type commented out, `AerosolMod`'s allocation made visible):
+  new snow within 6e-14 (89-100 % bit for bit; the integrated snowfall through `cos` and a
+  power), the water in the snow within 7e-15 (89-100 % bit for bit), compaction within
+  1e-13. The sweeps reach snowfall on bare ground, on snow without layers and on packs,
+  melt the step before (the depletion curve), percolation from every layer and from the
+  bottom, layers dense enough to block it, the top layer emptied (CLM's truncation), and
+  saturated and ice-poor layers that stop the wind drift.
+- **Derivatives:** finite for packs of 0, 1, 2 and 12 layers through new snow, the water
+  and compaction, and at the depletion curve's ends (no melt yet, no snow left); equal to
+  finite differences between events.
+- **Port cross-check not run**, as in 14.2: the comparison with the Fortran is to round-off.
+
