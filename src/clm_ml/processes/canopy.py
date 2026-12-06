@@ -24,7 +24,7 @@ from jax.extend.core import Literal
 
 from clm_ml.processes.constants import grav, mmh2o, rgas
 from clm_ml.processes.layers import pad_with_top
-from clm_ml.processes.water_vapor import lat_vap
+from clm_ml.processes.water_vapor import lat_vap, sat_vap
 from clm_ml.state import PatchLayers
 
 # ---------------------------------------------------------------------------
@@ -589,6 +589,9 @@ class SubstepInputs(NamedTuple):
     emg_ground: Array | None = None
     #: roughness length of the ground, m (None: CLM-ml v2's 0.01)
     z0mg_ground: Array | None = None
+    #: the ground is a snow layer (None: never), where vapour moving toward it meets no soil
+    #: resistance (CLM's dew and frost)
+    snow_ground: Array | None = None
 
 
 #: Fields of :class:`Substep` by kind (their CLM-ml v2 ``mlcanopy_type`` names; the kind gives the
@@ -855,6 +858,14 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         btran_soil=jnp.ones_like(c.btran_soil),
     )
 
+    # Over snow, vapour moving toward the ground (frost, dew) meets no soil resistance, as in
+    # CLM (the direction from the sub-step's start). Not in CLM-ml v2, which applies it both
+    # ways.
+    soilres = x.soilres
+    if x.snow_ground is not None:
+        toward_ground = x.rhg * sat_vap(c.tg_bef_soil)[0] < c.eair_bef_profile[0]
+        soilres = jnp.where(x.snow_ground & toward_ground, 0.0, x.soilres)
+
     # Flux-profile solution — Fortran FluxProfileSolution (implicit; layers in use)
     fp = flux_profile.implicit(
         flux_profile.Canopy(
@@ -863,7 +874,7 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
             c.gs_leaf, c.rnleaf_leaf, c.tleaf_bef_leaf,
         ),
         flux_profile.Ground(
-            c.tg_bef_soil, x.rhg, c.rnsoi_soil, x.soilres, x.soil_t, x.soil_dz, x.soil_tk,
+            c.tg_bef_soil, x.rhg, c.rnsoi_soil, soilres, x.soil_t, x.soil_dz, x.soil_tk,
             c.gac0_soil, x.lam_ground,
         ),
         flux_profile.Reference(

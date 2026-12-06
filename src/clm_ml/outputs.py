@@ -308,10 +308,13 @@ VARIABLES: tuple[VariableSpec, ...] = (
       "Ice of the soil levels during the step (0 in the bedrock levels; freeze and thaw)",
       ("soil_layer",), "", lambda r: r.hydrology("h2osoi_ice_soil")),
     V("snow_on_ground", "kg m-2",
-      "Snow lying on the ground at the end of the step: there is no snowpack, it waits for "
-      "the top soil level's heat to melt it (freeze and thaw)", (), "",
+      "Snow on the ground without snow layers at the end of the step: with snow.pack: store "
+      "all of it, waiting for the top soil level's heat to melt it; with the snowpack only "
+      "snow too thin for a layer (snow_water: all of it) (freeze and thaw)", (), "",
       lambda r: r.hydrology("h2osno_soil")),
-    V("snow_melt", "kg m-2 s-1", "Melt of the snow lying on the ground (freeze and thaw)",
+    V("snow_melt", "kg m-2 s-1",
+      "Melt of the snow on the ground without snow layers (with the snowpack: "
+      "snowpack_melt; freeze and thaw)",
       (), "", lambda r: r.hydrology("qflx_snomelt_soil")),
     V("soil_phase_change_heat", "W m-2",
       "Latent heat taken up by melting soil ice and snow, negative: freed by freezing "

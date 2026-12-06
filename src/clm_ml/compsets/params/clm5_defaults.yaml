@@ -92,8 +92,10 @@ hydrology:
   slopemax: 0.4
   # Drainage of a saturated zone perched on frozen soil: this x sine of the slope x its mean saturated conductivity x its thickness (m-1).
   perched_baseflow_scalar: 1.0e-05
-# The snowpack (CLM's parameters; the same for every PFT). Used by runs with
-# model.yaml snow.pack: layers.
+# The snowpack (the same for every PFT), used by runs with model.yaml snow.pack:
+# layers. Its physics is CTSM 5.4's (clm6_0: hexagonal-plate grains, Sturm's
+# conductivity, Meier's roughness), whose values these are unless the CLM parameter
+# file gave its own (an older file can hold another version's values).
 snow:
   # Pore space below which water does not percolate through snow (-).
   wimp: 0.05
@@ -129,6 +131,8 @@ snow:
   n_melt_coef: 200.0
   # Snow-covered fraction: largest integrated snowfall of the melt curve (mm; a CLM namelist value).
   int_snow_max: 2000.0
+  # Largest snow water: above it the bottom layer's excess leaves as runoff (capping) (mm; a CLM namelist value).
+  h2osno_max: 10000.0
   # Smallest thickness of the top snow layer (m; a CLM namelist value).
   snow_dzmin_1: 0.01
   # Smallest thickness of the second snow layer (m; a CLM namelist value).

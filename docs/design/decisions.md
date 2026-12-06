@@ -1758,6 +1758,11 @@ is CLM-ml v2's (decision 199); which model is closer to the snow at US-UMB is a 
 observations (O102).
 Reason: the difference is understood and follows from a recorded choice; an evaluation
 against observed snow comes first.
+*Revised 2026-12-05 (the phase's code review):* the attribution to the ground's resistance
+alone is incomplete. Over melting snow the canopy's ground temperature runs up to 6 K above
+0 °C (CLM-ml v2 solves a surface temperature and conducts across half the top layer; CLM's
+surface is the top layer), and the sunlight absorbed below the top layer first warms that
+surface; both slow the melt (O107).
 Source: maintainer, 2026-12-05; probes in `/glade/derecho/scratch/linnia/phase14/umb_diag/`.
 
 **202. The checkpointed chunk gradient is compared within reverse mode's round-off**
@@ -1816,6 +1821,53 @@ Reason: the tests measure the derivative against a quantity that is defined for 
 forward values.
 Source: maintainer, 2026-12-05 (O105, option A after the probes);
 `/glade/derecho/scratch/linnia/phase14/close/o105_probe/`, `rule105/`.
+
+**205. The snow's node depths follow its thicknesses after a snowfall**
+2026-12-05 · Phase 14 (review) · maintainer · in force · Departure from CLM: yes
+The heat solve takes the depths of the snow layers' nodes and interfaces from their
+thicknesses after the step's snowfall (`snow.snow_node_depths`). CLM adds the new snow to the
+top layer's thickness (`SnowHydrologyMod.F90::BulkDiag_NewSnowDiagnostics`) but leaves `z` and
+`zi` as they were until the next combining or dividing, so its heat solve uses depths that do
+not fit the thicknesses: with 8 cm of new snow on 5 cm over 2 cm, CLM's top node is at 6 cm,
+this model's at 10 cm, and the conductance between the top two layers 1.78 against 0.78 W
+m⁻² K⁻¹. Decision 196 and the docstring said "as CLM"; corrected.
+Reason: depths consistent with the thicknesses; CLM's is a lag of its bookkeeping, not a
+physical choice.
+Source: maintainer, 2026-12-05 (the phase's code review).
+
+**206. Fixes from the phase's code review that restore recorded decisions or CLM**
+2026-12-05 · Phase 14 (review) · maintainer · in force · Departure from CLM: as listed
+- *No 0.05 cutoff of leaf and stem area with the snowpack* (`snow.buried_plant_area`): it
+  set them to 0 below 0.05 in every snowpack step, with or without snow, against decision 45
+  (sparse patches lost their leaf area and its derivative on grids with predicted soil
+  water). Departure from CLM as decision 45.
+- *No soil resistance for vapour moving toward snow* (frost, dew): CLM applies `soilresis`
+  only to evaporation (`CanopyFluxesMod.F90::CanopyFluxes`, `delq < 0`); the direction from
+  the sub-step's start. Over snow-free soil CLM-ml v2's resistance both ways is kept.
+  Decision 195's text ("still applies over snow") held only for sublimation. Science change
+  for snowpack runs.
+- *Snow without layers follows `numerics.snow_table_derivative`* for its radius
+  (`snw_rds_min`), as the layers do (its derivative was 0; decision 191).
+- *A 12-layer pack's division has finite derivatives*: the bottom slot's unbounded limit
+  made infinities in a discarded branch (NaN reverse-mode gradients; forward unchanged).
+Reason: the code did not do what the records or CLM say.
+Source: maintainer, 2026-12-05 (the phase's code review).
+
+**207. The snowpack's settings: required inputs, its cap a parameter, restarts that know it**
+2026-12-05 · Phase 14 (review) · maintainer · in force · Departure from Fortran: no
+`domain.yaml` `soil.elevation_std` (grids: `STD_ELEV`) is required with the snowpack, as FMAX
+and SLOPE are with predicted soil water (it was silently 10 m, the steepest melt curve); the
+CHATS7 tower has 4.72 m from the NLDAS2 surface data (CLM uses at least 10). `clm-ml check`
+reports a CLM history without `TLAI`/`TSAI` for a snowpack run (it failed in the run).
+`clm-ml upgrade` says when an older experiment's predicted, freezing soil water now forms the
+snowpack. `params.yaml` `snow.h2osno_max` (CLM's namelist value, 10 000 mm) replaces a
+constant, and the snow layers' thickness limits are checked as CLM's `InitSnowLayers` does.
+Restarts record the run's snow (store or layers) and a run continuing with the other is
+refused. The outputs `snow_on_ground` and `snow_melt` describe the snow without layers; the
+`grid_1deg_2000_soil` compset writes the snowpack's outputs; the params files say their
+snow values are CTSM 5.4's (`clm6_0`) physics.
+Reason: the phase's code review (plumbing).
+Source: maintainer, 2026-12-05.
 
 ## B. Configuration and user interface
 

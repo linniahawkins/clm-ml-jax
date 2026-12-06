@@ -46,7 +46,7 @@ class Ground(NamedTuple):
     tg_bef: Array  # soil surface temperature at the start of the sub-step, K
     rhg: Array  # relative humidity of the airspace at the soil surface (fraction)
     rnsoi: Array  # net radiation, W/m2
-    soilres: Array  # soil evaporative resistance, s/m
+    soilres: Array  # soil evaporative resistance, s/m (0: none, the aerodynamic conductance alone)
     soil_t: Array  # temperature of the first soil layer, K
     soil_dz: Array  # depth from the surface to the first soil layer's node, m
     soil_tk: Array  # thermal conductivity from the surface to that node, W/m/K
@@ -177,6 +177,15 @@ def leaf_fluxes(
     return LeafFluxes(tleaf, stleaf, shleaf, lhleaf, evleaf, trleaf, error)
 
 
+def _vapour_conductance(g: Ground, r: Reference) -> Array:
+    """The ground's conductance for water vapour (mol H2O m⁻² s⁻¹): the soil's
+    (``1 / soilres``) in series with the aerodynamic one; the aerodynamic one alone where
+    ``soilres`` is 0."""
+    none = g.soilres <= 0.0
+    gws = (1.0 / jnp.where(none, 1.0, g.soilres)) * r.rhomol  # mol H2O/m2/s
+    return jnp.where(none, g.gac0, g.gac0 * gws / (g.gac0 + gws))
+
+
 def soil_fluxes(tair1, eair1, ground: Ground, ref: Reference) -> SoilFluxes:
     """Soil surface temperature and fluxes for given air temperature ``tair1`` (K) and vapor
     pressure ``eair1`` (Pa) of the lowest layer, from the surface energy balance linearized
@@ -191,8 +200,7 @@ def soil_fluxes(tair1, eair1, ground: Ground, ref: Reference) -> SoilFluxes:
     """
     g, r = ground, ref
     lam = lat_vap(r.tref) if g.lam is None else g.lam
-    gws = (1.0 / g.soilres) * r.rhomol  # soil conductance for water vapor, mol H2O/m2/s
-    gw = g.gac0 * gws / (g.gac0 + gws)  # in series with the aerodynamic conductance
+    gw = _vapour_conductance(g, r)
     esat, desat = sat_vap(g.tg_bef)
     qsat = esat / r.pref
     dqsat = desat / r.pref
@@ -260,8 +268,7 @@ def implicit(
     esat, desat = sat_vap(g.tg_bef)
     qsat0 = esat / r.pref
     dqsat0 = desat / r.pref
-    gsw = (1.0 / g.soilres) * r.rhomol
-    gs0 = g.gac0 * gsw / (g.gac0 + gsw)
+    gs0 = _vapour_conductance(g, r)
     c02 = g.soil_tk / g.soil_dz
     c01 = -c02 * g.soil_t
     lam_g = lambda_ if g.lam is None else g.lam  # the ground's latent heat

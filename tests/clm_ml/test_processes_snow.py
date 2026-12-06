@@ -529,3 +529,35 @@ def test_heat_derivatives_are_finite_and_match_finite_differences():
         )
 
     _matches_finite_differences(function, jnp.asarray([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]), "heat")
+
+
+def test_dividing_twelve_layers_has_finite_derivatives():
+    """The bottom slot's limits are unbounded (CLM's ``huge``): a full pack's division must
+    not turn them into infinities in its discarded branch."""
+    limits = snow.thickness_limits()
+    dz = jnp.full(12, 0.5)
+    layers = _pack(dz, dz * 300.0, jnp.zeros(12), jnp.full(12, 260.0), jnp.full(12, 60.0))
+
+    def total(ice, liq, t):
+        out = snow.divide_snow_layers(
+            layers._replace(ice=ice, liquid=liq, temperature=t),
+            1.0, limits.dzmax_l, limits.dzmax_u, 54.5,
+        )  # fmt: skip
+        return jnp.sum(out.temperature) + jnp.sum(out.ice)
+
+    grads = jax.grad(total, argnums=(0, 1, 2))(layers.ice, layers.liquid, layers.temperature)
+    for g in grads:
+        assert np.all(np.isfinite(np.asarray(g)))
+
+
+def test_buried_plant_area_keeps_small_areas():
+    """CLM sets leaf and stem area under 0.05 to 0; this model keeps them (and their
+    derivative), with or without snow."""
+    args = dict(snow_depth=0.0, frac_sno=0.0, htop=20.0, hbot=0.0, short=False)
+    elai, esai = snow.buried_plant_area(0.03, 0.04, **args)
+    np.testing.assert_allclose([float(elai), float(esai)], [0.03, 0.04], rtol=1e-15)
+    d = jax.grad(lambda x: snow.buried_plant_area(x, 0.04, **args)[0])(0.03)
+    assert float(d) == 1.0
+    # under snow: the fraction of the canopy's height above it, on the covered part
+    elai, _ = snow.buried_plant_area(0.03, 0.04, 2.0, 1.0, 20.0, 0.0, False)
+    np.testing.assert_allclose(float(elai), 0.03 * 0.9, rtol=1e-12)

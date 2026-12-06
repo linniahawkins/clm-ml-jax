@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TOWER_FILE = ROOT / "data/input_files/tower-forcing/CHATS7/2007-05.nc"
 HISTORY_FILE = ROOT / "data/input_files/clm5_0/CHATS7/CHATS_A15.clm2.h1.2007-04-01-00000_22Jul25.nc"
 COLDER = 18.0  # K
-SURFACE = {"max_saturated_fraction": 0.4, "slope": 1.0}
+SURFACE = {"max_saturated_fraction": 0.4, "slope": 1.0, "elevation_std": 10.0}
 VARIABLES = [
     "snow_water", "snow_depth", "snow_cover_fraction", "snow_layers", "ground_albedo_direct",
     "snowpack_melt", "snowpack_drainage", "snowpack_sublimation", "ground_roughness",

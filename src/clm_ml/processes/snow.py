@@ -511,8 +511,10 @@ def divide_snow_layers(
 
         # Excess thickness of a layer with layers below given to the layer below
         dz_k = _at(dzsno, k)
-        dmax = _at(dzmax_u, k)
-        spill = visit & (k < msno - 1) & (dz_k > dmax)
+        spill = visit & (k < msno - 1) & (dz_k > _at(dzmax_u, k))
+        # where nothing spills the layer's own thickness, so that the top slot's unbounded
+        # limit gives no infinities in a discarded branch (NaN derivatives)
+        dmax = jnp.where(spill, _at(dzmax_u, k), dz_k)
         dz_k_safe = jnp.where(dz_k > 0.0, dz_k, 1.0)
         drr = dz_k - dmax
         propor = drr / dz_k_safe
@@ -587,8 +589,9 @@ class CappedSnow(NamedTuple):
     qflx_snwcp_liq: Array  # () liquid water removed by capping, mm s-1
 
 
-def snow_capping(layers: SnowLayers, h2osno_no_layers, dtime) -> CappedSnow:
-    """Snow water above 10 000 mm removed from the bottom layer as runoff (ice and liquid in
+def snow_capping(layers: SnowLayers, h2osno_no_layers, dtime, h2osno_max=H2OSNO_MAX) -> CappedSnow:
+    """Snow water above ``h2osno_max`` (CLM: 10 000 mm) removed from the bottom layer as
+    runoff (ice and liquid in
     the layer's proportions, at most all but 0.1 % of the layer); the layer's thickness
     shrinks so that its ice density stays (unless that density is under 1 kg m⁻³).
 
@@ -597,7 +600,7 @@ def snow_capping(layers: SnowLayers, h2osno_no_layers, dtime) -> CappedSnow:
     ``SnowCappingUpdateDzAndAerosols``).
     """
     total = total_snow_water(layers, h2osno_no_layers)
-    excess = jnp.where(total > H2OSNO_MAX, total - H2OSNO_MAX, 0.0)
+    excess = jnp.where(total > h2osno_max, total - h2osno_max, 0.0)
     cap = (layers.n > 0) & (excess > 0.0)
     ice0, liq0, dz0 = layers.ice[0], layers.liquid[0], layers.dz[0]
     rho_orig = ice0 / jnp.where(dz0 > 0.0, dz0, 1.0)
@@ -1022,6 +1025,9 @@ def snow_node_depths(layers: SnowLayers) -> tuple[Array, Array]:
     soil surface), from the thicknesses, as CLM builds them from the ground up.
 
     Fortran reference: CTSM SnowHydrologyMod.F90::CombineSnowLayers (the layer depths).
+    Differs from CTSM: the step's heat solve takes them from the thicknesses after the
+    step's snowfall; CLM adds new snow to the top layer's thickness but keeps the depths
+    until the layers are next combined or divided.
     """
 
     def up(zi_bottom, dz):
@@ -1246,6 +1252,7 @@ class SnowParameters(NamedTuple):
     accum_factor: Array  # covered fraction: accumulation constant, mm-1
     n_melt_coef: Array  # covered fraction: melt curve, m
     int_snow_max: Array  # covered fraction: largest integrated snowfall, mm
+    h2osno_max: Array  # largest snow water (capping), mm
     snow_dzmin_1: Array  # smallest thickness of the top layer, m
     snow_dzmin_2: Array  # of the second layer, m
     snow_dzmax_l_1: Array  # largest thickness of the top layer as the bottom layer, m
@@ -1290,9 +1297,12 @@ def buried_plant_area(tlai, tsai, snow_depth, frac_sno, htop, hbot, short):
     """Leaf and stem area above the snow: each reduced, on the snow-covered part, by the
     fraction of the canopy between ``hbot`` and ``htop`` under the snow; for grasses and
     crops (``short``) by the snow depth over 80 % of their height (at least 5 cm, for their
-    bending). Areas under 0.05 m² m⁻² are 0.
+    bending).
 
-    Fortran reference: CTSM SatellitePhenologyMod.F90::SatellitePhenology.
+    Fortran reference: CTSM SatellitePhenologyMod.F90::SatellitePhenology. Differs from
+    CTSM: areas under 0.05 m² m⁻² are kept (CLM sets them to 0 to protect its big-leaf
+    canopy; here the minimum plant area of a leafy layer does, and the cutoff's jump would
+    stop derivatives with respect to the leaf area).
 
     Returns:
         ``(elai, esai)``.
@@ -1304,6 +1314,4 @@ def buried_plant_area(tlai, tsai, snow_depth, frac_sno, htop, hbot, short):
     fb = jnp.where(short, fb_short, fb_tall)
     elai = jnp.maximum(tlai * (1.0 - frac_sno) + tlai * fb * frac_sno, 0.0)
     esai = jnp.maximum(tsai * (1.0 - frac_sno) + tsai * fb * frac_sno, 0.0)
-    elai = jnp.where(elai < 0.05, 0.0, elai)
-    esai = jnp.where(esai < 0.05, 0.0, esai)
     return elai, esai

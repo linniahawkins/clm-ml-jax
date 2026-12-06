@@ -107,8 +107,8 @@ class SoilSpec:
         None,
         "Standard deviation of the elevation in metres (STD_ELEV of a CLM surface dataset "
         "at the tower's gridcell): how gradually the snow-covered fraction falls during melt "
-        "(Swenson and Lawrence 2012; at least 10 m is used, as in CLM). Only used with "
-        "model.yaml snow.pack: layers; null: 10 m.",
+        "(Swenson and Lawrence 2012; at least 10 m is used, as in CLM). Only used, and then "
+        "required, with CLM's snowpack (model.yaml snow.pack: layers).",
     )
 
 

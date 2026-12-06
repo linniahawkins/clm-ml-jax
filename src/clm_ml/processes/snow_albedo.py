@@ -242,7 +242,7 @@ def snicar(
     rds = jnp.where(
         layered,
         _rounded(grain_radius, derivative),
-        jnp.where(SLOTS == 0, fortran_nint(jnp.asarray(snw_rds_min, dtype)), 0.0),
+        jnp.where(SLOTS == 0, _rounded(jnp.asarray(snw_rds_min, dtype), derivative), 0.0),
     )[::-1]
     rds = jnp.where(active, rds, 100.0)  # a valid radius in the rows not in use
 

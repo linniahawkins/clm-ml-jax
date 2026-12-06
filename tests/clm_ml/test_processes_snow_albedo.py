@@ -135,3 +135,21 @@ def test_grain_growth_derivatives():
         )
     )(1.0)  # fmt: skip
     assert np.isfinite(float(g))
+
+
+def test_snow_without_layers_follows_the_grain_radius_rule():
+    """Snow too thin for a layer takes ``snw_rds_min`` (rounded, as CLM) for its radius: with
+    the interpolated rule its albedo responds to that parameter like the layers' to theirs."""
+
+    def albedo(rds_min, derivative):
+        out = snow_albedo.snicar(
+            0.6, True, _slots([], 0), _slots([], 0), jnp.int32(0), 5.0, _slots([], 0),
+            ALBSOI, TABLES, rds_min, derivative=derivative,
+        )  # fmt: skip
+        return jnp.sum(out.albedo)
+
+    d = float(jax.grad(albedo)(54.526, "interpolated"))
+    secant = (float(albedo(64.0, "exact")) - float(albedo(44.0, "exact"))) / 20.0
+    assert d < 0.0 and secant < 0.0
+    assert 0.5 < d / secant < 2.0
+    assert float(jax.grad(albedo)(54.526, "exact")) == 0.0

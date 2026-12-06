@@ -485,7 +485,7 @@ def step(
     # conductivity), the air at it saturated, CLM's latent heat by its water; the ground's
     # emissivity and Meier's roughness with the covered fraction (decisions 184, 189)
     soil_t_g, soil_dz_g, soil_tk_g = t_soil[0], k.soil_dz, thermal.thk[0]
-    emg_ground = z0mg_ground = None
+    emg_ground = z0mg_ground = snow_ground = None
     if layers_mode:
         fse0 = snow_cover.effective_fraction(snow0.covered_fraction)
         thk_snow0, _ = snow.snow_thermal_properties(pack, fse0)
@@ -499,6 +499,7 @@ def step(
         lam_snow = jnp.where((liq_top0 <= 0.0) & (ice_top0 > 0.0), hsub, hvap) * mmh2o
         lam_ground = jnp.where(has0, lam_snow, lam_ground)
         emg_ground = snow.ground_emissivity(snow0.covered_fraction)
+        snow_ground = has0
         z0mg_ground = jnp.where(
             snow0.covered_fraction > 0.0,
             snow.snow_roughness(
@@ -522,6 +523,7 @@ def step(
         qflx_rain=inputs.rain, qflx_snow=inputs.snow, rhg=rhg, soilres=soilresis,
         soil_t=soil_t_g, soil_dz=soil_dz_g, soil_tk=soil_tk_g, cpleaf=cpleaf, lsc=lsc,
         psis=roots.psis, lam_ground=lam_ground, emg_ground=emg_ground, z0mg_ground=z0mg_ground,
+        snow_ground=snow_ground,
     )  # fmt: skip
     c = state.canopy
     n_slots = lay.dz.shape[-1]
@@ -779,7 +781,9 @@ def step(
                 # capping, compaction, combining (a vanished bottom layer's water and the
                 # liquid water of a pack too thin to keep go to the top soil level),
                 # dividing, the empty slots zeroed; grain growth
-                capped = snow.snow_capping(water_in_snow.layers, change.h2osno, dtime)
+                capped = snow.snow_capping(
+                    water_in_snow.layers, change.h2osno, dtime, sp.h2osno_max
+                )
                 compacted = capped.layers._replace(
                     dz=snow.snow_compaction(
                         capped.layers, fse1, frac_iceold, snow_change.imelt, inputs.uref, dtime,

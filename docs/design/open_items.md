@@ -61,6 +61,9 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | after Phase 14 | M |
 | O105 | ~~Frozen-soil gradient tests against wide secants fail since decision 195~~ (closed 2026-12-05: compared with the trend, decision 204) | bug (tests) | closed | M |
 | O106 | ~~CPU: the checkpointed chunk gradient differs at 2.3e-8 since decision 195~~ (closed 2026-12-05: tolerance 1e-6, decision 202) | bug (tests) | closed | M |
+| O107 | Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt | science issue | after Phase 14 | M |
+| O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
+| O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -543,6 +546,47 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Probes:** `/glade/derecho/scratch/linnia/phase14/close/ckpt_bisect/` (the commits, and
   the four values printed at `main` and `cbf9ad8`).
 - **Source:** Phase 14 step 14.9 (2026-12-05); first seen at step 14.7.
+
+### O107. The ground surface over melting snow is warmer than the snow
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** the canopy's ground temperature `tg` (CLM-ml v2's surface energy balance, the
+  heat conducted across half the top layer) runs up to 279.4 K over a top snow layer held at
+  273.15 K while it melts (cold CHATS test case; probe of the phase's review). The warm
+  surface radiates about 29 W m⁻² more and loses sensible heat; about half the energy that
+  should melt snow is lost. CLM's surface is the top snow layer
+  (`t_grnd = t_soisno(snl+1)`), at or below 0 °C while it holds ice. In addition the
+  sunlight absorbed below the top layer enters the surface's balance (`rnsoi`) and is taken
+  back from the top layer's flux (`step.py`); CLM puts only the top layer's share in the
+  surface balance (`SoilTemperatureMod.F90::ComputeGroundHeatFluxAndDeriv`). Faithful to
+  CLM-ml v2's interface, which never ran with melting snow; not recorded until now.
+- **Effect:** contributes to the late melt-out at US-UMB (decisions 199, 201).
+- **Probe (2026-12-05):** US-UMB 2008-09 (scratch code, not committed): with the surface
+  over snow conducted across 1 mm (it follows the top layer, as CLM) the snow is gone on
+  23 April instead of 2 May (CLM: 8 April; peak 193 against 206 mm); with only the top
+  layer's share of the sunlight in the surface balance, 29 April; both, 22 April (peak 192;
+  drained October-January 27 against 20 mm, CLM 106). So the warm surface accounts for
+  about 10 of the 24 days; the ground's weak exchange with the air (decision 199) for the
+  rest and for nearly all of the missing melt in mid-winter thaws (`extend_hf`: 8 April).
+  `/glade/derecho/scratch/linnia/phase14/close/probe_a12/` (`compare.py`).
+- **Source:** the phase's code review (2026-12-05).
+
+### O108. Derivatives of the snow-covered fraction
+- **Kind:** gradient · **Target:** after Phase 14 · **Decides:** M
+- **What:** Swenson and Lawrence's covered fraction (`snow_cover.py`, CTSM's
+  `SnowCoverFractionSwensonLawrence2012Mod`) has unbounded exact derivatives: d
+  int_snow/d frac_sno as the cover nears 1 (`(1 - f)^(1/n_melt)` with `n_melt` = 20 on flat
+  ground: −1.7e6 at f = 1 − 1e-6), which repeated snowfalls reach; d frac/d h2osno like
+  1/√h at melt-out; near r → 1 when `n_melt` < 2. Only the exact end points are guarded. As
+  O94 for the phase change: a derivative rule (bounded slopes) is the likely remedy.
+- **Source:** the phase's code review (2026-12-05).
+
+### O109. Snow albedo outputs at night
+- **Kind:** output · **Target:** after Phase 14 · **Decides:** M
+- **What:** the step's solar zenith angle has a cosine of at least 0.01 (CLM-ml v2's
+  `GetCLMVar`), so SNICAR's night branch never runs and the outputs `snow_albedo_*` and
+  `ground_albedo_*` hold the albedo of a sun 0.01 above the horizon at night (CLM: 0). No
+  effect on energy (no sunlight); time means of these outputs include the night values.
+- **Source:** the phase's code review (2026-12-05).
 
 ## 2. Other maintainer decisions pending
 

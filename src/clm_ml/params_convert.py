@@ -216,8 +216,10 @@ def params_text(
         where = "" if h.source == "parameter file" else f"; a CLM {h.source} value"
         text += f"  # {h.description} ({h.units}{where}).\n  {h.name}: {_yaml_float(value)}\n"
     text += (
-        "# The snowpack (CLM's parameters; the same for every PFT). Used by runs with\n"
-        "# model.yaml snow.pack: layers.\n"
+        "# The snowpack (the same for every PFT), used by runs with model.yaml snow.pack:\n"
+        "# layers. Its physics is CTSM 5.4's (clm6_0: hexagonal-plate grains, Sturm's\n"
+        "# conductivity, Meier's roughness), whose values these are unless the CLM parameter\n"
+        "# file gave its own (an older file can hold another version's values).\n"
         "snow:\n"
     )
     for h in SNOW_SPECS:

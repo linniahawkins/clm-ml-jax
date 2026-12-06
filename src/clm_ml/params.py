@@ -261,6 +261,8 @@ SNOW_SPECS: tuple[HydrologySpec, ...] = (
                   "elevation's standard deviation", 200.0),
     HydrologySpec("int_snow_max", "mm", "Snow-covered fraction: largest integrated snowfall "
                   "of the melt curve", 2000.0, "namelist"),
+    HydrologySpec("h2osno_max", "mm", "Largest snow water: above it the bottom layer's excess "
+                  "leaves as runoff (capping)", 10000.0, "namelist"),
     HydrologySpec("snow_dzmin_1", "m", "Smallest thickness of the top snow layer", 0.010,
                   "namelist"),
     HydrologySpec("snow_dzmin_2", "m", "Smallest thickness of the second snow layer", 0.015,
@@ -420,7 +422,9 @@ class Params:
         return dataclasses.replace(
             params,
             hydrology=_check_section(data, source, "hydrology", HYDROLOGY_NAMES, "soil hydrology"),
-            snow=_check_section(data, source, "snow", SNOW_NAMES, "snowpack"),
+            snow=_check_snow_layers(
+                _check_section(data, source, "snow", SNOW_NAMES, "snowpack"), source
+            ),
         )
 
     @classmethod
@@ -468,7 +472,7 @@ class Params:
         if unknown:
             raise ConfigError(f"set_snow(): unknown parameter(s) {unknown}")
         snow = {**self.snow, **{k: float(v) for k, v in changes.items()}}
-        return dataclasses.replace(self, snow=snow)
+        return dataclasses.replace(self, snow=_check_snow_layers(snow, "set_snow()"))
 
     def canopy_params(self, pft: str):
         """The parameters of one PFT as the processes take them
@@ -555,6 +559,42 @@ def _resolve(path_or_name: Path | str) -> Path:
     if not text.endswith((".yaml", ".yml")) and "/" not in text:
         return builtin_params_path(text)
     return Path(text)
+
+
+def _check_snow_layers(snow: dict, source: str) -> dict:
+    """``snow`` unchanged if the thickness limits of the 12 snow layers that its top two
+    layers' limits give are consistent, as CLM requires (each limit larger than the layer
+    above's; a layer's smallest thickness under its largest with layers below, that under its
+    largest as the bottom layer). Fortran reference: CTSM
+    SnowHydrologyMod.F90::InitSnowLayers."""
+    dzmin = [snow["snow_dzmin_1"], snow["snow_dzmin_2"]]
+    dzmax_l = [snow["snow_dzmax_l_1"], snow["snow_dzmax_l_2"]]
+    dzmax_u = [snow["snow_dzmax_u_1"], snow["snow_dzmax_u_2"]]
+    for j in range(2, 12):
+        dzmin.append(dzmax_u[j - 1] * 0.5)
+        dzmax_u.append(2.0 * dzmax_u[j - 1] + 0.01)
+        dzmax_l.append(dzmax_u[j] + dzmax_l[j - 1])
+    dzmax_u[-1] = dzmax_l[-1] = np.inf
+    for j in range(12):
+        problems = []
+        if j > 0 and dzmin[j] <= dzmin[j - 1]:
+            problems.append("the smallest thickness must grow downward")
+        if j > 0 and dzmax_u[j] <= dzmax_u[j - 1]:
+            problems.append("the largest thickness with layers below must grow downward")
+        if j > 0 and dzmax_l[j] <= dzmax_l[j - 1]:
+            problems.append("the largest thickness as the bottom layer must grow downward")
+        if j < 11 and dzmin[j] >= dzmax_u[j]:
+            problems.append("the smallest thickness must be under the largest with layers below")
+        if j < 11 and dzmax_u[j] >= dzmax_l[j]:
+            problems.append(
+                "the largest thickness with layers below must be under that as the bottom layer"
+            )
+        if problems:
+            raise ConfigError(
+                f"{source}: snow: the snow_dz* values give inconsistent limits for snow layer "
+                f"{j + 1} from the top ({'; '.join(problems)})"
+            )
+    return snow
 
 
 def _check_section(data: dict, name: str, key: str, names: tuple, what: str) -> dict:

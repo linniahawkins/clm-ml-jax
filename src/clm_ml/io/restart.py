@@ -203,6 +203,8 @@ def write_restart(path: Path, content: dict, calendar: str = "GREGORIAN") -> Non
         layout = content.get("layout")
         ds.layout = json.dumps(None if layout is None else [int(x) for x in layout])
         ds.writers = json.dumps(extra.get("writers"))
+        if content.get("snow_pack") is not None:
+            ds.snow_pack = content["snow_pack"]  # store or layers: the snow of the run
         temp = np.asarray(state.canopy.leaf_temperature)
         ds.createDimension("patch", temp.shape[0])
         ds.createDimension("layer", temp.shape[1])
@@ -286,6 +288,7 @@ def _read_one(path: Path) -> dict:
             "streams": streams,
             "alive": np.asarray(ds.variables["alive"][...], dtype=bool),
             "layout": None if layout is None else tuple(layout),
+            "snow_pack": getattr(ds, "snow_pack", None),
             "extra": {"writers": json.loads(ds.writers)},
         }
 

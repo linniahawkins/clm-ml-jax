@@ -88,7 +88,7 @@ NEW = {{"constants.wtfact": 0.384, "constants.topo_slope": 0.2, "state.soil.liqu
        "state.soil.surface_water": 0.0, "state.soil.water_table_depth": 0.0,
        "state.soil.ice": 0.0, "state.soil.snow": 0.0, "state.soil.frost_table_depth": 0.0,
        "state.soil.perched_water_table_depth": 0.0, "state.soil.excess_ice": 0.0,
-       "constants.topo_std": 10.0,
+       "constants.topo_std": 4.72,  # STD_ELEV of the CHATS7 tower (CLM uses at least 10)
        **{{"state.snow." + n: 0.0 for n in ("n_layers", "thickness", "ice", "liquid_water",
            "temperature", "grain_radius", "depth", "covered_fraction", "integrated_snowfall",
            "melt_since_snowfall", "drainage")}}}}
