@@ -21,11 +21,10 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
 
-#: π as CLM has it (``SHR_CONST_PI``); CLM-ml v2's ``rpi`` is rounded to ten digits.
-PI_CLM = float(np.pi)
+from clm_ml.processes.constants import PI_CLM
+
 #: CLM's limit on the integrated snowfall that resets with each snowfall (mm).
 INT_SNOW_RESET_MAX = 1.0e8
 

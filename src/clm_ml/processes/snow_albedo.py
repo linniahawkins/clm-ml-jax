@@ -30,11 +30,9 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from clm_ml.processes.constants import tfrz
+from clm_ml.processes.constants import PI_CLM, tfrz
 from clm_ml.processes.snow import NLEVSNO, SLOTS, SNW_RDS_MAX
 
-#: π as CLM has it (``SHR_CONST_PI``).
-PI_CLM = float(np.pi)
 #: Smallest and largest effective radius of the optical tables (µm).
 RDS_TABLE_MIN, RDS_TABLE_MAX = 30, 1500
 #: Smallest snow water for SNICAR (kg m⁻²).

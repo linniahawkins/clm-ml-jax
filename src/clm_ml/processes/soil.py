@@ -28,6 +28,7 @@ import numpy as np
 from jax import Array
 
 from clm_ml.processes.constants import (
+    HFUS,
     cpice,
     cpliq,
     csol_bedrock,
@@ -442,9 +443,8 @@ def soil_temperature(
 # Freezing and thawing of soil water
 # ---------------------------------------------------------------------------
 
-#: Latent heat of fusion (J/kg) and gravitational acceleration (m/s2) as CLM has them
-#: (``SHR_CONST_LATICE``, ``SHR_CONST_G``). CLM-ml v2's gravity is 9.80665.
-HFUS = 3.337e5
+#: Gravitational acceleration (m/s2) as CLM has it (``SHR_CONST_G``). CLM-ml v2's gravity is
+#: 9.80665. (``HFUS``, the latent heat of fusion, is in :mod:`clm_ml.processes.constants`.)
 GRAV_CLM = 9.80616
 
 

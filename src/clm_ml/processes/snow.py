@@ -26,8 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from clm_ml.processes.constants import cpice, cpliq, denh2o, denice, tfrz
-from clm_ml.processes.soil import HFUS
+from clm_ml.processes.constants import HFUS, PI_CLM, cpice, cpliq, denh2o, denice, tfrz
 
 #: Maximum number of snow layers (CLM's ``nlevsno``).
 NLEVSNO = 12
@@ -103,6 +102,10 @@ def thickness_limits(
 def _at(x: Array, i) -> Array:
     """``x[i]`` for a traced slot index ``i``; 0 for an index outside the slots."""
     return jnp.sum(jnp.where(SLOTS == i, x, jnp.zeros_like(x)))
+
+
+#: ``x[i]`` for a traced slot index ``i`` (0 outside the slots), for callers of this module
+at_slot = _at
 
 
 def _put(x: Array, i, value, when) -> Array:
@@ -1272,7 +1275,6 @@ def snow_roughness(snomelt_accum, b1_param, b4_param, meier_param1, meier_param2
     Fortran reference: CTSM FrictionVelocityMod.F90::SetRoughnessLengthsAndForcHeightsNonLake
     (``z0param_method = 'Meier2022'``, ``use_z0m_snowmelt``).
     """
-    from clm_ml.processes.snow_albedo import PI_CLM
 
     melted = snomelt_accum >= 1.0e-5
     safe = jnp.where(melted, snomelt_accum, 1.0)

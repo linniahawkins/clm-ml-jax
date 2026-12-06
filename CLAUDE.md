@@ -238,7 +238,7 @@ using Harman & Finnigan (2007, 2008).
 ```
 src/clm_ml/
   processes/      the physics by process, pure functions on 0-based arrays (soil, soil_water,
-                  surface_runoff, drainage, hydrology,
+                  surface_runoff, drainage, hydrology, snow, snow_cover, snow_albedo, snowpack,
                   atm_forcing, solar_radiation, longwave, turbulence, leaf_boundary_layer,
                   photosynthesis, flux_profile, canopy_water, plant_hydraulics,
                   nitrogen_profile, integrators, canopy (the sub-step), constants, orbit,
