@@ -1030,7 +1030,7 @@ repository's rule for such cases is a stated derivative-only approximation (deci
 Source: probes of 2026-11-26 (`test_golden_frozen_sequences.py` reproduces them).
 
 **164. Freeze and thaw in the model: the state, the order of a step, the start of a run**
-2026-11-26 · Phase 12 (12.6) · implementation · in force · Departure from CLM: in the points named
+2026-11-26 · Phase 12 (12.6) · implementation · in force; frost or dew revised by 220 · Departure from CLM: in the points named
 With `soil.freeze_thaw: true` (decision 152):
 - *State:* `SoilState` gains `ice` (the 20 hydrologically active levels, kg m⁻²), `snow`
   (the store of decision 153, kg m⁻²), `frost_table_depth` and `perched_water_table_depth`
@@ -1049,8 +1049,8 @@ With `soil.freeze_thaw: true` (decision 152):
   snow reaching the ground is known only after the canopy's sub-steps (the interception is
   inside them), so it joins the store before the phase change but its heat capacity counts
   from the next step.
-- *Frost or dew:* CLM decides by the ground temperature the step's fluxes were computed
-  with; here by the canopy's ground (surface) temperature at the start of the step.
+- *Frost or dew:* by the canopy's ground (surface) temperature at the start of the step
+  (revised by decision 220: by the surface temperature after the heat solve, CLM's rule).
 - *Soil energy check* (W m⁻², 1e-6 as before): ground heat flux − change of the levels' heat
   − latent heat of the phase change.
 - *Start of a run:* decision 154; the history's ice is taken as its share of the water's
@@ -2016,6 +2016,19 @@ replaced).
 Reason: O111; the maintainer chose CLM's order for bare patches.
 Source: maintainer, 2026-12-07 ("for 111 do (b) form new snow before the fluxes true to
 CLM").
+
+**220. Frost or dew by the surface temperature after the heat solve, under a canopy too (CLM's rule)**
+2026-12-07 · Phase 15 (O110) · maintainer · in force (revises 164) · Departure from Fortran: no (CTSM 5.4)
+With freeze and thaw, the ground's downward vapour flux is frost when the surface (the top
+snow layer, or the top soil level) is below freezing after the step's heat solve and phase
+change, dew otherwise, for vegetated patches as for bare ones: CTSM 5.4's `SoilTemperature`
+sets `t_grnd` before `SoilFluxes` divides the flux. Before, vegetated patches used the
+canopy's ground temperature of the start of the step (decision 164's text, which described
+CLM wrongly). Effect measured at US-UMB (Phase 14 experiment, January to April 2008): none,
+every daily output equal to the last digit (no step had condensation while the surface
+crossed freezing). No reference changed (the freezing regression tests check properties).
+Reason: CLM's rule; one rule for every patch.
+Source: maintainer, 2026-12-07 ("110: do b use CLMs rule").
 
 ## B. Configuration and user interface
 

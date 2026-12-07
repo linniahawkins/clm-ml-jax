@@ -450,7 +450,7 @@ def step(
         gsoi=means.gsoi, qflx_tflrain=means.qflx_tflrain, qflx_tflsnow=means.qflx_tflsnow,
         swsoi=means.swsoi, swbeam=means.swbeam[0], swdwn=means.swdwn[0],
         ground_evaporation=ground_evaporation, transpiration=transpiration,
-        root_uptake=root_uptake, t_grnd=c.ground_temperature,
+        root_uptake=root_uptake, t_grnd=None,
     )  # fmt: skip
     after = ground_column.column_end(
         state, col, fluxes, inputs, k, params, snicar_tables, errors, options

@@ -66,7 +66,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O107 | Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt | science issue | after Phase 14 | M |
 | O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
 | O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
-| O110 | Under a canopy, frost or dew is decided by the ground temperature of the start of the step; CLM uses the temperature after the heat solve | science issue (fidelity) | after Phase 15 | M |
+| O110 | ~~Under a canopy, frost or dew decided by the start-of-step ground temperature~~ (closed 2026-12-07: CLM's rule, decision 220) | science issue (fidelity) | closed | M |
 | O111 | ~~A bare patch's step that starts a snowpack: fluxes about the soil's temperature, the heat solve's top row the new layer~~ (closed 2026-12-07: the snowfall before the fluxes, decision 219) | science issue (energy) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
@@ -593,6 +593,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** the phase's code review (2026-12-05).
 
 ### O110. Frost or dew under a canopy: the start-of-step temperature
+- **Closed 2026-12-07:** decision 220 (CLM's rule for every patch; no effect at US-UMB, January to April 2008).
 - **Kind:** science issue (fidelity) · **Target:** after Phase 15 · **Decides:** M
 - **What:** with freeze and thaw, the ground's vapour flux is divided into frost or dew by
   the canopy's ground temperature of the start of the step. Decision 164's text says CLM

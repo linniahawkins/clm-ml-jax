@@ -95,8 +95,8 @@ class GroundFluxes(NamedTuple):
     ground_evaporation: Array  # () the ground's water vapour flux, mm/s (positive: up)
     transpiration: Array  # () water taken by the roots, mm/s
     root_uptake: Any  # (n_soil,) each level's water to the roots, mm/s (predicted water)
-    #: () ground temperature that decides between frost and dew, K: the start of the step's
-    #: (under a canopy), or None: the surface's at the end of the heat solve (CLM's)
+    #: () ground temperature that decides between frost and dew, K, or None: the surface's
+    #: at the end of the heat solve (CLM's; every patch)
     t_grnd: Any
     #: () derivative of ``gsoi`` with respect to the surface temperature, W/m2/K: CLM's
     #: surface energy balance in the heat solve (bare ground); None: ``gsoi`` is given
@@ -410,7 +410,7 @@ def column_end(
         )  # fmt: skip
         if freezes:
             ground_input = f.qflx_tflrain + change.qflx_snomelt
-            # frost or dew by the ground temperature the step began with (CLM's t_grnd)
+            # frost or dew by the surface temperature after the heat solve (CLM's t_grnd)
             vapor = ground_vapor_fluxes(
                 ground_evaporation, change.h2osoi_liq[0], change.h2osoi_ice[0],
                 t_grnd, pond.frac_h2osfc, dtime,
