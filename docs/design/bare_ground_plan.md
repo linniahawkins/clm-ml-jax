@@ -1,8 +1,8 @@
 # Phase 15 plan: bare ground
 
 Written 2026-12-07. Branch `phase15/bare_ground` from `phase14/snow`. **Status: the choices
-of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216); next is step
-15.1.**
+of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216); 15.1 done
+(section 12); next is 15.2.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the
@@ -10,8 +10,8 @@ harness on CTSM's unit-test framework. Then whole runs are compared with CLM. De
 checked against finite differences at every step of the work.
 
 Contents: 1 summary · 2 what the model does now · 3 what CLM does · 4 what already exists ·
-5 how bare ground enters this model · 6 derivatives · 7 testing · 8 choices to settle ·
-9 order of work · 10 risks · 11 what stays out.
+5 how bare ground enters this model · 6 derivatives · 7 testing · 8 choices ·
+9 order of work · 10 risks · 11 what stays out · 12 what the probes of 15.1 found.
 
 ---
 
@@ -309,3 +309,78 @@ neutral, dew, dry soil, snow-covered); then a day of a bare patch's step, with r
 - The human-stress indices.
 - `use_subgrid_fluxes` (decision 184).
 - Shared soil columns between patches (decision 23 option B).
+
+---
+
+## 12. What the probes of step 15.1 found (2026-12-07)
+
+Probes and their outputs in `/glade/derecho/scratch/linnia/phase15/` (`probes/`,
+`harness_probe/`); no model code changed.
+
+**(a) CLM5.0 against CTSM 5.4** (CESM 2.2.2's CTSM, tag `release-cesm2.2.04`, against
+`ctsm5.4.004`; comments, case and spaces ignored):
+
+| Routine | Result |
+|---|---|
+| `MoninObukIni` | identical |
+| `FrictionVelocity` | identical arithmetic (four arguments changed from `intent(out)` to `intent(inout)`) |
+| `BareGroundFluxes` | 5.4 adds Meier's thermal roughness (chosen by `z0param_method`); updates the forcing heights `forc_hgt_t/q_patch = forc_hgt + z0hg` at each iteration, so `FrictionVelocity`'s heat and vapour profiles use the new roughness (5.0 keeps the heights fixed); records ζ, the iteration count, `kbm1`, the column roughness; `QSat`'s new interface |
+| `SetRoughnessLengthsAndForcHeightsNonLake` | changed (Meier over snow, glaciers): already translated in Phase 14 |
+
+So the port's `MoninObukIni` and `FrictionVelocity` (with its stability functions) are 5.4's
+arithmetic and can be adapted (decision 182's rule); its `BareGroundFluxes` needs 5.4's two
+changes above. The port's code is short and clear (171 and 280 lines), one patch's arithmetic
+over arrays with the three iterations written out. Derivative hazards seen in it: the
+convective velocity `(−g u* θv* zi/θv)^0.333` is computed on both sides of `jnp.where`, with a
+negative base when stable (NaN gradients); Meier's `|T*|^0.25` (5.4 only) has an infinite slope
+at T* = 0.
+
+**(b) The harness calls CLM's routines.** A probe driver (a copy of the harness in scratch)
+ran `MoninObukIni` and `BareGroundFluxes` (which calls `FrictionVelocity` three times) for a
+bare patch: an unstable day, a stable night and dew, all finite. What a committed driver
+needs in `build.py`:
+- `BareGroundFluxesMod.F90` and `SurfaceResistanceMod.F90` added to the test build;
+- a stand-in for `ch4Mod` (the methane module is not in CTSM's test build and brings much of
+  the biogeochemistry; `BareGroundFluxes` writes one of its fields), like the urban stand-in;
+- `InitAllocate` made public for seven types (energy fluxes, temperature, photosynthesis,
+  human indices, canopy state, soil state, atmospheric forcing), so the driver can allocate
+  every field the routine reaches;
+- `BareGroundFluxesMod`'s parameters made settable, and `SurfaceResistanceMod`'s
+  `soil_resis_method` (a module variable without a `private` keyword: a new kind of edit,
+  `integer ::` to `integer, public ::`).
+- Found on the way: `FrictionVelocity`'s `InitForTesting` sets `zlnd` and `zsno` swapped
+  relative to the CTSM 6.0 parameter file (0.000775 and 0.00085); drivers set them
+  explicitly. The snow-albedo driver stops when its case file is missing (the others skip):
+  harmless with `generate_golden.py`, which writes every case file, but a fresh work
+  directory cannot run the harness alone.
+
+Seen in the three cases (CTSM 6.0 settings): both stable cases sit at ζ = `zetamaxstable` = 2;
+at small u* Meier's thermal roughness exceeds the momentum roughness (0.016 against 0.00085 m
+at u* = 0.03 m/s); unstable, sensible heat 152 W m⁻² for 15 K.
+
+**(c) The 1° globe** (surface data of the grid compset, inside its land mask):
+
+| | |
+|---|---|
+| gridcells with soil or crop land | 15 275 (14 346 run today) |
+| gridcells that gain a bare patch | 14 030 (8 006 with at least 1 % bare) |
+| gridcells all bare, not run today | 929: 424 south of 60° S, 258 between 0 and 30° N, 241 north of 60° N |
+| bare soil in the soil and crop land units | 26.7 of 129.9 million km² (20.5 %) |
+| patches | 72 575 today, +14 030 bare (+19 %) |
+
+A fifth of the land these runs represent becomes bare soil, so gridcell means change
+substantially in deserts and polar regions (decision 211). The added patches are cheap to
+step (no canopy), but each carries the canopy fields of the state (decision 216): about 19 %
+more state memory on the globe.
+
+**(d) CLM outputs to compare a bare patch with:** per patch `FSH`, `FSH_G`, `EFLX_LH_TOT`,
+`FGR`, `FSA`, `FIRE`, `TSA` (2-m temperature), `TSKIN`, `TAUX`; per column `TG`, `TSOI`,
+`H2OSOI`, `SOILRESIS`, `SNOWDP`, `H2OSNO`; the surface layer `FV`, `OBU`, `ZETA`, `Z0HG_P`,
+`Z0MG`, `RAH1`, `RAW1` (several inactive by default: the single-point cases add them with
+`hist_fincl` and write patch-level history with `hist_dov2xy = .false.`).
+
+**(e) A parameter to know:** CTSM 6.0's bare-soil roughness `zlnd` is 0.00085 m (CLM5:
+0.01 m). Under a canopy this model keeps CLM-ml's 0.01 m. The bare patch's soil is
+therefore about 12 times smoother than the ground under a canopy, as CLM6 has it (decision
+214).
+
