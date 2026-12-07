@@ -56,6 +56,8 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
     Fortran reference: CTSM clm_driver.F90::clm_drv; BareGroundFluxesMod.F90::BareGroundFluxes;
     SoilFluxesMod.F90::SoilFluxes.
     """
+    # no vegetation: the land data's leaf and stem area are not used
+    inputs = inputs._replace(elai=inputs.elai * 0.0, esai=inputs.esai * 0.0)
     k = constants
     lay = k.layers
     t_soil = state.soil.temperature
@@ -176,6 +178,7 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
         lhveg_canopy=zero, lhvegsun_canopy=zero, lhvegsha_canopy=zero, trveg_canopy=zero,
         evveg_canopy=zero, gppveg_canopy=zero, gppvegsun_canopy=zero, gppvegsha_canopy=zero,
         rnsoi_soil=rnet, shsoi_soil=shflx, lhsoi_soil=lhflx, gsoi_soil=gsoi, btran_soil=zero,
+        t_ref2m_bare=f.t_ref2m, q_ref2m_bare=f.q_ref2m,
         **after.diagnostics,
         balance_error=errors,
     )  # fmt: skip

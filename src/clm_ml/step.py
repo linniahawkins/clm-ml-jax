@@ -531,6 +531,8 @@ def step(
         gsoi_soil=means.gsoi,
         btran_soil=end.btran_soil,
         psis_soil=roots.psis,
+        t_ref2m_bare=_fill(zero),
+        q_ref2m_bare=_fill(zero),
         **after.diagnostics,
         wind_profile=end.wind_profile,
         shair_profile=keep(use, means.shair, end.shair_profile),

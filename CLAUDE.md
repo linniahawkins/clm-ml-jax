@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 221.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 222.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -122,7 +122,7 @@ Guidance for Claude (and other contributors) working in this repository.
   (observed snow at US-UMB), O103 (grid runs start without snow), O104 (GPU shortwave
   balance under a buried canopy), O99, O100.
 - **Phase 15, bare ground** (planned 2026-12-07 on branch `phase15/bare_ground`, from
-  `phase14/snow`; decisions 208-220; plan `docs/design/bare_ground_plan.md`): CTSM 5.4's
+  `phase14/snow`; decisions 208-221; plan `docs/design/bare_ground_plan.md`): CTSM 5.4's
   `BareGroundFluxes` for the bare-soil patch (PFT 0) only, a third group of patches beside
   C3 and C4; CLM-ml's heat solve with CLM's linearized surface balance; one flux solve per
   step; grid runs always include PFT 0 (gridcells per m² of soil and crop land; revises
@@ -258,7 +258,8 @@ src/clm_ml/
                   step's surface fluxes; shared by every kind of patch
   state.py        State (prognostic), Diagnostics (CLM-ml names, 0-based), PatchLayers
   setup/          every patch's constants and initial state (pure functions, no globals)
-  driver.py       the compiled chunk (vmap over patches, C3/C4 groups, shard_map), run_streams
+  driver.py       the compiled chunk (vmap over patches, C3/C4/bare groups, shard_map), run_streams
+  bare_step.py    one time step of one bare-ground patch (PFT 0), same signature as step.step
   chunk_inputs.py, tower_forcing.py, grid_forcing.py, forcing.py, forcing_interpolation.py
   io/             tower and CLM history readers, restarts (netCDF), `.out` writer (legacy.py),
                   namelist converter, psihat tables, YAML schema

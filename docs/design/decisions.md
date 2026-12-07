@@ -2030,6 +2030,34 @@ crossed freezing). No reference changed (the freezing regression tests check pro
 Reason: CLM's rule; one rule for every patch.
 Source: maintainer, 2026-12-07 ("110: do b use CLMs rule").
 
+**221. Bare patches in runs: a third group, a placeholder layer grid, outputs by kind of quantity**
+2026-12-07 · Phase 15.6 · implementation · in force · Departure from Fortran: no
+- *Groups:* patches run in three groups, C3, C4 and bare ground (`driver.GROUPS`), each a
+  contiguous range of slots with its own compiled step (`step.step`, `bare_step.step`). The
+  device layout gets a bare-ground count only when the run has bare ground, so runs without
+  it keep their layout, restarts and results.
+- *Placeholder grid:* a bare patch has the arrays of every patch: a layer grid of two layers
+  about 0.5 m (`setup.tables.BARE_GROUND_GRID_HEIGHT`, the PFT defaults of PFT 0) with no
+  layer in use (`n_layers` 0, which marks it as bare in the outputs), no roots, and the
+  canopy state of that grid, carried unchanged. Its parameters row (PFT 0) holds NaN for
+  the PFT parameters, which its step does not read.
+- *Domain:* grid runs take PFT 0 with its area (decision 211); its forcing height is the
+  forcing height itself (the bare step adds the ground's roughness); towers accept
+  `pft: not_vegetated`, whose root biomass and canopy settings are not used (root biomass is
+  required for vegetated patches only).
+- *Outputs:* a bare patch's ground and whole-patch quantities are its own; amounts of
+  vegetation (GPP, leaf area, transpiration, canopy evaporation) are 0, so gridcell means
+  per m2 of land include the bare ground; properties of a canopy (leaf temperatures,
+  conductances, potentials, canopy-top air, profiles: `outputs.CANOPY_PROPERTIES`) are NaN,
+  so gridcell means are the vegetation's. New outputs `air_temperature_2m` and
+  `specific_humidity_2m` (CLM's TSA, Q2M) for bare patches (NaN for vegetated ones;
+  `Diagnostics.t_ref2m_bare`, `q_ref2m_bare`); the CHATS7 reference was regenerated to hold
+  the two new fields (spval there; every other field bit for bit).
+- *Grid output:* the gridcell file holds `bare_fraction` beside `vegetated_fraction`; a
+  total is value * area * landfrac * (vegetated_fraction + bare_fraction).
+Reason: one state layout and one program per group; outputs that average correctly.
+Source: Phase 15.6 (plan section 5).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

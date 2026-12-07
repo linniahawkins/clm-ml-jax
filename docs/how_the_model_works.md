@@ -81,8 +81,9 @@ src/clm_ml/
                     (make_runner), the loop over chunks on the host (run_streams)
   step.py           one model step of one patch (step), and its inputs
                     (MetInputs, LandInputs, PatchConstants)
+  bare_step.py      one model step of one bare-ground patch (CLM's bare-soil patch, PFT 0)
   ground_column.py  the soil and snow under a patch, before the fluxes of the step
-                    (column_start) and after them (column_end)
+                    (column_start) and after them (column_end); both steps use it
   state.py          State (what is carried from step to step), Diagnostics (what a step
                     reports), PatchLayers (the layer grid and its masks)
   processes/        the science, as pure functions of arrays:
@@ -90,6 +91,8 @@ src/clm_ml/
     atm_forcing.py    forcing within the step (3-point time interpolation, minimum wind)
     solar_radiation.py longwave.py  radiation
     turbulence.py     Harman-Finnigan roughness sublayer (with the psihat tables)
+    friction_velocity.py bare_ground.py
+                      bare ground: CLM's surface-layer (Monin-Obukhov) theory and its fluxes
     leaf_boundary_layer.py photosynthesis.py plant_hydraulics.py nitrogen_profile.py
     flux_profile.py   the implicit solution for air T, vapour, leaf T, ground T
     canopy_water.py   interception, wetted fraction of the leaves, evaporation
@@ -127,7 +130,7 @@ HOST      ├─ load the four files, check them                     experiment.
 HOST      ├─ set up every patch once                             driver.simulation -> setup/
 HOST      │    layer grid (heights, masks), leaf/stem area fractions, soil column,
 HOST      │    roots -> PatchConstants;  initial State (from the CLM history or a restart)
-HOST      │    patches ordered into C3 and C4 groups, padded, split over devices
+HOST      │    patches ordered into C3, C4 and bare-ground groups, padded, split over devices
 HOST      └─ run_streams: for each chunk (default 10 days)       driver.run_streams
 HOST           ├─ forcing for the next chunk read on a background thread
 HOST           │    tower files or CRUJRA streams -> MetInputs (per gridcell, per step)
@@ -135,7 +138,7 @@ HOST           │    CLM history or daily/monthly files -> LandInputs (per patc
 COMPILED       ├─ run_chunk = jit(scan over the chunk's steps)    driver.make_runner
 COMPILED       │   for each model step (30 min):
 COMPILED       │   ├─ meteorology gathered from gridcells to patches
-COMPILED       │   ├─ vmap over patches (each C3/C4 group):       driver.patch_step
+COMPILED       │   ├─ vmap over patches (each C3/C4/bare group):  driver.patch_step
 COMPILED       │   │   step(state, inputs, constants, params, tables)   step.step
 COMPILED       │   │   ├─ acclimation temperature: 10-day running mean
 COMPILED       │   │   ├─ soil water from the prescribed record; soil albedo,
@@ -367,6 +370,19 @@ What differs is mostly how the code is written. The few science departures are l
   appear, merge and split at thresholds: there the results jump and have no derivative.
   Not included: snow on the canopy is CLM-ml's one interception store (O99), aerosols in
   snow (O100), a freezing pond.
+- **Bare ground** (CLM's bare-soil patch, PFT 0: grid runs include it with its area;
+  towers with `pft: not_vegetated`). Not in CLM-ml v2: a translation of CTSM 5.4's fluxes of
+  a patch without vegetation, checked against CLM's Fortran. Each step: the sensible heat
+  and water vapour fluxes from the ground's temperature and humidity (CLM's), with CLM's
+  Monin-Obukhov theory iterated three times, Meier et al.'s (2022) roughness for heat and
+  bare soil's roughness for momentum (`params.yaml` `bare_ground:`); the soil and snow's
+  heat solved with CLM's linearized surface energy balance at the top, then the fluxes
+  corrected by the surface's temperature change. One solve per model step (no sub-steps);
+  the step's snowfall is formed before the fluxes, as CLM forms it. The soil water, freezing
+  and the snowpack are the same code as under a canopy. A grid run's gridcell values are
+  per m² of CLM's soil and crop land (vegetation and bare ground). Vegetated patches whose
+  leaves and stems are sparse or buried keep their minimum plant area (CLM switches them to
+  bare ground step by step; O54).
 - **Excess ice** (`model.yaml` `soil.excess_ice: true`, with freezing soil; off by
   default): CLM's ice lenses in permafrost (CTSM 5.4, on in its `clm6_0` physics), ice
   beyond the pore space from 0.5 m down to the bedrock. It thickens the soil levels in

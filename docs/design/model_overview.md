@@ -24,7 +24,7 @@ holds the compsets written out. `src/clm_ml/data/psihat.nc` is the only file the
 from the package.
 
 Three kinds of "value" (the JAX distinction):
-- **static** (code path, array sizes): model.yaml options, `max_layers`, C3/C4 (per group),
+- **static** (code path, array sizes): model.yaml options, `max_layers`, C3/C4/bare ground (per group),
   step/sub-step lengths, number of steps in a chunk, output stream definitions.
 - **data** (any value, same compiled program): forcing, land data, `PatchConstants`, weights,
   psihat tables, initial state.
@@ -184,7 +184,7 @@ from the configuration).
    `driver.Simulation` (`driver.simulation`, `driver.py`): every patch's constants and
    initial state (`setup/`), the PFT table, C3/C4 flags, gridcell index and weights, the
    psihat tables, the forcing reader; `.laid_out(devices, patch_count, gridcell_count)` pads and
-   orders patches into C3/C4 groups and device blocks.
+   orders patches into C3, C4 and bare-ground groups and device blocks.
 2. **`driver.run_streams`** (`driver.py`), on the host: fixed-length chunks (default 10
    days; short last chunk padded with inactive steps → one compiled program); the
    next chunk's forcing read and placed on the devices on a background thread
@@ -195,7 +195,8 @@ from the configuration).
 3. **The compiled chunk** (`driver.make_runner`, `driver.py`): `jax.jit` of one
    `jax.lax.scan` over the chunk's steps (each step `jax.checkpoint`ed); per step: gather the
    gridcell meteorology to patches; (grid) form land data; `batched_step` = `jax.vmap` of the
-   one-patch step over each C3/C4 group (contiguous slices, joined by concatenation); accumulate
+   one-patch step over each C3/C4/bare group (contiguous slices, joined by concatenation;
+   bare ground: `bare_step.step`); accumulate
    every output stream into its record slot (host decides which slot each step belongs to);
    area-weighted gridcell sums (`segment_sum`, NaN-safe, renormalized for excluded patches);
    max of the conservation errors. With `devices > 1`: `jax.shard_map` over patch blocks
@@ -285,7 +286,8 @@ from the configuration).
 - **Gridcell level:** area-weighted sum of patches, formed at every step in the chunk. A grid
   run writes it on the surface data's latitude-longitude grid (`domain.LatLonMap`, built by
   `grid.latlon_map`; `Outputs._latlon_xarray`), with `area`, `landfrac` and
-  `vegetated_fraction` (values are per m2 of vegetated land); tower runs per gridcell.
+  `vegetated_fraction` and `bare_fraction` (values are per m2 of the soil and crop land:
+  vegetation and bare ground); tower runs per gridcell.
 - **Legacy `.out`** (`output.legacy_ascii`, one patch only, validation vs Fortran): an extra
   internal per-step stream in the *same* run, written by `io/legacy.py`.
 - **Checks:** 14 conservation checks (the 14th: the soil water balance, CLM's threshold of

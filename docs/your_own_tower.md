@@ -117,6 +117,21 @@ A tower can have several patches (for example trees and grass), each with its ow
 canopy and soil column; the tower's output then has one entry per patch, and a gridcell value
 weighted by area. Several towers can run together in one experiment: list them all.
 
+**Bare ground.** A patch `pft: not_vegetated` is bare soil (CLM's PFT 0): its fluxes are
+CLM's bare-ground fluxes, without a canopy, and its canopy settings (`canopy_height`,
+`root_biomass`, `area_profiles`, `canopy_layers`) are not used:
+
+```yaml
+    patches:
+    - {pft: c4_grass, weight: 0.6, root_biomass: 300.0}
+    - {pft: not_vegetated, weight: 0.4}
+```
+
+Its outputs are those of the ground (fluxes, soil, snow, `air_temperature_2m`,
+`specific_humidity_2m`), zero for amounts of vegetation (GPP, leaf area, transpiration) and
+NaN for properties of a canopy (leaf temperatures, profiles), so a gridcell mean of a flux
+includes the bare ground and a mean of a canopy property is the vegetation's.
+
 **Canopy layers.** By default the canopy air is divided into layers of 0.5 m (canopies taller
 than 2 m) or 0.1 m, from the ground up to the forcing height, with the same spacing above
 the canopy as within it (`model.yaml` `canopy_layers`). A short canopy under a tall tower then

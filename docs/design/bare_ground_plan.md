@@ -5,7 +5,7 @@ of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216);
 (section 12); 15.2 done (the ground column in `ground_column.py`); 15.3 done (`processes/friction_velocity.py`,
 equal to CLM's Fortran); 15.4 done (`processes/bare_ground.py::bare_ground_fluxes`, equal to
 CLM's Fortran; decision 217); 15.5 done (`bare_step.py`, the `bare_ground` params section;
-decision 218; section 12.2); next is 15.6.**
+decision 218; section 12.2); 15.6 done (decision 221); next is 15.7.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the

@@ -83,7 +83,7 @@ python examples/run_global.py
 qsub CASE_DIR/submit.pbs          # on Derecho; elsewhere: clm-ml run CASE_DIR
 ```
 
-The whole globe (about 72 600 patches on 14 300 gridcells) needs a GPU: a 10-day chunk takes
+The whole globe (about 86 600 patches, 14 000 of them bare ground, on 15 300 gridcells) needs a GPU: a 10-day chunk takes
 about 15 minutes on one A100. A small region (e.g. `REGION = "{lat: [35, 40], lon: [-100,
 -95]}"`) runs on a CPU.
 
