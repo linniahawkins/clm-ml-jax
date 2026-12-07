@@ -1962,6 +1962,20 @@ Reason: one copy of the soil and snow code for both kinds of patch, physics kept
 the driver's slice-and-join of groups and one restart format kept.
 Source: maintainer, 2026-12-07 (the plan's section 5.5).
 
+**217. Meier's thermal roughness takes no derivative with respect to T* at neutral air**
+2026-12-07 · Phase 15.4 · implementation · in force · Departure from Fortran: no (gradients only)
+In the bare ground's fluxes, Meier et al.'s (2022) roughness length for heat contains
+``|T*|^0.25``, whose slope is infinite at T* = 0 (the ground at the air's potential
+temperature). Its derivative with respect to T* is that of the power where ``|T*| > 1e-12`` K
+and zero at and below; the values are CLM's everywhere. The convective velocity
+``(-g u* θv* zi/θv)^0.333``, whose base is negative when the air is stable, is evaluated
+with a valid base there (the stable branch does not use it), as are the stability forms
+of the profile functions not selected.
+Reason: an infinite slope multiplied through the stability iteration gives NaN gradients;
+exactly neutral air occurs (dawn and dusk, the ground at the air's temperature), and the
+power's derivative is not a useful sensitivity there.
+Source: Phase 15.4 (plan section 6).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

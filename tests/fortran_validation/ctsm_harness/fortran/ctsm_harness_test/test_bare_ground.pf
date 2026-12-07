@@ -1,0 +1,183 @@
+module test_bare_ground
+
+  ! Driver of CLM's fluxes of a patch without exposed vegetation (BareGroundFluxesMod), one
+  ! patch, cases/bare_ground_fluxes.nml: the surface layer's three iterations, the
+  ! resistances, the sensible heat and water vapour fluxes from the ground temperature of
+  ! the step before, their derivatives with respect to it, the wind stress and the 2-m air.
+  ! The forcing heights and roughness lengths are those SetRoughnessLengthsAndForcHeightsNonLake
+  ! leaves (the roughness for heat and vapour equal to that of momentum).
+
+  use funit
+  use shr_kind_mod, only : r8 => shr_kind_r8
+  use HarnessColumnMod, only : harness_column_type, harness_column_setup, &
+       harness_column_teardown, harness_nlevsoi
+  use HarnessIOMod, only : open_cases, open_output, begin_case, put
+  use unittestSubgridMod, only : bounds
+  use ColumnType, only : col
+  use clm_varctl, only : z0param_method
+  use FrictionVelocityMod, only : frictionvel_type
+  use atm2lndType, only : atm2lnd_type
+  use SoilStateType, only : soilstate_type
+  use TemperatureType, only : temperature_type
+  use EnergyFluxType, only : energyflux_type
+  use PhotosynthesisMod, only : photosyns_type
+  use HumanIndexMod, only : humanindex_type
+  use CanopyStateType, only : canopystate_type
+  use ch4Mod, only : ch4_type
+  use BareGroundFluxesMod, only : BareGroundFluxes, bare_params => params_inst
+  use SurfaceResistanceMod, only : soil_resistance_readNL
+
+  implicit none
+
+  @TestCase
+  type, extends(TestCase) :: TestBareGround
+     type(harness_column_type) :: column
+     type(frictionvel_type) :: frictionvel_inst
+     type(atm2lnd_type) :: atm2lnd_inst
+     type(soilstate_type) :: soilstate_inst
+     type(temperature_type) :: temperature_inst
+     type(energyflux_type) :: energyflux_inst
+     type(photosyns_type) :: photosyns_inst
+     type(humanindex_type) :: humanindex_inst
+     type(canopystate_type) :: canopystate_inst
+     type(ch4_type) :: ch4_inst
+   contains
+     procedure :: setUp
+     procedure :: tearDown
+  end type TestBareGround
+
+contains
+
+  subroutine setUp(this)
+    class(TestBareGround), intent(inout) :: this
+    integer :: nu
+    call harness_column_setup(this%column, dtime=1800, nbedrock=harness_nlevsoi)
+    call this%frictionvel_inst%InitForTesting(bounds)
+    call this%atm2lnd_inst%InitAllocate(bounds)
+    call this%soilstate_inst%InitAllocate(bounds)
+    call this%temperature_inst%InitAllocate(bounds)
+    call this%energyflux_inst%InitAllocate(bounds)
+    call this%photosyns_inst%InitAllocate(bounds)
+    call this%humanindex_inst%InitAllocate(bounds)
+    call this%canopystate_inst%InitAllocate(bounds)
+    allocate(this%ch4_inst%grnd_ch4_cond_patch(bounds%begp:bounds%endp))
+    ! the soil resistance of Swenson and Lawrence (2014), CLM's default (soil_resis_method 1)
+    open(newunit=nu, file='lnd_in_harness_soilresis', status='replace')
+    write(nu,'(a)') '&soil_resis_inparm'
+    write(nu,'(a)') ' soil_resis_method = 1'
+    write(nu,'(a)') '/'
+    close(nu)
+    call soil_resistance_readNL('lnd_in_harness_soilresis')
+  end subroutine setUp
+
+  subroutine tearDown(this)
+    class(TestBareGround), intent(inout) :: this
+    call harness_column_teardown(this%column)
+  end subroutine tearDown
+
+  @Test
+  subroutine drive_bare_ground_fluxes(this)
+    class(TestBareGround), intent(inout) :: this
+    real(r8) :: forc_u, forc_v, forc_t, forc_th, forc_q, forc_pbot, forc_rho
+    real(r8) :: forc_hgt_u, forc_hgt_t, forc_hgt_q, thm, thv, t_grnd
+    real(r8) :: qg, qg_snow, qg_soil, qg_h2osfc, dqgdt, htvp, soilresis, z0mg
+    real(r8) :: zetamaxstable, a_coef, a_exp, wind_min
+    integer :: meier
+    integer :: nin, nout, ios, i, c, p, g, filter(1)
+    logical :: found
+    namelist /case/ forc_u, forc_v, forc_t, forc_th, forc_q, forc_pbot, forc_rho, &
+         forc_hgt_u, forc_hgt_t, forc_hgt_q, thm, thv, t_grnd, qg, qg_snow, qg_soil, &
+         qg_h2osfc, dqgdt, htvp, soilresis, z0mg, zetamaxstable, a_coef, a_exp, wind_min, meier
+
+    call open_cases('bare_ground_fluxes', nin, found)
+    if (.not. found) return
+    call open_output('bare_ground_fluxes', nout)
+    c = bounds%begc
+    p = bounds%begp
+    g = bounds%begg
+    filter(1) = p
+    i = 0
+    associate(a2l => this%atm2lnd_inst, ts => this%temperature_inst, &
+         fv => this%frictionvel_inst, ef => this%energyflux_inst, &
+         wd => this%column%water_inst%waterdiagnosticbulk_inst, &
+         ws => this%column%water_inst%waterstatebulk_inst, &
+         wf => this%column%water_inst%waterfluxbulk_inst, &
+         wa => this%column%water_inst%wateratm2lndbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       if (meier == 1) then
+          z0param_method = 'Meier2022'
+       else
+          z0param_method = 'ZengWang2007'
+       end if
+       fv%zetamaxstable = zetamaxstable
+       bare_params%a_coef = a_coef
+       bare_params%a_exp = a_exp
+       bare_params%wind_min = wind_min
+       a2l%forc_u_grc(g) = forc_u
+       a2l%forc_v_grc(g) = forc_v
+       a2l%forc_hgt_u_grc(g) = forc_hgt_u
+       a2l%forc_hgt_t_grc(g) = forc_hgt_t
+       a2l%forc_hgt_q_grc(g) = forc_hgt_q
+       a2l%forc_t_downscaled_col(c) = forc_t
+       a2l%forc_th_downscaled_col(c) = forc_th
+       a2l%forc_pbot_downscaled_col(c) = forc_pbot
+       a2l%forc_rho_downscaled_col(c) = forc_rho
+       wa%forc_q_downscaled_col(c) = forc_q
+       this%soilstate_inst%watsat_col(c,:) = 0.45_r8
+       this%soilstate_inst%soilbeta_col(c) = 1._r8
+       this%soilstate_inst%soilresis_col(c) = soilresis
+       ts%t_soisno_col(c,:) = t_grnd
+       ts%t_grnd_col(c) = t_grnd
+       ts%t_h2osfc_col(c) = t_grnd
+       ts%thm_patch(p) = thm
+       ts%thv_col(c) = thv
+       ts%beta_col(c) = 1._r8
+       col%zii(c) = 1000._r8
+       wd%qg_col(c) = qg
+       wd%qg_snow_col(c) = qg_snow
+       wd%qg_soil_col(c) = qg_soil
+       wd%qg_h2osfc_col(c) = qg_h2osfc
+       wd%dqgdT_col(c) = dqgdt
+       ws%h2osoi_liq_col(c,:) = 5._r8
+       ws%h2osoi_ice_col(c,:) = 0._r8
+       ef%htvp_col(c) = htvp
+       ! as SetRoughnessLengthsAndForcHeightsNonLake leaves them for a bare patch
+       fv%z0mg_col(c) = z0mg
+       fv%z0hg_col(c) = z0mg
+       fv%z0qg_col(c) = z0mg
+       fv%forc_hgt_u_patch(p) = forc_hgt_u + z0mg
+       fv%forc_hgt_t_patch(p) = forc_hgt_t + z0mg
+       fv%forc_hgt_q_patch(p) = forc_hgt_q + z0mg
+       call BareGroundFluxes(bounds, 1, filter, this%atm2lnd_inst, this%soilstate_inst, &
+            this%frictionvel_inst, this%ch4_inst, this%energyflux_inst, &
+            this%temperature_inst, wf, ws, wd, wa, this%photosyns_inst, &
+            this%humanindex_inst, this%canopystate_inst)
+       call begin_case(nout, i)
+       call put(nout, 'ustar', fv%fv_patch(p))
+       call put(nout, 'zeta', fv%zeta_patch(p))
+       call put(nout, 'z0hg', fv%z0hg_patch(p))
+       call put(nout, 'ram1', fv%ram1_patch(p))
+       call put(nout, 'forc_hgt_t_patch', fv%forc_hgt_t_patch(p))
+       call put(nout, 'cgrnds', ef%cgrnds_patch(p))
+       call put(nout, 'cgrndl', ef%cgrndl_patch(p))
+       call put(nout, 'cgrnd', ef%cgrnd_patch(p))
+       call put(nout, 'taux', ef%taux_patch(p))
+       call put(nout, 'tauy', ef%tauy_patch(p))
+       call put(nout, 'eflx_sh_grnd', ef%eflx_sh_grnd_patch(p))
+       call put(nout, 'qflx_evap_soi', wf%qflx_evap_soi_patch(p))
+       call put(nout, 'qflx_ev_snow', wf%qflx_ev_snow_patch(p))
+       call put(nout, 'qflx_ev_soil', wf%qflx_ev_soil_patch(p))
+       call put(nout, 'qflx_ev_h2osfc', wf%qflx_ev_h2osfc_patch(p))
+       call put(nout, 't_ref2m', ts%t_ref2m_patch(p))
+       call put(nout, 'q_ref2m', wd%q_ref2m_patch(p))
+    end do
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_bare_ground_fluxes
+
+end module test_bare_ground

@@ -16,7 +16,8 @@ The three kinds of change to the copy of ``src/``:
   ``public`` on the listed lines, no other character changes; inside a derived type, where a
   ``public`` statement is not allowed, the ``private`` statement is commented out instead
   (``COMPONENTS``);
-- the harness's own files (``fortran/``): a stand-in for ``controlMod`` and the test directory.
+- the harness's own files (``fortran/``): stand-ins for ``controlMod``, ``UrbanTimeVarType``
+  and ``ch4Mod`` (the types alone) and the test directory.
 """
 
 from __future__ import annotations
@@ -53,6 +54,8 @@ SOURCE_LISTS = {
             "  UrbBuildTempOleson2015Mod.F90",
             "  SoilTemperatureMod.F90",
             "  SnowCoverFractionSwensonLawrence2012Mod.F90",
+            "  BareGroundFluxesMod.F90",
+            "  SurfaceResistanceMod.F90",
         ],
     ),
     "biogeophys/test/CMakeLists.txt": (
@@ -61,7 +64,7 @@ SOURCE_LISTS = {
     ),
     "unit_test_stubs/main/CMakeLists.txt": (
         "  GetGlobalValuesMod_stub.F90",
-        ["  controlMod_stub.F90", "  UrbanTimeVarType_stub.F90"],
+        ["  controlMod_stub.F90", "  UrbanTimeVarType_stub.F90", "  ch4Mod_stub.F90"],
     ),
 }
 
@@ -107,6 +110,22 @@ VISIBILITY = {
     "biogeophys/AerosolMod.F90": [
         "     procedure, private :: InitAllocate ",
     ],
+    "biogeophys/BareGroundFluxesMod.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+    # the allocation of the types BareGroundFluxes reaches (their Init reads files)
+    "biogeophys/EnergyFluxType.F90": [
+        "     procedure, private :: InitAllocate    ! initialize/allocate"
+    ],
+    "biogeophys/TemperatureType.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/PhotosynthesisMod.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/HumanIndexMod.F90": [
+        "     procedure, private :: InitAllocate        ! Private allocation method"
+    ],
+    "biogeophys/CanopyStateType.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/SoilStateType.F90": ["     procedure, private :: InitAllocate "],
+    "main/atm2lndType.F90": ["     procedure, private :: InitAllocate"],
     "biogeophys/WaterDiagnosticBulkType.F90": [
         "  type, private :: params_type",
         "  type(params_type), private ::  params_inst",
@@ -123,6 +142,7 @@ COMPONENTS = {
 ADDED = {
     "controlMod_stub.F90": "unit_test_stubs/main/controlMod_stub.F90",
     "UrbanTimeVarType_stub.F90": "unit_test_stubs/main/UrbanTimeVarType_stub.F90",
+    "ch4Mod_stub.F90": "unit_test_stubs/main/ch4Mod_stub.F90",
     "ctsm_harness_test": "biogeophys/test/ctsm_harness_test",
 }
 PATHS_MODULE = "biogeophys/test/ctsm_harness_test/HarnessPathsMod.F90"

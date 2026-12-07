@@ -2281,6 +2281,59 @@ def friction_velocity_cases() -> list[dict]:
     return cases
 
 
+def bare_ground_fluxes_cases() -> list[dict]:
+    """Fluxes of a bare patch: air from polar to desert, the ground from 25 K colder to 25 K
+    warmer (and equal), evaporation and dew, calm (below the minimum wind) to strong wind,
+    soil resistance from wet to air-dry soil, the roughness of soil and of snow, Meier's
+    thermal roughness (CTSM 6.0, ``zetamaxstable`` 2) and Zeng and Wang's (CLM5, 0.5). The
+    potential and virtual temperatures and the air density follow the forcing as CLM's
+    ``BiogeophysPreFluxCalcs`` and ``atm2lnd`` make them."""
+    rng = np.random.default_rng(SEED + 318)
+    rair, cpair = 287.04213844, 1004.64
+
+    def case(forc_t, dt, u, v, pbot, q, dq, z0mg, hgt, meier, soilresis, rng):
+        qg = max(q - dq, 1.0e-6)
+        th = forc_t * (100000.0 / pbot) ** (rair / cpair)
+        same = rng.random() < 0.8
+        return {
+            "forc_u": u, "forc_v": v, "forc_t": forc_t, "forc_th": th, "forc_q": q,
+            "forc_pbot": pbot, "forc_rho": pbot / (rair * forc_t), "forc_hgt_u": hgt,
+            "forc_hgt_t": hgt, "forc_hgt_q": hgt,
+            "thm": forc_t + 0.0098 * (hgt + z0mg), "thv": th * (1.0 + 0.61 * q),
+            "t_grnd": forc_t + dt, "qg": qg,
+            "qg_snow": qg if same else float(qg * rng.uniform(0.8, 1.2)),
+            "qg_soil": qg if same else float(qg * rng.uniform(0.5, 1.0)),
+            "qg_h2osfc": qg, "dqgdt": float(_log_uniform(rng, 1.0e-5, 1.5e-3, 1)[0]),
+            "htvp": float(rng.choice([2.501e6, 2.8355e6])), "soilresis": soilresis,
+            "z0mg": z0mg, "zetamaxstable": 2.0 if meier else 0.5, "a_coef": 0.13,
+            "a_exp": 0.45, "wind_min": 1.0, "meier": meier,
+        }  # fmt: skip
+
+    cases = []
+    for _ in range(N_RANDOM):
+        forc_t = float(rng.uniform(230.0, 320.0))
+        u = float(rng.choice([rng.uniform(0.0, 1.5), rng.uniform(0.0, 20.0)]))
+        v = float(rng.choice([0.0, rng.uniform(-10.0, 10.0)]))
+        q = float(_log_uniform(rng, 1.0e-4, 2.0e-2, 1)[0])
+        cases.append(
+            case(
+                forc_t, float(rng.choice([rng.uniform(-25.0, 25.0), rng.uniform(-1.0, 1.0)])),
+                u, v, float(rng.uniform(60000.0, 103000.0)), q,
+                float(q * rng.uniform(-1.5, 0.9)),
+                float(rng.choice([0.00085, 0.000775, 0.01, 0.0024, _log_uniform(rng, 1e-4, 3e-3, 1)[0]])),
+                float(rng.choice([30.0, 30.0, 10.0, rng.uniform(2.0, 60.0)])),
+                int(rng.random() < 0.8), float(_log_uniform(rng, 20.0, 1.0e6, 1)[0]), rng,
+            )
+        )  # fmt: skip
+    # neutral: the ground at the air's potential temperature and humidity (T* = 0)
+    for meier in (1, 0):
+        c = case(290.0, 0.0, 3.0, 0.0, 100000.0, 0.008, 0.0, 0.00085, 30.0, meier, 100.0, rng)
+        c["t_grnd"] = c["thm"]
+        c["qg_snow"] = c["qg_soil"] = c["qg"] = c["forc_q"]
+        cases.append(c)
+    return cases
+
+
 class Routine(NamedTuple):
     fortran: str  # Module.F90::Subroutine
     cases: Callable[[], list[dict]]
@@ -2412,6 +2465,9 @@ ROUTINES = {
     "monin_obukhov_ini": Routine("FrictionVelocityMod.F90::MoninObukIni", monin_obukhov_ini_cases),
     "friction_velocity": Routine(
         "FrictionVelocityMod.F90::FrictionVelocity", friction_velocity_cases
+    ),
+    "bare_ground_fluxes": Routine(
+        "BareGroundFluxesMod.F90::BareGroundFluxes", bare_ground_fluxes_cases
     ),
 }
 
