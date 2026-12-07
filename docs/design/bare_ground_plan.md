@@ -2,7 +2,8 @@
 
 Written 2026-12-07. Branch `phase15/bare_ground` from `phase14/snow`. **Status: the choices
 of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216); 15.1 done
-(section 12); 15.2 done (the ground column in `ground_column.py`); next is 15.3.**
+(section 12); 15.2 done (the ground column in `ground_column.py`); 15.3 done (`processes/friction_velocity.py`,
+equal to CLM's Fortran); next is 15.4.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the
