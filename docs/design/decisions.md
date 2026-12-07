@@ -1948,6 +1948,20 @@ Reason: the canopy's ground exchange is CLM-ml's science, not changed while tran
 ground.
 Source: maintainer, 2026-12-07 (choice B8).
 
+**216. Bare ground's code: two new process files and one ground column shared by both steps**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: no
+Bare ground adds `processes/friction_velocity.py` (CLM's Monin-Obukhov theory, kept apart from
+CLM-ml's canopy turbulence in `turbulence.py`) and `processes/bare_ground.py`; existing
+process functions are reused unchanged, or gain optional arguments that leave their
+arithmetic unchanged when not given (the surface-balance term of `soil_temperature`). Before
+the translation, the ground column before and after the fluxes is moved out of
+`step.py::step` into its own module (code only, bit for bit); the vegetated and the bare
+step both call it and differ only in their fluxes. A bare patch has the same `State` as a
+vegetated one (canopy fields held, unused); the driver's groups are C3, C4 and bare.
+Reason: one copy of the soil and snow code for both kinds of patch, physics kept by process,
+the driver's slice-and-join of groups and one restart format kept.
+Source: maintainer, 2026-12-07 (the plan's section 5.5).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

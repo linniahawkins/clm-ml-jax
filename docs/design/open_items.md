@@ -11,7 +11,7 @@ drought response, frozen soil and the rest of the soil: decisions 131-180; pull 
 #8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM. The snowpack's
 plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192). Bare ground
 (Phase 15, the bare-soil patch): `bare_ground_plan.md`, its choices settled on 2026-12-07
-(decisions 208-215).
+(decisions 208-216).
 
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).

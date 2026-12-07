@@ -1,7 +1,7 @@
 # Phase 15 plan: bare ground
 
 Written 2026-12-07. Branch `phase15/bare_ground` from `phase14/snow`. **Status: the choices
-of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-215); next is step
+of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216); next is step
 15.1.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
@@ -121,7 +121,7 @@ what can be adapted.
 
 ## 5. How bare ground enters this model
 
-### 5.1 A third group of patches
+### 5.1 A third group of patches (decision 216 for the code's layout)
 
 - `step.py` gets a bare-ground step: same `State`, `StepInputs` and `PatchConstants`, same
   `StepState` result. It skips everything of the canopy. The canopy fields of the state are
@@ -171,6 +171,43 @@ solve per step, as CLM (decision 210).
   Obukhov length, whether the patch is bare.
 - `vegetated_fraction` stays in the gridcell file and `bare_fraction` is added, so CLM's
   per-m²-of-land values can still be formed.
+
+### 5.5 Code organization (decision 216)
+
+The physics stays in `src/clm_ml/processes/`, one file per process, pure functions. Bare
+ground reuses the existing functions as they are and adds two files:
+
+| File | Holds | Status |
+|---|---|---|
+| `processes/friction_velocity.py` | CLM's surface-layer (Monin-Obukhov) theory: `MoninObukIni`, `FrictionVelocity`, the stability functions | new; beside `turbulence.py`, which stays CLM-ml's canopy turbulence (Harman and Finnigan): two theories, kept apart |
+| `processes/bare_ground.py` | `BareGroundFluxes`; the surface balance terms `hs`, `dhsdT`; `SoilFluxes`' correction by the change of ground temperature; emitted longwave | new |
+| `processes/soil.py::soil_temperature` | an optional surface-balance term in the top row | additive: without it the arithmetic is unchanged (bit for bit) |
+| `processes/snowpack.py::heat` | passes that term through | additive |
+| ground roughness (`processes/snow.py`) | CLM's `zlnd` for bare soil; 0.01 m under the canopy | additive |
+| `soil.py`, `snow_albedo.py`, `surface_runoff.py`, `hydrology.py`, `snow.py`, `snowpack.py` (the rest) | soil resistance, humidity, albedo, evaporation limits, phase change, water, snow | reused unchanged |
+
+**The step.** `step.py::step` is today about 600 lines of orchestration with three parts
+inline: (1) the ground column before the fluxes (soil water from the state, excess ice,
+properties, albedo, the snow at the start of the step); (2) the canopy sub-steps; (3) the
+ground column after the fluxes (heat solve, phase change, hydrology, the snowpack's end of
+step, balance checks, the new state). A bare patch needs (1) and (3), not (2). Copying them
+would make two versions that drift apart; a "bare" branch through the canopy step would
+mix the two. So step 15.2 first moves (1) and (3), as they are, into a ground-column module
+with two functions (a code-only change, bit for bit, in its own commit, as the snowpack's part
+was moved to `processes/snowpack.py`). Then:
+
+- vegetated step (`step.py`): column before → canopy sub-steps → column after;
+- bare step: column before → `bare_ground` fluxes → column after.
+
+Both share every line of the soil and snow code; they differ only in the middle.
+
+**The driver.** The patch groups become C3, C4 or bare (now a C3/C4 flag), and
+`patch_step` picks the step function for its group. `grid.py` and `domain.py` take PFT 0
+(decisions 211, 212).
+
+**The state.** A bare patch carries the same `State` as a vegetated one; its canopy fields
+are held and unused. The driver keeps joining groups by slices and the restart format stays
+one; separate state types per group would complicate both for a small saving in memory.
 
 ---
 
@@ -239,13 +276,14 @@ neutral, dew, dry soil, snow-covered); then a day of a bare patch's step, with r
 | Step | Work | Ends with |
 |---|---|---|
 | 15.1 | Probes, no model code: CLM5.0 vs 5.4 for the four modules; harness builds and calls `BareGroundFluxes` and `FrictionVelocity`; count bare patches and area on the 1° globe; list CLM's bare-ground outputs to compare | findings in this plan (section 12) |
-| 15.2 | `MoninObukIni`, `FrictionVelocity` (new `processes/friction_velocity.py`), golden tests, derivatives | tests pass |
-| 15.3 | `BareGroundFluxes` (new `processes/bare_ground.py`), golden tests, derivatives | tests pass |
-| 15.4 | The bare step: radiation, fluxes, heat solve with the surface balance, `SoilFluxes`, water, snow; balance checks | a bare tower runs a year |
-| 15.5 | Patches: third group, grid PFT 0, bare towers, outputs, gridcell basis, schema, restarts | tower runs bit for bit; grid references regenerated; new end-to-end test |
-| 15.6 | Gradient tier, timing test | within tolerances; slowdown reported |
-| 15.7 | Coupled runs beside CLM (decision 213) | decision recording the comparison |
-| 15.8 | Documents, docs site, close | phase closed |
+| 15.2 | Code only: the ground column before and after the fluxes moved out of `step.py` into their own module (section 5.5) | bit for bit; fast tests, bit-for-bit and noise-twin tests |
+| 15.3 | `MoninObukIni`, `FrictionVelocity` (new `processes/friction_velocity.py`), golden tests, derivatives | tests pass |
+| 15.4 | `BareGroundFluxes` (new `processes/bare_ground.py`), golden tests, derivatives | tests pass |
+| 15.5 | The bare step: radiation, fluxes, heat solve with the surface balance, `SoilFluxes`, water, snow; balance checks | a bare tower runs a year |
+| 15.6 | Patches: third group, grid PFT 0, bare towers, outputs, gridcell basis, schema, restarts | tower runs bit for bit; grid references regenerated; new end-to-end test |
+| 15.7 | Gradient tier, timing test | within tolerances; slowdown reported |
+| 15.8 | Coupled runs beside CLM (decision 213) | decision recording the comparison |
+| 15.9 | Documents, docs site, close | phase closed |
 
 ---
 
