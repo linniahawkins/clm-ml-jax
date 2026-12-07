@@ -67,7 +67,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
 | O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
 | O110 | Under a canopy, frost or dew is decided by the ground temperature of the start of the step; CLM uses the temperature after the heat solve | science issue (fidelity) | after Phase 15 | M |
-| O111 | A bare patch's step that starts a snowpack: the fluxes are linearized about the soil's temperature, the heat solve's top row is the new snow layer (CLM forms the layer before the fluxes) | science issue (energy) | Phase 15 | M |
+| O111 | ~~A bare patch's step that starts a snowpack: fluxes about the soil's temperature, the heat solve's top row the new layer~~ (closed 2026-12-07: the snowfall before the fluxes, decision 219) | science issue (energy) | closed | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -604,6 +604,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 15.5 (reading CTSM's driver for the bare step), 2026-12-07.
 
 ### O111. A bare patch's step that starts a snowpack
+- **Closed 2026-12-07:** decision 219 (CLM's order for bare patches; the ground heat flux checked).
 - **Kind:** science issue (energy) · **Target:** Phase 15 · **Decides:** M
 - **What:** in CLM a step's snowfall and the first snow layer are formed before the fluxes
   (`HandleNewSnow` before `BiogeophysPreFluxCalcs`), so the surface temperature, the fluxes

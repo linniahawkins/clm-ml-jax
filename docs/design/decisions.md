@@ -1998,6 +1998,25 @@ polynomials). Open: O111 (the step that starts a snowpack).
 Reason: CLM's arithmetic where the model's one-surface structure allows it.
 Source: Phase 15.5 (plan section 5.2).
 
+**219. A bare patch forms the step's snowfall before its fluxes (CLM's order); its ground heat flux is checked**
+2026-12-07 · Phase 15.5 (O111) · maintainer · in force · Departure from Fortran: no (CTSM 5.4's order)
+For a bare patch with the snowpack, the step's snowfall and a new pack's first layer are
+formed at the start of the step (`ground_column.column_start(snowfall_first=True)`,
+`snowpack.snowfall`; CLM's `HandleNewSnow` before `BiogeophysPreFluxCalcs`), so the surface
+temperature, humidity, roughness, emissivity, the fluxes, their linearization and the heat
+solve all refer to the pack after the snowfall. Vegetated patches keep forming it in the
+column's end of step (the snow reaching the ground is known only after the canopy's
+sub-steps). The bare patch's ground heat flux is checked against the heat the column took in
+at its top (the soil energy balance check, CLM's `errsoi`, 1e-3 W m-2). With the old order
+the US-UMB probe stopped on 2 January 2008 with an error of 93 W m-2; with CLM's order 2008
+passes. Fixed on the way: in 15.5 (ced1d0f) the snowpack's heat solve did not receive the
+bare patch's surface feedback, so with the snowpack the column took the flux as given while
+the reported fluxes were corrected (the probe values of ced1d0f's plan section 12.2 are
+replaced).
+Reason: O111; the maintainer chose CLM's order for bare patches.
+Source: maintainer, 2026-12-07 ("for 111 do (b) form new snow before the fluxes true to
+CLM").
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

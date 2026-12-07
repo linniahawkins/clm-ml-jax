@@ -23,9 +23,9 @@ from __future__ import annotations
 import jax.numpy as jnp
 
 from clm_ml import ground_column
-from clm_ml.checks import BALANCE_CHECKS
-from clm_ml.ground_column import _fill
-from clm_ml.processes import bare_ground, snow, soil
+from clm_ml.checks import BALANCE_CHECKS, SOIL_ENERGY
+from clm_ml.ground_column import _fill, _record
+from clm_ml.processes import bare_ground, soil
 from clm_ml.processes.constants import hvap, mmh2o, rgas, sb
 from clm_ml.state import Diagnostics, State, StepState
 from clm_ml.step import StepOptions, solar_zenith
@@ -40,7 +40,8 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
     """One time step of one bare-ground patch: the step's results and the state after it.
 
     In CLM's order for a patch without exposed vegetation: the ground column at the start
-    of the step; the forcing as CLM's surface layer takes it (potential and virtual
+    of the step, with the step's snowfall and a new snowpack's first layer formed before the
+    fluxes (``HandleNewSnow``); the forcing as CLM's surface layer takes it (potential and virtual
     temperature, air density, the forcing heights with the ground's roughness); the
     ground's roughness (bare soil's, or the snow's), emissivity, surface humidity and its
     derivative, latent heat; the sunlight absorbed by the ground; the fluxes of bare ground
@@ -48,7 +49,8 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
     with the heat flux into its top linearized in the surface temperature; the sensible heat,
     evaporation and emitted longwave corrected by the change of the surface temperature
     (CLM's ``SoilFluxes``), the evaporation the snow could not give returned to the
-    sensible heat. ``params.bare_ground``: the bare-ground parameters; ``tables`` as
+    sensible heat. The ground heat flux is checked against the heat the column took in at
+    its top (CLM's ``errsoi``; the soil energy balance check). ``params.bare_ground``: the bare-ground parameters; ``tables`` as
     :func:`clm_ml.step.step`.
 
     Fortran reference: CTSM clm_driver.F90::clm_drv; BareGroundFluxesMod.F90::BareGroundFluxes;
@@ -66,7 +68,9 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
     bp = params.bare_ground
 
     solar_zen = solar_zenith(inputs.calday_beg, k.latdeg, k.londeg, options)
-    col = ground_column.column_start(state, inputs, k, params, snicar_tables, solar_zen, options)
+    col = ground_column.column_start(
+        state, inputs, k, params, snicar_tables, solar_zen, options, snowfall_first=True
+    )
 
     # The forcing as CLM's surface layer takes it (BiogeophysPreFluxCalcs, atm2lnd): the
     # potential temperature at the forcing height is the air temperature (the pressure there
@@ -77,10 +81,9 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
     vp = qref * pref / (0.622 + 0.378 * qref)
     forc_rho = (pref - 0.378 * vp) / (RAIR_CLM * tref)
     if layers_mode:
-        covered = state.snow.covered_fraction
-        z0mg = jnp.where(covered > 0.0, col.z0mg, bp.zlnd)
-        emg = snow.ground_emissivity(covered)
-        on_snow = col.on_snow
+        # the surface after the step's snowfall (CLM's order)
+        z0mg = jnp.where(col.frac_sno > 0.0, col.z0mg, bp.zlnd)
+        emg, on_snow = col.emg, col.on_snow
     else:
         z0mg, emg, on_snow = bp.zlnd, EMG_SOIL, False
     thm = tref + 0.0098 * (k.zref + z0mg)
@@ -131,6 +134,8 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
     lwup = (1.0 - emg) * inputs.lwsky + emg * sb * t_grnd**4 + dlw_emit * tinc
     gsoi = sabg + emg * inputs.lwsky - lw_emit - dlw_emit * tinc - (shflx + lhflx)
     rnet = sabg + inputs.lwsky - lwup
+    # the ground heat flux against the heat the column took in at its top (CLM's errsoi)
+    errors = _record(after.errors, SOIL_ENERGY, gsoi - after.heat_into_top)
 
     # The patch's albedo is the ground's
     sw = inputs.solad + inputs.solai
@@ -172,7 +177,7 @@ def step(state: State, inputs, constants, params, tables, *, options: StepOption
         evveg_canopy=zero, gppveg_canopy=zero, gppvegsun_canopy=zero, gppvegsha_canopy=zero,
         rnsoi_soil=rnet, shsoi_soil=shflx, lhsoi_soil=lhflx, gsoi_soil=gsoi, btran_soil=zero,
         **after.diagnostics,
-        balance_error=after.errors,
+        balance_error=errors,
     )  # fmt: skip
     diagnostics["qflx_evap_grnd_soil"] = evaporation if predicted else unset
     return StepState(state=new_state, diagnostics=Diagnostics(**diagnostics))

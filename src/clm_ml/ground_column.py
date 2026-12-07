@@ -74,6 +74,13 @@ class ColumnStart(NamedTuple):
     z0mg: Any  # () ground roughness with the snowpack, m, or None
     on_snow: Any  # () whether the ground's surface is snow, or None
     snow_start: Any  # snowpack.SnowStart with the snowpack, or None
+    #: snowpack.SnowFall: the step's snowfall formed before the fluxes (``snowfall_first``),
+    #: or None
+    fall: Any = None
+    #: () the snow-covered fraction the surface's roughness and emissivity use: after the
+    #: snowfall with ``snowfall_first``, else at the start of the step (0 without the
+    #: snowpack)
+    frac_sno: Any = None
 
 
 class GroundFluxes(NamedTuple):
@@ -110,9 +117,15 @@ class ColumnEnd(NamedTuple):
     t_surface: Array  # () temperature of the surface layer at the end of the heat solve, K
     ground_evaporation: Array  # () the ground's vapour flux, corrected (``cgrndl``), mm/s
     evaporation_unmet: Array  # () vapour flux the top snow layer could not give, mm/s
+    #: () heat flux the column took in at its top, W/m2: ``gsoi``, with ``dhsdt`` times the
+    #: change of the top row's temperature (its temperature before the solve to the surface
+    #: temperature at the end)
+    heat_into_top: Array
 
 
-def column_start(state, inputs, k, params, snicar_tables, solar_zen, options) -> ColumnStart:
+def column_start(
+    state, inputs, k, params, snicar_tables, solar_zen, options, snowfall_first=False
+) -> ColumnStart:
     """The ground column at the start of the step: the step's soil water (with predicted
     soil water: the state's; otherwise the CLM history record's); the levels thickened by
     excess ice; soil albedo, evaporative resistance, thermal and hydraulic properties; with
@@ -122,6 +135,11 @@ def column_start(state, inputs, k, params, snicar_tables, solar_zen, options) ->
 
     ``inputs``: the step's ``StepInputs``; ``k``: the patch's ``PatchConstants``;
     ``snicar_tables``: the snow's optical tables (``snow.pack: layers``), or None.
+    ``snowfall_first`` (static; bare ground): with the snowpack, the step's snowfall
+    (``inputs.snow``, all of it reaching the ground) and the first layer are formed here,
+    before the fluxes, as CLM forms them, and the ground surface is that of the pack after
+    the snowfall. Under a canopy the snow reaching the ground is known only after the
+    canopy's sub-steps, so it is formed in :func:`column_end`.
 
     Fortran reference: clmDataMod.F90::clmData; SurfaceAlbedoMod.F90::SoilAlbedo;
     SurfaceResistanceMod.F90::calc_soil_resistance_sl14; MLSoilTemperatureMod.F90::SoilThermProp.
@@ -217,13 +235,28 @@ def column_start(state, inputs, k, params, snicar_tables, solar_zen, options) ->
     else:
         rhg = canopy.soil_surface_humidity(smp_l[0], t_soil[0])
         lam_ground = None
+    # The step's snowfall before the fluxes (bare ground; CLM's HandleNewSnow): the
+    # surface is then the pack after it
+    fall = None
+    frac_sno = state.snow.covered_fraction if layers_mode else zero
+    surface_start, surface_snow = snow_start, state.snow
+    if layers_mode and snowfall_first:
+        dtime = float(options.step_seconds)
+        fall = snowpack.snowfall(
+            snow_start, state.snow, inputs.snow, inputs.tref, inputs.uref, dtime, k, sp
+        )
+        frac_sno = fall.new_snow.frac_sno
+        surface_start = snow_start._replace(pack=fall.layers)
+        surface_snow = state.snow._replace(
+            covered_fraction=frac_sno, melt_since_snowfall=fall.started.snomelt_accum
+        )
     # The ground surface of the fluxes: the soil's, or with the snowpack its top layer where
     # there are layers
     soil_t_g, soil_dz_g, soil_tk_g = t_soil[0], k.soil_dz, thermal.thk[0]
     emg_ground = z0mg_ground = snow_ground = None
     if layers_mode:
         gs = snowpack.ground_surface(
-            snow_start, state.snow, soil_t_g, soil_dz_g, soil_tk_g, rhg, lam_ground, sp
+            surface_start, surface_snow, soil_t_g, soil_dz_g, soil_tk_g, rhg, lam_ground, sp
         )
         soil_t_g, soil_dz_g, soil_tk_g, rhg, lam_ground = gs.t, gs.dz, gs.tk, gs.rhg, gs.lam
         emg_ground, z0mg_ground, snow_ground = gs.emg, gs.z0mg, gs.on_snow
@@ -234,6 +267,7 @@ def column_start(state, inputs, k, params, snicar_tables, solar_zen, options) ->
         albgrd=albgrd, albgri=albgri, soilresis=soilresis, elai=elai, esai=esai, rhg=rhg,
         lam_ground=lam_ground, surface_t=soil_t_g, surface_dz=soil_dz_g, surface_tk=soil_tk_g,
         emg=emg_ground, z0mg=z0mg_ground, on_snow=snow_ground, snow_start=snow_start,
+        fall=fall, frac_sno=frac_sno,
     )  # fmt: skip
 
 
@@ -282,9 +316,11 @@ def column_end(
             snow_start, state.snow, f.qflx_tflsnow, f.swsoi, f.swbeam, f.swdwn,
             gsoi, inputs.tref, inputs.uref, dtime, t_soil, liq, ice, dz_x, z_x, zi_x, k,
             excess, n_soil, pond.frac_h2osfc, sp, options.phase_change_derivative,
+            dhsdt=f.dhsdt, fall=c.fall,
         )  # fmt: skip
         new_snow, fse1, snow_change, change = sh.new_snow, sh.fse, sh.snow_change, sh.change
         t_soil_new, soil_error, t_surface = sh.t_soil, sh.error, sh.t_surface
+        t_top_start = sh.t_top_start
     else:
         if f.dhsdt is None:
             t_soil_new, soil_error = soil.soil_temperature(
@@ -295,6 +331,7 @@ def column_end(
                 t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds, dhsdt=f.dhsdt
             )
         t_surface = t_soil_new[0]
+        t_top_start = t_soil[0]
         if freezes:
             # Freeze and thaw, after the temperature solution (CLM's Phasechange_beta). The
             # snow that reached the ground in the step joins the snow lying there first. The
@@ -319,6 +356,9 @@ def column_end(
             t_surface = change.t_soisno[0]
             t_soil_new = jnp.concatenate([change.t_soisno, t_soil_new[n_soil:]])
     errors = _record(errors, SOIL_TEMPERATURE, soil_error)
+    heat_into_top = gsoi
+    if f.dhsdt is not None:
+        heat_into_top = gsoi + f.dhsdt * (t_surface - t_top_start)
 
     # Soil hydrology (predicted soil water): the step means of the fluxes move the soil
     # water. The ground's water vapour flux is evaporation from the soil and from the
@@ -567,5 +607,5 @@ def column_end(
     return ColumnEnd(
         soil=soil_state, snow=snow_state, errors=errors, diagnostics=diagnostics,
         t_surface=t_surface, ground_evaporation=ground_evaporation,
-        evaporation_unmet=evaporation_unmet,
+        evaporation_unmet=evaporation_unmet, heat_into_top=heat_into_top,
     )  # fmt: skip
