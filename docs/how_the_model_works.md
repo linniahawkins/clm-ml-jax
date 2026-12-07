@@ -81,6 +81,8 @@ src/clm_ml/
                     (make_runner), the loop over chunks on the host (run_streams)
   step.py           one model step of one patch (step), and its inputs
                     (MetInputs, LandInputs, PatchConstants)
+  ground_column.py  the soil and snow under a patch, before the fluxes of the step
+                    (column_start) and after them (column_end)
   state.py          State (what is carried from step to step), Diagnostics (what a step
                     reports), PatchLayers (the layer grid and its masks)
   processes/        the science, as pure functions of arrays:

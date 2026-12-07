@@ -253,6 +253,8 @@ src/clm_ml/
                   nitrogen_profile, integrators, canopy (the sub-step), constants, orbit,
                   math, layers)
   step.py         one time step of one patch: State + StepInputs + PatchConstants -> StepState
+  ground_column.py the soil and snow column before (column_start) and after (column_end) the
+                  step's surface fluxes; shared by every kind of patch
   state.py        State (prognostic), Diagnostics (CLM-ml names, 0-based), PatchLayers
   setup/          every patch's constants and initial state (pure functions, no globals)
   driver.py       the compiled chunk (vmap over patches, C3/C4 groups, shard_map), run_streams
