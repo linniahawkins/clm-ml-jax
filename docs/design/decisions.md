@@ -1869,6 +1869,85 @@ snow values are CTSM 5.4's (`clm6_0`) physics.
 Reason: the phase's code review (plumbing).
 Source: maintainer, 2026-12-05.
 
+**208. Phase 15 translates CLM's bare ground for the bare-soil patch (PFT 0) only**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: yes (versus CTSM 5.4, for sparse and buried canopies)
+Phase 15 (`bare_ground_plan.md`) translates CTSM 5.4's `BareGroundFluxes` (with
+`MoninObukIni` and `FrictionVelocity`) and the parts of `SurfaceRadiation`, `SoilTemperature`
+and `SoilFluxes` a column without a canopy uses, judged as Phases 10, 12 and 14 were (decision
+136). It applies to PFT 0 only. A vegetated patch whose exposed leaf and stem area falls below
+0.05, or that snow buries, keeps the minimum plant area (decisions 30-31); CLM's per-step
+switch to `BareGroundFluxes` is not translated. Where a routine of the colleague's port
+(CLM5.0) equals 5.4's, it may be adapted as in decision 182, after the comparison of step 15.1.
+Reason: the per-step switch would leave the layers' canopy state (canopy air, leaf
+temperature and water potential, intercepted water) orphaned at each switch, with jumps in
+the fluxes and no gradient (the reason layers are not switched on and off); sparse canopies
+stay open as O54.
+Source: maintainer, 2026-12-07 (choice B1 of the plan).
+
+**209. The bare patch's heat solve: CLM-ml's, with CLM's linearized surface energy balance**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from CLM: yes (as decision 185)
+A bare patch uses CLM-ml's fully implicit heat solve of the snow layers and soil levels
+(decision 185) with CLM's surface energy balance in the top row: the surface flux `hs` and its
+slope `dhsdT = −cgrnd − 4 εσT³`, so the ground temperature and the fluxes are solved together;
+the fluxes are then corrected by the change of ground temperature as CLM's `SoilFluxes` does.
+Not CLM's `SoilTemperature` (Crank-Nicolson for the interior levels).
+Reason: one heat scheme in the model; the two differ only in the time scheme of the interior
+levels, small at 30 min.
+Source: maintainer, 2026-12-07 (choice B2).
+
+**210. The bare patch's fluxes: one solve per model step**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: no (CTSM 5.4)
+A bare patch computes its fluxes once per model step with the step's forcing, as CLM; no
+sub-steps and no forcing interpolation (the canopy keeps CLM-ml v2's six sub-steps).
+Reason: it is CLM's code, and there is no canopy state that needs the short steps.
+Source: maintainer, 2026-12-07 (choice B3).
+
+**211. Grid runs include the bare-soil patch, with no option to leave it out**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force when built (revises 28 and 108) · Departure from Fortran: no (CLM's soil and crop land units)
+Grid runs take PFT 0 of the natural vegetated land unit with its weight
+(`PCT_NATVEG × PCT_NAT_PFT[0]`); gridcells that are all bare are run; the patch weights and the
+gridcell outputs are per m² of CLM's soil and crop land units (no longer renormalized over the
+vegetated patches). There is no setting to leave bare ground out. Glacier, lake, urban and
+wetland land units stay out. The gridcell file keeps `vegetated_fraction` and gets the bare
+fraction. Grid regression references are regenerated when this is built.
+Reason: the gridcell then matches CLM's soil land unit, which the evaluation compares against;
+an option to return to the old basis was not wanted.
+Source: maintainer, 2026-12-07 (choice B4, without the plan's proposed `exclude` option).
+
+**212. A tower can be bare ground**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force when built · Departure from Fortran: no
+`domain.yaml` accepts `pft: not_vegetated` (CLM's name for PFT 0) for a tower patch.
+Reason: single-point tests and comparisons with CLM single-point bare cases.
+Source: maintainer, 2026-12-07 (choice B5).
+
+**213. Bare ground is judged against CLM single-point bare cases and the 1° globe**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: n/a
+Besides the routine-level golden tests, whole runs are compared with two CLM single-point
+cases at bare gridcells (a hot desert and a cold bare point with snow), with PFT-level
+history, and with the 1° globe beside CLM. An observed bare site waits for the evaluation
+phase.
+Reason: a translation is judged against CLM first; the two points test the dry and the snowy
+limits.
+Source: maintainer, 2026-12-07 (choice B6).
+
+**214. The bare-ground parameters are in params.yaml with CTSM 6.0 values**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force when built · Departure from Fortran: no
+`zlnd` (0.00085 m), `wind_min` (1 m/s), `a_coef` (0.13), `a_exp` (0.45), `zetamaxstable` (2.0
+with Meier's roughness) and Meier's constants are `params.yaml` entries (differentiable),
+with the values of the CTSM 6.0 parameter file and namelist defaults (`clm6_0`).
+Reason: every numeric tunable is differentiable; the values are those of the CLM runs
+compared against.
+Source: maintainer, 2026-12-07 (choice B7).
+
+**215. The ground under the canopy keeps CLM-ml's exchange**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: no (CLM-ml v2)
+Vegetated patches keep CLM-ml v2's ground exchange (decision 199); only bare patches get
+CLM's. A leafless deciduous patch and a bare patch on one gridcell therefore exchange heat
+with the air differently (decisions 199, 201).
+Reason: the canopy's ground exchange is CLM-ml's science, not changed while translating bare
+ground.
+Source: maintainer, 2026-12-07 (choice B8).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**
@@ -2146,7 +2225,7 @@ the canopy bottom would be a science change.
 Source: plan §0 28; input decision 7; G12; G13.
 
 **28. Non-vegetated land left out**
-2026-10-29 · Phase 6b · maintainer · in force (bare ground after Phase 8, issue 13) · Departure from Fortran: yes (versus CLM's gridcell)
+2026-10-29 · Phase 6b · maintainer · revised by 211 (bare ground included when built) · Departure from Fortran: yes (versus CLM's gridcell)
 Bare ground and other non-vegetated land units are skipped; each gridcell's vegetated patch
 weights are renormalized to sum to 1; gridcell output is the area-weighted mean over vegetated
 patches; gridcells without vegetation are left out.
@@ -2903,7 +2982,7 @@ Reason: replaces a comparison with a template state that no longer exists.
 Source: C28.
 
 **108. A grid run's gridcell output on the latitude-longitude grid**
-2026-11-05 · after Phase 8 · maintainer · in force · Departure from Fortran: no
+2026-11-05 · after Phase 8 · maintainer · in force; basis revised by 211 (per m² of soil and crop land when built) · Departure from Fortran: no
 For a grid run, the gridcell level (the `*_gridcell.nc` files) is written on the surface
 data's latitude-longitude grid, variables `(time, ..., lat, lon)`, instead of a flat
 `gridcell` dimension: the whole grid for `region: global`, the grid's rows and columns inside

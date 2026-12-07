@@ -9,7 +9,9 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
 #8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM. The snowpack's
-plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192).
+plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192). Bare ground
+(Phase 15, the bare-soil patch): `bare_ground_plan.md`, its choices settled on 2026-12-07
+(decisions 208-215).
 
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).
@@ -132,7 +134,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O52 | Release 1.0.0: version, CHANGELOG, CITATION.cff, tag (not in Phase 9: decision 129) | documentation | 9 | M |
 | **6. Deferred to after Phase 8** |||||
 | O53 | Round-off amplification in real 1° patches (issue 10) | science issue | after 8 | M |
-| O54 | Bare-ground patches (issue 13) | deferred feature | after 8 | M |
+| O54 | Sparse and buried vegetated canopies as bare ground (issue 13; PFT 0 in Phase 15) | deferred feature | after 8 | M |
 | O55 | GPU performance | performance | after 8 | M |
 | O56 | Unsupported variants: well-mixed, dataset profiles, Norman, Brent | deferred feature | after 8 | M |
 | O57 | Option B: shared soil columns | deferred feature | after 8 | M |
@@ -1512,10 +1514,13 @@ A 1e-15 change of LAI moves latent heat by up to ~8 W m⁻² after sunrise in so
 tests to the night; will matter for gradients. Locate it routine by routine. **Source:**
 `global_input.md` issue 10; plan "After Phase 8: science issues".
 
-### O54. Bare-ground patches
-No bare-ground path; the minimum plant area keeps such patches as sparse canopies (small
-bias). Options written up (preferred: a canopy that behaves correctly as plant area → 0).
-New code. **Source:** `global_input.md` issue 13; decision 29; plan "After Phase 8".
+### O54. Sparse and buried vegetated canopies as bare ground
+The bare-soil patch (PFT 0) is Phase 15 (`bare_ground_plan.md`, decisions 208-215). What
+stays open: a vegetated patch that CLM treats as bare for a step (exposed leaf and stem area
+below 0.05, or buried by snow) keeps the minimum plant area here, a sparse canopy (small
+bias); CLM's per-step switch is not translated (decision 208). Options written up (preferred:
+a canopy that behaves correctly as plant area → 0). New code. **Source:** `global_input.md`
+issue 13; decisions 29, 208; plan "After Phase 8".
 
 ### O55. GPU performance
 Kernel count per step (Phase 6 step 1c), C3/C4 groups traced twice in mixed batches
