@@ -161,6 +161,26 @@ snow:
   meier_param1: 0.23
   # Snow roughness (Meier et al. 2022): melt scale (-; a CLM clm_varcon value).
   meier_param2: 0.08
+# Bare ground (the bare-soil patch, PFT 0; the same for every PFT). Its fluxes are
+# CTSM 5.4's (clm6_0: Meier's roughness for heat), whose values these are unless the
+# CLM parameter file gave its own.
+bare_ground:
+  # Roughness length of bare soil for momentum (m).
+  zlnd: 0.00085
+  # Largest stability parameter (z - d)/L of the air over bare ground when stable (-; a CLM namelist value).
+  zetamaxstable: 2.0
+  # Smallest wind speed at the forcing height over bare ground (m s-1).
+  wind_min: 1.0
+  # Roughness for heat of Zeng and Wang (2007): coefficient (-).
+  a_coef: 0.13
+  # Roughness for heat of Zeng and Wang (2007): exponent (-).
+  a_exp: 0.45
+  # Roughness for heat of Meier et al. (2022): coefficient of u*^0.5 |T*|^0.25 (-; a CLM clm_varcon value).
+  meier_beta: 7.2
+  # Kinematic viscosity of air in the roughness for heat (m2 s-1; a CLM clm_varcon value).
+  nu: 1.5e-05
+  # Roughness for heat of Meier et al. (2022): coefficient of nu/u* (-; a CLM clm_varcon value).
+  meier_c: 70.0
 pft:
   needleleaf_evergreen_temperate_tree:
     vcmax25: 62.5

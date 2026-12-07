@@ -57,8 +57,8 @@ def test_bare_ground_fluxes_equal_the_fortran():
     def run(method):
         def case(i):
             p = bg.BareGroundParameters(
-                zetamaxstable=i["zetamaxstable"], wind_min=i["wind_min"], a_coef=i["a_coef"],
-                a_exp=i["a_exp"], meier_beta=7.2, nu=1.5e-5, meier_c=70.0,
+                zlnd=i["z0mg"], zetamaxstable=i["zetamaxstable"], wind_min=i["wind_min"],
+                a_coef=i["a_coef"], a_exp=i["a_exp"], meier_beta=7.2, nu=1.5e-5, meier_c=70.0,
             )  # fmt: skip
             f = bg.bare_ground_fluxes(
                 i["forc_u"], i["forc_v"], i["forc_th"], i["forc_q"], i["forc_rho"],

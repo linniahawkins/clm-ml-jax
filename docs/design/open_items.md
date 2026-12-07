@@ -66,6 +66,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O107 | Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt | science issue | after Phase 14 | M |
 | O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
 | O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
+| O110 | Under a canopy, frost or dew is decided by the ground temperature of the start of the step; CLM uses the temperature after the heat solve | science issue (fidelity) | after Phase 15 | M |
+| O111 | A bare patch's step that starts a snowpack: the fluxes are linearized about the soil's temperature, the heat solve's top row is the new snow layer (CLM forms the layer before the fluxes) | science issue (energy) | Phase 15 | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -589,6 +591,30 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   `ground_albedo_*` hold the albedo of a sun 0.01 above the horizon at night (CLM: 0). No
   effect on energy (no sunlight); time means of these outputs include the night values.
 - **Source:** the phase's code review (2026-12-05).
+
+### O110. Frost or dew under a canopy: the start-of-step temperature
+- **Kind:** science issue (fidelity) · **Target:** after Phase 15 · **Decides:** M
+- **What:** with freeze and thaw, the ground's vapour flux is divided into frost or dew by
+  the canopy's ground temperature of the start of the step. Decision 164's text says CLM
+  decides by the temperature the fluxes were computed with; in CTSM 5.4 `SoilTemperature`
+  sets `t_grnd` after the heat solve and `SoilFluxes` (which divides the flux) runs after it
+  (`clm_driver.F90`), so CLM uses the temperature at the end of the solve. The bare patch
+  (Phase 15) follows CLM; the vegetated patches are unchanged. Changing them changes the
+  results of runs whose ground freezes (references regenerated).
+- **Source:** Phase 15.5 (reading CTSM's driver for the bare step), 2026-12-07.
+
+### O111. A bare patch's step that starts a snowpack
+- **Kind:** science issue (energy) · **Target:** Phase 15 · **Decides:** M
+- **What:** in CLM a step's snowfall and the first snow layer are formed before the fluxes
+  (`HandleNewSnow` before `BiogeophysPreFluxCalcs`), so the surface temperature, the fluxes
+  and the heat solve all refer to the new layer. Here the ground column forms them in its end
+  of step (as under a canopy, where the snow reaching the ground is known only after the
+  canopy's sub-steps): the bare patch's fluxes are linearized about the top soil level's
+  temperature, while the heat solve's top row is the new layer, so on that one step the
+  reported ground heat flux differs from the heat the column receives by
+  ``dhsdT (T_new layer - T_soil)``. For a bare patch CLM's order is possible (no
+  interception): form the new snow before the fluxes. Not done in 15.5; to be decided.
+- **Source:** Phase 15.5, 2026-12-07.
 
 ## 2. Other maintainer decisions pending
 

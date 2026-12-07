@@ -1976,6 +1976,28 @@ exactly neutral air occurs (dawn and dusk, the ground at the air's temperature),
 power's derivative is not a useful sensitivity there.
 Source: Phase 15.4 (plan section 6).
 
+**218. The bare patch's step: CLM's order around one ground surface**
+2026-12-07 · Phase 15.5 · implementation · in force · Departure from Fortran: yes (one surface, as decision 184)
+`clm_ml/bare_step.py`: the ground column's start (`ground_column.column_start`), CLM's
+bare-ground fluxes from the start-of-step surface temperature, the ground column's end with
+CLM's linearized surface energy balance in the heat solve (`soil_temperature`'s and the
+snowpack's `dhsdt`) and in the phase change, the fluxes corrected by the surface
+temperature's change (`SoilFluxes`). With one ground surface (decision 184): the surface is
+the top snow layer where there are layers, else the top soil level; the ponded water has no
+temperature of its own, so the surface feedback is the whole top layer's (CLM reduces it by
+the ponded fraction, whose own temperature it solves); the surface humidity is CLM's
+(`CalculateSurfaceHumidity`) without the pond's. Frost or dew is decided by the surface
+temperature after the heat solve (CLM's; vegetated patches: O110). The vapour flux the top
+snow layer cannot give returns to the sensible heat (CLM's). Potential temperature at the
+forcing height = air temperature (the forcing's pressure is the surface pressure); air
+density from the vapour pressure (CLM's `atm2lnd`). Meier's roughness for heat is used (no
+option for Zeng and Wang's, which `bare_ground_fluxes` also computes). The bare-ground
+parameters are a `bare_ground` section of `params.yaml` (decision 214), in this step rather
+than 15.6. Saturation humidity: CLM's `QSat` from CLM-ml's `sat_vap` (the same
+polynomials). Open: O111 (the step that starts a snowpack).
+Reason: CLM's arithmetic where the model's one-surface structure allows it.
+Source: Phase 15.5 (plan section 5.2).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

@@ -363,6 +363,7 @@ def soil_temperature(
     *,
     first=0,
     sources: Array | None = None,
+    dhsdt=None,
 ) -> tuple[Array, Array]:
     """Soil temperature after one step: implicit heat diffusion with the ground heat flux at
     the top and zero flux at the bottom (specific to the multilayer canopy, not CLM's).
@@ -376,6 +377,11 @@ def soil_temperature(
     each level below the top one (sunlight absorbed inside the snow and by the soil under
     it). Not in CLM-ml v2: its solve has the soil levels alone.
 
+    With ``dhsdt`` (a surface without a canopy, bare ground) the flux into the top level is
+    linearized in its temperature, ``gsoi + dhsdt (T_new - T)``, and solved implicitly with
+    the levels, as CLM's surface energy balance at the top of its heat solve. Not in CLM-ml
+    v2.
+
     Reads: ``temperature.t_soisno_col``, ``site.z_col``, ``mlcanopy.gsoi_soil``; ``tk`` and
     ``cv`` from :func:`soil_thermal_properties`.
     Writes: ``temperature.t_soisno_col``; the energy conservation error (W/m2; Fortran stops
@@ -388,6 +394,8 @@ def soil_temperature(
         first: Row of the top level in use (0 without snow layers).
         sources: ``(n_levels,)`` heat absorbed in each level (W/m2; the top level's is not
             used), or ``None``.
+        dhsdt: Derivative of the flux into the top level with respect to its temperature
+            (W/m2/K), or ``None`` (the flux is given).
 
     Returns:
         ``(t_soisno, gsoi + sources - energy change)``.
@@ -426,7 +434,14 @@ def soil_temperature(
         r = jnp.where(above, t_soisno, r)
         heat_in = gsoi + jnp.sum(jnp.where(k > first, sources, 0.0))
 
+    if dhsdt is not None:
+        # the surface energy balance at the top (CLM: SetMatrix_Soil, SetRHSVec_Soil)
+        b = jnp.where(top, b - fact * dhsdt, b)
+        r = jnp.where(top, r - fact * dhsdt * t_soisno, r)
+
     t_new = tridiag(a, b, c, r, min_pivot=1.0e-10)
+    if dhsdt is not None:
+        heat_in = heat_in + dhsdt * jnp.sum(jnp.where(top, t_new - t_soisno, 0.0))
 
     # Energy conservation: the levels' heat change summed in Fortran's order
     def add(edif, x):

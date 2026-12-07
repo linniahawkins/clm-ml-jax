@@ -9,8 +9,22 @@ NOT_PASSED = {"c3_photosynthesis", "root_profile_beta", "z0m_to_height_ratio",
 
 
 def test_fields_are_the_params_yaml_names():
-    expected = [s.name for s in PARAM_SPECS if s.name not in NOT_PASSED] + ["hydrology", "snow"]
+    expected = [s.name for s in PARAM_SPECS if s.name not in NOT_PASSED] + [
+        "hydrology",
+        "snow",
+        "bare_ground",
+    ]
     assert sorted(CanopyParams._fields) == sorted(expected)
+
+
+def test_every_pft_row_carries_the_bare_ground_parameters():
+    """In the order of the processes' ``BareGroundParameters``, with params.yaml's values."""
+    from clm_ml.params import BARE_GROUND_NAMES
+
+    params = Params.from_yaml("clm6").set_bare_ground(zlnd=0.002)
+    bare = params.canopy_params("c4_grass").bare_ground
+    assert bare._fields == BARE_GROUND_NAMES
+    assert float(bare.zlnd) == 0.002 and float(bare.meier_c) == 70.0
 
 
 def test_every_pft_row_carries_the_soil_hydrology_parameters():

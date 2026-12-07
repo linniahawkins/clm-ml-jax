@@ -83,12 +83,21 @@ class GroundFluxes(NamedTuple):
     qflx_tflrain: Array  # () rain reaching the ground, kg/m2/s
     qflx_tflsnow: Array  # () snow reaching the ground, kg/m2/s
     swsoi: Array  # (band,) sunlight absorbed by the ground, W/m2
-    swbeam: Array  # () direct visible sunlight onto the ground, W/m2
-    swdwn: Array  # () diffuse visible sunlight onto the ground, W/m2
+    swbeam: Array  # (band,) direct sunlight onto the ground, W/m2
+    swdwn: Array  # (band,) diffuse sunlight onto the ground, W/m2
     ground_evaporation: Array  # () the ground's water vapour flux, mm/s (positive: up)
     transpiration: Array  # () water taken by the roots, mm/s
     root_uptake: Any  # (n_soil,) each level's water to the roots, mm/s (predicted water)
-    t_grnd: Array  # () ground temperature at the start of the step, K (frost or dew)
+    #: () ground temperature that decides between frost and dew, K: the start of the step's
+    #: (under a canopy), or None: the surface's at the end of the heat solve (CLM's)
+    t_grnd: Any
+    #: () derivative of ``gsoi`` with respect to the surface temperature, W/m2/K: CLM's
+    #: surface energy balance in the heat solve (bare ground); None: ``gsoi`` is given
+    dhsdt: Any = None
+    #: () derivative of ``ground_evaporation`` with respect to the surface temperature,
+    #: mm/s/K: the evaporation is corrected by the step's change of the surface temperature
+    #: (bare ground; CLM's SoilFluxes); None: no correction
+    cgrndl: Any = None
 
 
 class ColumnEnd(NamedTuple):
@@ -98,6 +107,9 @@ class ColumnEnd(NamedTuple):
     snow: SnowState
     errors: Array  # the conservation checks, with the column's recorded
     diagnostics: dict  # the column's Diagnostics fields
+    t_surface: Array  # () temperature of the surface layer at the end of the heat solve, K
+    ground_evaporation: Array  # () the ground's vapour flux, corrected (``cgrndl``), mm/s
+    evaporation_unmet: Array  # () vapour flux the top snow layer could not give, mm/s
 
 
 def column_start(state, inputs, k, params, snicar_tables, solar_zen, options) -> ColumnStart:
@@ -236,6 +248,12 @@ def column_end(
     the snowpack the water in the snow and the snowpack's end of step. The conservation
     checks of the column are recorded in ``errors``.
 
+    With ``fluxes.dhsdt`` (bare ground) the heat flux into the top is CLM's linearized
+    surface energy balance, solved with the levels and fed back through the phase change;
+    the ponded water has no temperature of its own (one ground surface), so the feedback is
+    the whole top layer's. With ``fluxes.cgrndl`` the ground's vapour flux is corrected by
+    the surface temperature's change before the hydrology (CTSM SoilFluxes.F90::SoilFluxes).
+
     Fortran reference: MLSoilTemperatureMod.F90::SoilTemperature;
     SoilTemperatureMod.F90::Phasechange_beta; clm_driver.F90::clm_drv (the hydrology).
     """
@@ -266,11 +284,17 @@ def column_end(
             excess, n_soil, pond.frac_h2osfc, sp, options.phase_change_derivative,
         )  # fmt: skip
         new_snow, fse1, snow_change, change = sh.new_snow, sh.fse, sh.snow_change, sh.change
-        t_soil_new, soil_error = sh.t_soil, sh.error
+        t_soil_new, soil_error, t_surface = sh.t_soil, sh.error, sh.t_surface
     else:
-        t_soil_new, soil_error = soil.soil_temperature(
-            t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds
-        )
+        if f.dhsdt is None:
+            t_soil_new, soil_error = soil.soil_temperature(
+                t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds
+            )
+        else:
+            t_soil_new, soil_error = soil.soil_temperature(
+                t_soil, thermal.tk, thermal.cv, z_x, gsoi, options.step_seconds, dhsdt=f.dhsdt
+            )
+        t_surface = t_soil_new[0]
         if freezes:
             # Freeze and thaw, after the temperature solution (CLM's Phasechange_beta). The
             # snow that reached the ground in the step joins the snow lying there first. The
@@ -278,15 +302,21 @@ def column_end(
             # (dhsdT = 0) and takes the heat capacity of the temperature solution: what the
             # levels lose in heat is the latent heat. Not in CLM-ml v2.
             snow_store = c.snow_before + f.qflx_tflsnow * dtime
+            feedback = f.dhsdt is not None
             change = soil.phase_change(
                 t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], snow_store, zero,
-                dtime / thermal.cv[:n_soil], zero, pond.frac_h2osfc, k.watsat[:n_soil],
+                dtime / thermal.cv[:n_soil], f.dhsdt if feedback else zero,
+                0.0 if feedback else pond.frac_h2osfc, k.watsat[:n_soil],
                 k.sucsat[:n_soil], k.bsw[:n_soil], dz_x[:n_soil], dtime,
                 excess_ice=None if excess is None else excess[:n_soil],
                 derivative=options.phase_change_derivative,
             )  # fmt: skip
             heat = jnp.sum(thermal.cv[:n_soil] * (change.t_soisno - t_soil_new[:n_soil])) / dtime
             soil_error = soil_error - (heat + change.xmf)
+            if feedback:
+                # the surface flux's change with the phase change's temperature change
+                soil_error = soil_error + f.dhsdt * (change.t_soisno[0] - t_soil_new[0])
+            t_surface = change.t_soisno[0]
             t_soil_new = jnp.concatenate([change.t_soisno, t_soil_new[n_soil:]])
     errors = _record(errors, SOIL_TEMPERATURE, soil_error)
 
@@ -322,10 +352,16 @@ def column_end(
     )  # fmt: skip
     frozen_diagnostics["h2osoi_ice_soil"] = _fill(liq)
     frozen_diagnostics["excess_ice_soil"] = _fill(liq)
+    # the ground's vapour flux after the surface temperature's change (bare ground), and
+    # the temperature that decides between frost and dew
+    ground_evaporation = f.ground_evaporation
+    if f.cgrndl is not None:
+        ground_evaporation = ground_evaporation + (t_surface - c.surface_t) * f.cgrndl
+    t_grnd = t_surface if f.t_grnd is None else f.t_grnd
+    evaporation_unmet = zero
     if predicted:
         hp = params.hydrology
         micro_sigma = microtopography(k.topo_slope, hp.slopebeta, hp.slopemax)
-        ground_evaporation = f.ground_evaporation
         soil_constants = (
             k.watsat[:n_soil], k.hksat[:n_soil], k.sucsat[:n_soil], k.bsw[:n_soil],
             k.dz[:n_soil], k.z[:n_soil], jnp.concatenate([zero[None], k.zi[:n_soil]]),
@@ -337,7 +373,7 @@ def column_end(
             # frost or dew by the ground temperature the step began with (CLM's t_grnd)
             vapor = ground_vapor_fluxes(
                 ground_evaporation, change.h2osoi_liq[0], change.h2osoi_ice[0],
-                f.t_grnd, pond.frac_h2osfc, dtime,
+                t_grnd, pond.frac_h2osfc, dtime,
             )  # fmt: skip
             pond_evaporation = ground_evaporation
             if layers_mode:
@@ -349,7 +385,7 @@ def column_end(
                 top1 = melted.n - 1
                 sv = snow.snow_vapor_fluxes(
                     ground_evaporation, snow.at_slot(melted.liquid, top1), snow.at_slot(melted.ice, top1),
-                    f.t_grnd, fse1, dtime,
+                    t_grnd, fse1, dtime,
                 )  # fmt: skip
                 sv = sv._replace(**{
                     name: jnp.where(on_snow, getattr(sv, name), 0.0) for name in sv._fields
@@ -367,6 +403,7 @@ def column_end(
                     name: jnp.where(on_snow, 0.0, getattr(vapor, name)) for name in vapor._fields
                 })  # fmt: skip
                 pond_evaporation = jnp.where(on_snow, 0.0, ground_evaporation)
+                evaporation_unmet = sv.unmet
             hyd = soil_hydrology(
                 change.h2osoi_liq, change.h2osoi_ice, pond.h2osfc,
                 state.soil.water_table_depth, ground_input,
@@ -527,4 +564,8 @@ def column_end(
         **frozen_diagnostics,
         **snow_diagnostics,
     )
-    return ColumnEnd(soil=soil_state, snow=snow_state, errors=errors, diagnostics=diagnostics)
+    return ColumnEnd(
+        soil=soil_state, snow=snow_state, errors=errors, diagnostics=diagnostics,
+        t_surface=t_surface, ground_evaporation=ground_evaporation,
+        evaporation_unmet=evaporation_unmet,
+    )  # fmt: skip

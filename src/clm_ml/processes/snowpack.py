@@ -126,18 +126,24 @@ class SnowHeat(NamedTuple):
     change: Any  # soil.phase_change's result
     t_soil: Array  # (soil level,) temperature after the heat solve and the phase change
     error: Array  # energy balance error of the heat solve and the phase change, W m-2
+    t_surface: Array  # temperature of the top snow layer, or the top soil level, at the end, K
 
 
 def heat(
     start: SnowStart, snow_state, qflx_snow, swsoi, swbeam, swdwn, gsoi, tref, uref, dtime,
     t_soil, liq, ice, dz_x, z_x, zi_x, k, excess, n_soil, frac_h2osfc, sp,
-    phase_change_derivative,
+    phase_change_derivative, dhsdt=None,
 ) -> SnowHeat:  # fmt: skip
     """The snowpack's step up to its water (CLM's order): the step's snowfall on the ground
     and the first layer at 1 cm; the snow layers' and soil levels' temperature in one solve,
     the ground heat flux ``gsoi`` into the top layer and the sunlight absorbed below it a
     source in each level; melting and refreezing of the snow layers, then of the soil (with
     the snow without layers).
+
+    ``dhsdt`` (bare ground): the derivative of ``gsoi`` with respect to the temperature of the
+    top layer, which the heat solve and both phase changes then treat as CLM's surface energy
+    balance (the ponded water has no temperature of its own: the surface feedback is the
+    whole top layer's); ``None``: ``gsoi`` is given.
 
     Fortran reference: CTSM SnowHydrologyMod.F90::HandleNewSnow, InitializeExplicitSnowPack;
     SoilTemperatureMod.F90::SoilTemperature, Phasechange_beta; SurfaceRadiationMod.F90
@@ -184,19 +190,21 @@ def heat(
     sources = jnp.where(rows > column.first, sources, 0.0)
     t_column, error = soil.soil_temperature(
         column.t, column.tk, column.cv, column.z, gsoi - jnp.sum(sources), dtime,
-        first=column.first, sources=sources,
+        first=column.first, sources=sources, dhsdt=dhsdt,
     )  # fmt: skip
     t_snow_solved = t_column[: snow.NLEVSNO][::-1]
     t_soil_new = t_column[snow.NLEVSNO :]
     in_pack = snow.SLOTS < layers1.n
     heated = layers1._replace(temperature=jnp.where(in_pack, t_snow_solved, layers1.temperature))
     cv_snow = column.cv[: snow.NLEVSNO][::-1]
+    feedback = 0.0 if dhsdt is None else dhsdt
     snow_change = snow.snow_phase_change(
-        heated, dtime / cv_snow, fse1, 0.0, started.snomelt_accum, dtime
+        heated, dtime / cv_snow, fse1, feedback, started.snomelt_accum, dtime
     )
     change = soil.phase_change(
         t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], store1, new_snow.snow_depth,
-        dtime / thermal.cv[:n_soil], zero, frac_h2osfc, k.watsat[:n_soil], k.sucsat[:n_soil],
+        dtime / thermal.cv[:n_soil], zero if dhsdt is None else dhsdt,
+        frac_h2osfc if dhsdt is None else 0.0, k.watsat[:n_soil], k.sucsat[:n_soil],
         k.bsw[:n_soil], dz_x[:n_soil], dtime,
         excess_ice=None if excess is None else excess[:n_soil],
         derivative=phase_change_derivative, snow_above=layers1.n > 0, frac_sno_eff=fse1,
@@ -207,10 +215,19 @@ def heat(
         + jnp.sum(jnp.where(in_pack, cv_snow * (snow_change.layers.temperature - heated.temperature), 0.0))
     ) / dtime  # fmt: skip
     error = error - (heat_out + change.xmf)
+    top = layers1.n - 1
+    on_snow = layers1.n > 0
+    t_surface = jnp.where(
+        on_snow, snow.at_slot(snow_change.layers.temperature, top), change.t_soisno[0]
+    )
+    if dhsdt is not None:
+        # the surface flux's change with the phase change's temperature change
+        t_solved = jnp.where(on_snow, snow.at_slot(heated.temperature, top), t_soil_new[0])
+        error = error + dhsdt * (t_surface - t_solved)
     t_soil_new = jnp.concatenate([change.t_soisno, t_soil_new[n_soil:]])
     return SnowHeat(
         new_snow, started, layers1, store1, fse1, frac_iceold, limits, snow_change, change,
-        t_soil_new, error,
+        t_soil_new, error, t_surface,
     )  # fmt: skip
 
 

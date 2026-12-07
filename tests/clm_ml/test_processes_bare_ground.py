@@ -36,8 +36,9 @@ def _fluxes(method):
     def function(x):
         v = dict(zip(NAMES, x))
         p = bg.BareGroundParameters(
-            v["zetamaxstable"], v["wind_min"], v["a_coef"], v["a_exp"], v["meier_beta"],
-            v["nu"], v["meier_c"],
+            zlnd=0.00085, zetamaxstable=v["zetamaxstable"], wind_min=v["wind_min"],
+            a_coef=v["a_coef"], a_exp=v["a_exp"], meier_beta=v["meier_beta"], nu=v["nu"],
+            meier_c=v["meier_c"],
         )  # fmt: skip
         f = bg.bare_ground_fluxes(
             v["forc_u"], 0.0, v["forc_th"], v["forc_q"], v["forc_rho"], 30.0, 30.0, 30.0,
@@ -89,3 +90,52 @@ def test_fluxes_have_the_signs_of_the_gradients():
     dry = _fluxes("Meier2022")(_inputs(*CONDITIONS["dew"], soilresis=1.0e6))
     wet = _fluxes("Meier2022")(_inputs(*CONDITIONS["dew"], soilresis=20.0))
     assert dry[2] < 0 and float(dry[2]) == float(wet[2])
+
+
+def test_qsat_derivative_follows_its_value():
+    """CLM's derivative of the saturation humidity is a fit of its own; it follows the
+    value's slope over water and over ice."""
+    for t in (250.0, 268.0, 280.0, 300.0):
+        qs, dqs = bg.qsat(t, 95000.0)
+        slope = jax.grad(lambda x: bg.qsat(x, 95000.0)[0])(t)
+        np.testing.assert_allclose(float(dqs), float(slope), rtol=2e-3)
+        assert 0.0 < float(qs) < 0.05
+
+
+def test_ground_humidity_rules():
+    """Saturated over snow; over soil the pore air's relative humidity times saturation; the
+    air's humidity, with no derivative, when it lies between the two."""
+    qs_snow, dqs_snow = bg.qsat(265.0, 95000.0)
+    qg, dqg = bg.ground_humidity(270.0, -100.0, 265.0, True, 0.001, 95000.0)
+    assert float(qg) == float(qs_snow) and float(dqg) == float(dqs_snow)
+    qs, _ = bg.qsat(290.0, 95000.0)
+    wet, _ = bg.ground_humidity(290.0, -10.0, 290.0, False, 0.001, 95000.0)
+    np.testing.assert_allclose(float(wet), float(qs), rtol=1e-5)
+    hr = float(jnp.exp(-1.0e8 / bg.ROVERG_CLM / 290.0))
+    dry, ddry = bg.ground_humidity(290.0, -1.0e8, 290.0, False, 0.5 * float(qs), 95000.0)
+    assert hr * float(qs) < 0.5 * float(qs)
+    np.testing.assert_allclose(float(dry), hr * 0.5 * float(qs), rtol=1e-12)
+    assert float(ddry) == 0.0
+
+
+def test_heat_solve_with_the_surface_balance():
+    """The flux into the top linearized in its temperature: energy is conserved, the top
+    takes ``gsoi + dhsdt (T_new - T)``, and a zero derivative gives the solve of a given
+    flux exactly."""
+    from clm_ml.processes import soil
+
+    n = 10
+    dz = 0.05 * 1.3 ** np.arange(n)
+    zi = np.cumsum(dz)
+    z = jnp.asarray(zi - 0.5 * dz)
+    t = jnp.linspace(268.0, 280.0, n)
+    tk, cv = jnp.full(n, 1.2), jnp.full(n, 2.0e6) * jnp.asarray(dz)
+    given, err0 = soil.soil_temperature(t, tk, cv, z, 40.0, 1800.0)
+    zero_feedback, _ = soil.soil_temperature(t, tk, cv, z, 40.0, 1800.0, dhsdt=0.0)
+    np.testing.assert_array_equal(np.asarray(given), np.asarray(zero_feedback))
+    new, err = soil.soil_temperature(t, tk, cv, z, 40.0, 1800.0, dhsdt=-25.0)
+    assert abs(float(err)) < 1e-9 and abs(float(err0)) < 1e-9
+    flux = 40.0 - 25.0 * (float(new[0]) - float(t[0]))
+    np.testing.assert_allclose(float(jnp.sum(cv * (new - t))) / 1800.0, flux, rtol=1e-10)
+    # the feedback holds the surface back: a smaller warming than with the flux given
+    assert 0.0 < float(new[0] - t[0]) < float(given[0] - t[0])

@@ -22,6 +22,7 @@ from jax import Array
 from clm_ml.processes import friction_velocity as fv
 from clm_ml.processes.constants import vkc
 from clm_ml.processes.soil import GRAV_CLM
+from clm_ml.processes.water_vapor import sat_vap
 
 #: Specific heat of dry air as CLM has it (``SHR_CONST_CPDAIR``), J/kg/K
 CPAIR_CLM = 1.00464e3
@@ -32,16 +33,64 @@ N_ITERATIONS = 3
 TSTAR_DERIVATIVE_FLOOR = 1.0e-12
 
 
-class BareGroundParameters(NamedTuple):
-    """The bare-ground fluxes' parameters (CTSM 6.0 values in the built-in params files)."""
+def qsat(t, p) -> tuple[Array, Array]:
+    """Saturation specific humidity (kg/kg) at temperature ``t`` (K) and pressure ``p``
+    (Pa), over water at and above freezing and over ice below, and its derivative with
+    respect to the temperature (1/K). The saturation vapour pressure is CLM-ml's
+    (:func:`clm_ml.processes.water_vapor.sat_vap`: the same polynomials and temperature
+    limits as CLM's).
 
+    Fortran reference: CTSM QSatMod.F90::QSat.
+    """
+    es, esdt = sat_vap(t)
+    vp = 1.0 / (p - 0.378 * es)
+    vp1 = 0.622 * vp
+    vp2 = vp1 * vp
+    return es * vp1, esdt * vp2 * p
+
+
+#: CLM's gas constant of water vapour over gravity (``roverg``), mm/K
+ROVERG_CLM = 6.02214e26 * 1.38065e-23 / 18.016 / GRAV_CLM * 1000.0
+
+
+def ground_humidity(t_soil, smp, t_surface, on_snow, forc_q, forc_pbot) -> tuple[Array, Array]:
+    """Specific humidity of the ground's surface (kg/kg) and its derivative with respect to
+    the surface temperature (1/K): saturated at the top snow layer's temperature over snow;
+    over soil, the saturation humidity at the top level's temperature reduced by the
+    relative humidity of its pore air, ``exp(smp / roverg / T)``, and set to the air's
+    humidity (with no derivative) when that lies between the two. One ground surface: no
+    division into snow, soil and ponded water.
+
+    Fortran reference: CTSM SurfaceHumidityMod.F90::CalculateSurfaceHumidity.
+
+    Args:
+        t_soil: Temperature of the top soil level (K).
+        smp: Matric potential of its pore water (mm; ``soil.surface_matric_potential``).
+        t_surface: Temperature of the top snow layer (K; used over snow).
+        on_snow: Whether the surface is a snow layer.
+        forc_q: Specific humidity of the air (kg/kg).
+        forc_pbot: Air pressure (Pa).
+    """
+    hr = jnp.exp(smp / ROVERG_CLM / t_soil)
+    qsatg, qsatgdt = qsat(t_soil, forc_pbot)
+    between = (qsatg > forc_q) & (forc_q > hr * qsatg)
+    qsatg = jnp.where(between, forc_q, qsatg)
+    qsatgdt = jnp.where(between, 0.0, qsatgdt)
+    qsnow, qsnowdt = qsat(t_surface, forc_pbot)
+    return jnp.where(on_snow, qsnow, hr * qsatg), jnp.where(on_snow, qsnowdt, hr * qsatgdt)
+
+
+class BareGroundParameters(NamedTuple):
+    """The bare ground's parameters (``params.yaml`` ``bare_ground``; CTSM 6.0 values)."""
+
+    zlnd: Array  # roughness length of bare soil for momentum, m
     zetamaxstable: Array  # largest stability parameter ζ when stable
     wind_min: Array  # minimum wind speed at the forcing height, m/s
     a_coef: Array  # Zeng and Wang (2007) thermal roughness: coefficient
     a_exp: Array  # Zeng and Wang (2007) thermal roughness: exponent
     meier_beta: Array  # Meier et al. (2022) thermal roughness: CLM's beta_param (7.2)
     nu: Array  # kinematic viscosity of air, m2/s (CLM's nu_param, 1.5e-5)
-    meier_c: Array  # its coefficient (CLM's meier_param3, 70)
+    meier_c: Array  # Meier et al. (2022) coefficient (CLM's meier_param3, 70)
 
 
 class BareGroundFluxes(NamedTuple):

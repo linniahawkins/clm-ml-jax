@@ -815,6 +815,7 @@ def write_experiment(
             ],
             params.hydrology,
             params.snow,
+            params.bare_ground,
         ),
     }
     folder.mkdir(parents=True, exist_ok=True)

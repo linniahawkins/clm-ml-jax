@@ -4,7 +4,8 @@ Written 2026-12-07. Branch `phase15/bare_ground` from `phase14/snow`. **Status: 
 of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216); 15.1 done
 (section 12); 15.2 done (the ground column in `ground_column.py`); 15.3 done (`processes/friction_velocity.py`,
 equal to CLM's Fortran); 15.4 done (`processes/bare_ground.py::bare_ground_fluxes`, equal to
-CLM's Fortran; decision 217); next is 15.5.**
+CLM's Fortran; decision 217); 15.5 done (`bare_step.py`, the `bare_ground` params section;
+decision 218; section 12.2); next is 15.6.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the
@@ -385,4 +386,27 @@ more state memory on the globe.
 0.01 m). Under a canopy this model keeps CLM-ml's 0.01 m. The bare patch's soil is
 therefore about 12 times smoother than the ground under a canopy, as CLM6 has it (decision
 214).
+
+### 12.2 What step 15.5 found (2026-12-07)
+
+The bare step (`bare_step.py`) was run in a probe (scratch,
+`/glade/derecho/scratch/linnia/phase15/bare_probe/`) on the US-UMB experiment of Phase 14
+(CRUJRA forcing, predicted soil water that freezes, the snowpack) with its patch's step
+replaced by the bare step and the leaf and stem area set to zero, for 2008:
+
+- The year runs (26 s on one CPU); no conservation check fails; net radiation equals
+  sensible + latent + ground heat each day to 1e-13 W m⁻².
+- Snow lies January to March and melts in April (ground heat flux 41 W m⁻² that month);
+  summer sensible heat 58-91 W m⁻², latent heat 35-44 W m⁻² (bare soil with CLM's soil
+  resistance).
+- Derivatives of a day's mean fluxes and top soil temperature with respect to `zlnd`,
+  `zetamaxstable`, `wind_min`, `meier_beta`, `meier_c`: in July equal to finite differences
+  to 6-8 digits. In January (snow, frozen soil) with the defaults they differ, because of the
+  derivative-only rules of the phase change and the snow tables (decisions 124, 191, O94);
+  with both set to `exact` they agree to about 0.2 %. The rules change the sign of some
+  derivatives (sensible heat with respect to `meier_beta`: -0.43 with the rules, -0.033
+  exact).
+- Found reading CTSM's driver: O110 (frost or dew under a canopy is decided by the
+  start-of-step temperature; CLM uses the temperature after the heat solve), O111 (the step
+  that starts a snowpack on a bare patch).
 
