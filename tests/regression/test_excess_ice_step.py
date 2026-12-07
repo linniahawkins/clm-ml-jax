@@ -44,7 +44,10 @@ def _model(tmp_path):
         tmp_path / "run",
         run=lambda d: d["initial_conditions"].update(excess_ice_file=str(exice)),
         domain=lambda d: d.update(towers={"CHATS7": tower}),
-        model=lambda d: d["soil"].update(water="predicted", freeze_thaw=True, excess_ice=True),
+        model={  # snow as the store: the snowpack has test_snowpack.py
+            "soil": {"water": "predicted", "freeze_thaw": True, "excess_ice": True},
+            "snow": {"pack": "store"},
+        },
     )
     return Model.from_experiment(load_experiment(folder))
 

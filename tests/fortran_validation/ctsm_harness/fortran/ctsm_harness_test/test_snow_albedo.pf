@@ -1,0 +1,383 @@
+module test_snow_albedo
+
+  ! Drivers of CLM's snow albedo and grain growth, for a vegetated column with CLM's 12 snow
+  ! levels, clm6_0's SNICAR settings (5 bands, hexagonal plates, mid-latitude winter) and
+  ! clean snow:
+  !
+  ! snow_snicar: SNICAR_RT, direct or diffuse light.
+  ! snow_ground_albedo: SNICAR_RT for direct and diffuse light, then the statements of
+  !   SurfaceAlbedo that weight soil and snow by the covered fraction (without subgrid
+  !   fluxes) and of SurfaceRadiation that give the sunlight absorbed in each snow layer
+  !   (copied: those routines cannot be called for one column).
+  ! snow_grain_growth: SnowAge_grain.
+  !
+  ! The tables are read from cases/snicar_tables.txt (written by generate_golden.py from the
+  ! model's copy of CLM's files), because file input is a stand-in in this framework; the
+  ! arrays are filled as SnowOptics_init and SnowAge_init fill them (aerosol tables zero).
+  ! Snow levels are read and written in CLM's order (j = -11 .. 0; flx_abs also j = 1).
+
+  use funit
+  use shr_kind_mod, only : r8 => shr_kind_r8
+  use unittestSubgridMod, only : bounds
+  use unittestTimeManagerMod, only : unittest_timemgr_setup, unittest_timemgr_teardown
+  use clm_varpar, only : nlevsno, numrad
+  use clm_varctl, only : snicar_numrad_snw, snicar_snw_shape, snicar_snobc_intmix, &
+       snicar_snodst_intmix, snicar_solarspec, snicar_dust_optics, use_subgrid_fluxes
+  use ColumnType, only : col
+  use atm2lndType, only : atm2lnd_type
+  use SnowSnicarMod
+  use HarnessColumnMod, only : harness_column_type, harness_column_setup, &
+       harness_column_teardown, harness_nlevsoi
+  use HarnessPathsMod, only : harness_dir
+  use HarnessIOMod, only : open_cases, open_output, begin_case, put
+
+  implicit none
+
+  integer, parameter :: nsno = 12
+
+  @TestCase
+  type, extends(TestCase) :: TestSnowAlbedo
+     type(harness_column_type) :: column
+     type(atm2lnd_type) :: atm2lnd_inst
+     integer :: dtime
+   contains
+     procedure :: setUp
+     procedure :: tearDown
+     procedure :: set_step
+     procedure :: run_snicar
+  end type TestSnowAlbedo
+
+contains
+
+  subroutine setUp(this)
+    class(TestSnowAlbedo), intent(inout) :: this
+    integer :: c
+    this%dtime = 1800
+    call harness_column_setup(this%column, dtime=this%dtime, nbedrock=harness_nlevsoi, &
+         snow_levels=nsno)
+    c = this%column%c
+    snicar_numrad_snw = 5
+    snicar_snw_shape = 'hexagonal_plate'
+    snicar_snobc_intmix = .true.
+    snicar_snodst_intmix = .false.
+    snicar_solarspec = 'mid_latitude_winter'
+    snicar_dust_optics = 'sahara'
+    use_subgrid_fluxes = .false.
+    params_inst%snw_rds_min = 54.526_r8
+    params_inst%xdrdt = 5._r8
+    params_inst%snw_rds_refrz = 1500._r8
+    params_inst%C2_liq_Brun89 = 4.22e-13_r8
+    params_inst%fresh_snw_rds_max = 400._r8
+    call read_tables()
+    allocate(this%atm2lnd_inst%forc_t_downscaled_col(c:c))
+    ! the top layer's diagnostics SnowAge_grain writes
+    allocate(this%column%temperature_inst%snot_top_col(c:c), &
+         this%column%temperature_inst%dTdz_top_col(c:c))
+  end subroutine setUp
+
+  subroutine tearDown(this)
+    class(TestSnowAlbedo), intent(inout) :: this
+    use_subgrid_fluxes = .true.
+    call free_tables()
+    call harness_column_teardown(this%column)
+  end subroutine tearDown
+
+  subroutine set_step(this, dtime)
+    class(TestSnowAlbedo), intent(inout) :: this
+    integer, intent(in) :: dtime
+    if (dtime /= this%dtime) then
+       call unittest_timemgr_teardown()
+       call unittest_timemgr_setup(dtime=dtime)
+       this%dtime = dtime
+    end if
+  end subroutine set_step
+
+  subroutine read_values(u, a)
+    integer, intent(in) :: u
+    real(r8), intent(out) :: a(*)
+    character(len=64) :: name
+    integer :: n
+    read(u, *) name, n
+    read(u, *) a(1:n)
+  end subroutine read_values
+
+  subroutine read_tables()
+    integer :: u, nb
+    nb = 5
+    allocate(flx_wgt_dir(nb), flx_wgt_dif(nb))
+    allocate(ss_alb_bc_hphil(nb), asm_prm_bc_hphil(nb), ext_cff_mss_bc_hphil(nb))
+    allocate(ss_alb_bc_hphob(nb), asm_prm_bc_hphob(nb), ext_cff_mss_bc_hphob(nb))
+    allocate(ss_alb_oc_hphil(nb), asm_prm_oc_hphil(nb), ext_cff_mss_oc_hphil(nb))
+    allocate(ss_alb_oc_hphob(nb), asm_prm_oc_hphob(nb), ext_cff_mss_oc_hphob(nb))
+    allocate(ss_alb_dst1(nb), asm_prm_dst1(nb), ext_cff_mss_dst1(nb))
+    allocate(ss_alb_dst2(nb), asm_prm_dst2(nb), ext_cff_mss_dst2(nb))
+    allocate(ss_alb_dst3(nb), asm_prm_dst3(nb), ext_cff_mss_dst3(nb))
+    allocate(ss_alb_dst4(nb), asm_prm_dst4(nb), ext_cff_mss_dst4(nb))
+    allocate(ss_alb_snw_drc(idx_Mie_snw_mx, nb), asm_prm_snw_drc(idx_Mie_snw_mx, nb), &
+         ext_cff_mss_snw_drc(idx_Mie_snw_mx, nb))
+    allocate(ss_alb_snw_dfs(idx_Mie_snw_mx, nb), asm_prm_snw_dfs(idx_Mie_snw_mx, nb), &
+         ext_cff_mss_snw_dfs(idx_Mie_snw_mx, nb))
+    allocate(snowage_tau(idx_rhos_max, idx_Tgrd_max, idx_T_max), &
+         snowage_kappa(idx_rhos_max, idx_Tgrd_max, idx_T_max), &
+         snowage_drdt0(idx_rhos_max, idx_Tgrd_max, idx_T_max))
+    ! clean snow: the aerosols' tables are not used
+    ss_alb_bc_hphil = 0._r8; asm_prm_bc_hphil = 0._r8; ext_cff_mss_bc_hphil = 0._r8
+    ss_alb_bc_hphob = 0._r8; asm_prm_bc_hphob = 0._r8; ext_cff_mss_bc_hphob = 0._r8
+    ss_alb_oc_hphil = 0._r8; asm_prm_oc_hphil = 0._r8; ext_cff_mss_oc_hphil = 0._r8
+    ss_alb_oc_hphob = 0._r8; asm_prm_oc_hphob = 0._r8; ext_cff_mss_oc_hphob = 0._r8
+    ss_alb_dst1 = 0._r8; asm_prm_dst1 = 0._r8; ext_cff_mss_dst1 = 0._r8
+    ss_alb_dst2 = 0._r8; asm_prm_dst2 = 0._r8; ext_cff_mss_dst2 = 0._r8
+    ss_alb_dst3 = 0._r8; asm_prm_dst3 = 0._r8; ext_cff_mss_dst3 = 0._r8
+    ss_alb_dst4 = 0._r8; asm_prm_dst4 = 0._r8; ext_cff_mss_dst4 = 0._r8
+    asm_prm_snw_drc = 0._r8; asm_prm_snw_dfs = 0._r8   ! spheres only
+    open(newunit=u, file=trim(harness_dir)//'/cases/snicar_tables.txt', status='old', &
+         action='read')
+    call read_values(u, flx_wgt_dir)
+    call read_values(u, flx_wgt_dif)
+    call read_values(u, ss_alb_snw_drc)
+    call read_values(u, ss_alb_snw_dfs)
+    call read_values(u, ext_cff_mss_snw_drc)
+    call read_values(u, ext_cff_mss_snw_dfs)
+    call read_values(u, snowage_tau)
+    call read_values(u, snowage_kappa)
+    call read_values(u, snowage_drdt0)
+    close(u)
+  end subroutine read_tables
+
+  subroutine free_tables()
+    deallocate(flx_wgt_dir, flx_wgt_dif)
+    deallocate(ss_alb_bc_hphil, asm_prm_bc_hphil, ext_cff_mss_bc_hphil)
+    deallocate(ss_alb_bc_hphob, asm_prm_bc_hphob, ext_cff_mss_bc_hphob)
+    deallocate(ss_alb_oc_hphil, asm_prm_oc_hphil, ext_cff_mss_oc_hphil)
+    deallocate(ss_alb_oc_hphob, asm_prm_oc_hphob, ext_cff_mss_oc_hphob)
+    deallocate(ss_alb_dst1, asm_prm_dst1, ext_cff_mss_dst1)
+    deallocate(ss_alb_dst2, asm_prm_dst2, ext_cff_mss_dst2)
+    deallocate(ss_alb_dst3, asm_prm_dst3, ext_cff_mss_dst3)
+    deallocate(ss_alb_dst4, asm_prm_dst4, ext_cff_mss_dst4)
+    deallocate(ss_alb_snw_drc, asm_prm_snw_drc, ext_cff_mss_snw_drc)
+    deallocate(ss_alb_snw_dfs, asm_prm_snw_dfs, ext_cff_mss_snw_dfs)
+    deallocate(snowage_tau, snowage_kappa, snowage_drdt0)
+  end subroutine free_tables
+
+  subroutine run_snicar(this, snl, coszen, flg_slr, liq, ice, total, rds, albsfc, albout, flx)
+    class(TestSnowAlbedo), intent(inout) :: this
+    integer, intent(in) :: snl, flg_slr
+    real(r8), intent(in) :: coszen, total
+    real(r8), intent(in), dimension(nsno) :: liq, ice
+    integer, intent(in) :: rds(nsno)
+    real(r8), intent(in) :: albsfc(numrad)
+    real(r8), intent(out) :: albout(numrad), flx(nsno+1, numrad)
+    real(r8) :: coszen_c(bounds%begc:bounds%endc), tot_c(bounds%begc:bounds%endc)
+    real(r8) :: liq_c(bounds%begc:bounds%endc, -nlevsno+1:0), ice_c(bounds%begc:bounds%endc, -nlevsno+1:0)
+    integer :: rds_c(bounds%begc:bounds%endc, -nlevsno+1:0)
+    real(r8) :: aer(bounds%begc:bounds%endc, -nlevsno+1:0, sno_nbr_aer)
+    real(r8) :: albsfc_c(bounds%begc:bounds%endc, numrad), albout_c(bounds%begc:bounds%endc, numrad)
+    real(r8) :: flx_c(bounds%begc:bounds%endc, -nlevsno+1:1, numrad)
+    integer :: c
+
+    c = this%column%c
+    col%snl(c) = snl
+    coszen_c(c) = coszen
+    tot_c(c) = total
+    liq_c(c,:) = liq
+    ice_c(c,:) = ice
+    rds_c(c,:) = rds
+    aer(:,:,:) = 0._r8
+    albsfc_c(c,:) = albsfc
+    call SNICAR_RT(bounds, 1, [c], coszen_c, flg_slr, liq_c, ice_c, tot_c, rds_c, aer, &
+         albsfc_c, albout_c, flx_c, this%column%water_inst%waterdiagnosticbulk_inst)
+    albout = albout_c(c,:)
+    flx = flx_c(c,:,:)
+  end subroutine run_snicar
+
+  @Test
+  subroutine drive_snow_snicar(this)
+    class(TestSnowAlbedo), intent(inout) :: this
+    integer :: snl, flg_slr
+    integer :: snw_rds(nsno)
+    real(r8) :: coszen, h2osno_total, albsfc(numrad), albout(numrad), flx(nsno+1, numrad)
+    real(r8), dimension(nsno) :: h2osoi_liq, h2osoi_ice
+    integer :: nin, nout, ios, i
+    logical :: found
+    namelist /case/ snl, flg_slr, coszen, h2osno_total, albsfc, h2osoi_liq, h2osoi_ice, &
+         snw_rds
+
+    call open_cases('snow_snicar', nin, found)
+    if (.not. found) return
+    call open_output('snow_snicar', nout)
+    this%column%water_inst%waterdiagnosticbulk_inst%frac_sno_eff_col(this%column%c) = 1._r8
+    i = 0
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%run_snicar(snl, coszen, flg_slr, h2osoi_liq, h2osoi_ice, h2osno_total, &
+            snw_rds, albsfc, albout, flx)
+       call begin_case(nout, i)
+       call put(nout, 'albout', albout)
+       call put(nout, 'flx_abs_vis', flx(:,1))
+       call put(nout, 'flx_abs_nir', flx(:,2))
+    end do
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_snicar
+
+  @Test
+  subroutine drive_snow_ground_albedo(this)
+    class(TestSnowAlbedo), intent(inout) :: this
+    integer :: snl, ib, i, j
+    integer :: snw_rds(nsno)
+    real(r8) :: coszen, h2osno_total, frac_sno, snow_depth, sabg, sabg_snl_sum
+    real(r8), dimension(numrad) :: albsod, albsoi, albsnd, albsni, albgrd, albgri, trd, tri
+    real(r8), dimension(nsno) :: h2osoi_liq, h2osoi_ice
+    real(r8) :: flx_absd_snw(nsno+1, numrad), flx_absi_snw(nsno+1, numrad)
+    real(r8), dimension(-nsno+1:1) :: flx_absdv, flx_absdn, flx_absiv, flx_absin, sabg_lyr
+    integer :: nin, nout, ios, k
+    logical :: found
+    namelist /case/ snl, coszen, h2osno_total, frac_sno, snow_depth, albsod, albsoi, &
+         h2osoi_liq, h2osoi_ice, snw_rds, trd, tri
+
+    call open_cases('snow_ground_albedo', nin, found)
+    if (.not. found) return
+    call open_output('snow_ground_albedo', nout)
+    this%column%water_inst%waterdiagnosticbulk_inst%frac_sno_eff_col(this%column%c) = 1._r8
+    k = 0
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       k = k + 1
+       ! SurfaceAlbedo: SNICAR with the diffuse soil albedo below the snow
+       call this%run_snicar(snl, coszen, 1, h2osoi_liq, h2osoi_ice, h2osno_total, snw_rds, &
+            albsoi, albsnd, flx_absd_snw)
+       call this%run_snicar(snl, coszen, 2, h2osoi_liq, h2osoi_ice, h2osno_total, snw_rds, &
+            albsoi, albsni, flx_absi_snw)
+       ! Copied from SurfaceAlbedoMod.F90::SurfaceAlbedo (coszen > 0; not use_subgrid_fluxes)
+       do ib = 1, numrad
+          albgrd(ib) = albsod(ib)*(1._r8-frac_sno) + albsnd(ib)*frac_sno
+          albgri(ib) = albsoi(ib)*(1._r8-frac_sno) + albsni(ib)*frac_sno
+          do i = -nlevsno+1,1,1
+             j = i + nsno
+             if (ib == 1) then
+                flx_absdv(i) = flx_absd_snw(j,ib)*frac_sno + &
+                     ((1.-frac_sno)*(1-albsod(ib))*(flx_absd_snw(j,ib)/(1.-albsnd(ib))))
+                flx_absiv(i) = flx_absi_snw(j,ib)*frac_sno + &
+                     ((1.-frac_sno)*(1-albsoi(ib))*(flx_absi_snw(j,ib)/(1.-albsni(ib))))
+             elseif (ib == 2) then
+                flx_absdn(i) = flx_absd_snw(j,ib)*frac_sno + &
+                     ((1.-frac_sno)*(1-albsod(ib))*(flx_absd_snw(j,ib)/(1.-albsnd(ib))))
+                flx_absin(i) = flx_absi_snw(j,ib)*frac_sno + &
+                     ((1.-frac_sno)*(1-albsoi(ib))*(flx_absi_snw(j,ib)/(1.-albsni(ib))))
+             endif
+          end do
+       end do
+       ! Copied from SurfaceRadiationMod.F90::SurfaceRadiation (not use_subgrid_fluxes:
+       ! sabg_snow = sabg), the ground's absorbed sunlight from the transmitted fluxes
+       sabg = 0._r8
+       do ib = 1, numrad
+          sabg = sabg + (trd(ib)*(1._r8-albgrd(ib)) + tri(ib)*(1._r8-albgri(ib)))
+       end do
+       sabg_snl_sum = 0._r8
+       if (snl == 0) then
+          sabg_lyr(:) = 0._r8
+          sabg_lyr(1) = sabg
+          sabg_snl_sum = sabg_lyr(1)
+       else
+          do i = -nlevsno+1,1,1
+             sabg_lyr(i) = flx_absdv(i)*trd(1) + flx_absdn(i)*trd(2) + &
+                  flx_absiv(i)*tri(1) + flx_absin(i)*tri(2)
+             if (i >= snl+1) then
+                sabg_snl_sum = sabg_snl_sum + sabg_lyr(i)
+             endif
+          enddo
+          if (abs(sabg_snl_sum-sabg) > 0.00001_r8) then
+             if (snl == -1) then
+                sabg_lyr(-nlevsno+1:-1) = 0._r8
+                sabg_lyr(0) = sabg*0.6_r8
+                sabg_lyr(1) = sabg*0.4_r8
+             else
+                sabg_lyr(:) = 0._r8
+                sabg_lyr(snl+1) = sabg*0.75_r8
+                sabg_lyr(snl+2) = sabg*0.25_r8
+             endif
+          endif
+          if (snow_depth < 0.10_r8) then
+             if (snl == -1) then
+                sabg_lyr(-nlevsno+1:-1) = 0._r8
+                sabg_lyr(0) = sabg
+                sabg_lyr(1) = 0._r8
+             else
+                sabg_lyr(:) = 0._r8
+                sabg_lyr(snl+1) = sabg*0.75_r8
+                sabg_lyr(snl+2) = sabg*0.25_r8
+             endif
+          endif
+       endif
+       call begin_case(nout, k)
+       call put(nout, 'albgrd', albgrd)
+       call put(nout, 'albgri', albgri)
+       call put(nout, 'albsnd', albsnd)
+       call put(nout, 'albsni', albsni)
+       call put(nout, 'flx_absdv', flx_absdv)
+       call put(nout, 'flx_absdn', flx_absdn)
+       call put(nout, 'flx_absiv', flx_absiv)
+       call put(nout, 'flx_absin', flx_absin)
+       call put(nout, 'sabg', sabg)
+       call put(nout, 'sabg_lyr', sabg_lyr)
+    end do
+    close(nin)
+    close(nout)
+    @assertTrue(k > 0)
+  end subroutine drive_snow_ground_albedo
+
+  @Test
+  subroutine drive_snow_grain_growth(this)
+    class(TestSnowAlbedo), intent(inout) :: this
+    integer :: snl, dtime
+    real(r8) :: frac_sno_eff, qflx_snow_grnd, forc_t, h2osno_no_layers, t_soil_top
+    real(r8), dimension(nsno) :: dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds, qflx_snofrz_lyr
+    integer :: nin, nout, ios, i, c, j, num_snowc, num_nosnowc
+    logical :: found
+    namelist /case/ snl, dtime, frac_sno_eff, qflx_snow_grnd, forc_t, h2osno_no_layers, &
+         t_soil_top, dz, h2osoi_ice, h2osoi_liq, t_soisno, snw_rds, qflx_snofrz_lyr
+
+    call open_cases('snow_grain_growth', nin, found)
+    if (.not. found) return
+    call open_output('snow_grain_growth', nout)
+    c = this%column%c
+    i = 0
+    associate(wsb => this%column%water_inst%waterstatebulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst, &
+         wfb => this%column%water_inst%waterfluxbulk_inst, &
+         temperature => this%column%temperature_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_step(dtime)
+       col%snl(c) = snl
+       col%dz(c,-nsno+1:0) = dz
+       wsb%h2osoi_ice_col(c,-nsno+1:0) = h2osoi_ice
+       wsb%h2osoi_liq_col(c,-nsno+1:0) = h2osoi_liq
+       temperature%t_soisno_col(c,-nsno+1:0) = t_soisno
+       temperature%t_soisno_col(c,1) = t_soil_top
+       wdb%snw_rds_col(c,-nsno+1:0) = snw_rds
+       wdb%frac_sno_eff_col(c) = frac_sno_eff
+       wfb%qflx_snow_grnd_col(c) = qflx_snow_grnd
+       wfb%qflx_snofrz_lyr_col(c,-nsno+1:0) = qflx_snofrz_lyr
+       wsb%h2osno_no_layers_col(c) = h2osno_no_layers
+       this%atm2lnd_inst%forc_t_downscaled_col(c) = forc_t
+       num_snowc = merge(1, 0, snl < 0)
+       num_nosnowc = 1 - num_snowc
+       call SnowAge_grain(bounds, num_snowc, [c], num_nosnowc, [c], wfb, wsb, wdb, &
+            temperature, this%atm2lnd_inst)
+       call begin_case(nout, i)
+       call put(nout, 'snw_rds', wdb%snw_rds_col(c,-nsno+1:0))
+    end do
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_grain_growth
+
+end module test_snow_albedo

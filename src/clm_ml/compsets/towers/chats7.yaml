@@ -16,6 +16,7 @@ CHATS7:
     # NLDAS2 grid), the cell at 38.44 N, 121.81 W
     max_saturated_fraction: 0.384  # FMAX
     slope: 0.073                   # SLOPE, degrees (at least 0.2 is used)
+    elevation_std: 4.72            # STD_ELEV, m (at least 10 is used; with the snowpack)
   patches:
   - pft: broadleaf_deciduous_temperate_tree
     weight: 1.0

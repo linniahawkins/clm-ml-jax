@@ -69,11 +69,32 @@ class SoilState(NamedTuple):
     excess_ice: Array  # (water_level,) kg m-2: ice beyond the pore space (CLM's excess ice)
 
 
+class SnowState(NamedTuple):
+    """The snowpack on the ground (model.yaml ``snow.pack: layers``; zeros and unchanged
+    otherwise). Up to 12 layers in slots from the ground up (``snow_level``); slots at and
+    above ``n_layers`` hold zeros (the grain radius is left, as CLM leaves it). The snow
+    lying on the ground without layers is ``SoilState.snow``."""
+
+    n_layers: Array  # () number of snow layers (a whole number, held as a float)
+    thickness: Array  # (snow_level,) m
+    ice: Array  # (snow_level,) kg m-2
+    liquid_water: Array  # (snow_level,) kg m-2
+    temperature: Array  # (snow_level,) K
+    grain_radius: Array  # (snow_level,) effective grain radius, um
+    depth: Array  # () snow depth, m
+    covered_fraction: Array  # () fraction of the ground covered by snow
+    integrated_snowfall: Array  # () snow fallen since the pack started (for the covered
+    #                              fraction's melt curve), mm
+    melt_since_snowfall: Array  # () melt since the last snowfall (for the roughness), m
+    drainage: Array  # () water that left the bottom of the pack in the step, mm s-1
+
+
 class State(NamedTuple):
     """The prognostic variables: everything one step passes to the next."""
 
     canopy: CanopyState
     soil: SoilState
+    snow: SnowState | None = None
 
 
 class Diagnostics(NamedTuple):
@@ -174,6 +195,29 @@ class Diagnostics(NamedTuple):
     excess_ice_soil: Array  # (soil_level,) excess ice at the end of the step, kg m-2
     exice_melt_soil: Array  # () melt of excess ice, mm s-1
     exice_subs_soil: Array  # () subsidence of the ground by that melt, m s-1
+    # The snowpack (snow.pack: layers; spval otherwise)
+    h2osno_total_snow: Array  # () snow water at the end of the step (layers and store), kg m-2
+    snow_depth_snow: Array  # () snow depth, m
+    frac_sno_snow: Array  # () fraction of the ground covered by snow
+    snl_snow: Array  # () number of snow layers
+    albgrd_snow: Array  # (band,) direct-beam albedo of the ground with snow
+    albgri_snow: Array  # (band,) diffuse albedo of the ground with snow
+    albsnd_snow: Array  # (band,) direct-beam albedo of the snow
+    albsni_snow: Array  # (band,) diffuse albedo of the snow
+    qflx_snomelt_snow: Array  # () snow melt (layers and store), mm s-1
+    qflx_snofrz_snow: Array  # () refreezing in the snow layers, mm s-1
+    qflx_snow_drain_snow: Array  # () water leaving the snow for the soil, mm s-1
+    qflx_sub_snow: Array  # () sublimation less frost of the top snow layer, mm s-1
+    qflx_evap_unmet_snow: Array  # () vapour flux the top layer could not give, mm s-1
+    qflx_snwcp_snow: Array  # () capping: snow water above 10 000 mm removed, mm s-1
+    z0mg_snow: Array  # () roughness length of the ground, m
+    elai_snow: Array  # () leaf area above the snow, m2 m-2
+    esai_snow: Array  # () stem area above the snow, m2 m-2
+    t_snow_snow: Array  # (snow_level,) snow layer temperature (0 above the top), K
+    dz_snow_snow: Array  # (snow_level,) snow layer thickness, m
+    ice_snow_snow: Array  # (snow_level,) snow layer ice, kg m-2
+    liq_snow_snow: Array  # (snow_level,) snow layer liquid water, kg m-2
+    rds_snow_snow: Array  # (snow_level,) snow layer effective grain radius, um
     # Profiles
     wind_profile: Array  # (layer,) wind speed, m s-1
     shair_profile: Array  # (layer,) air sensible heat flux, W m-2

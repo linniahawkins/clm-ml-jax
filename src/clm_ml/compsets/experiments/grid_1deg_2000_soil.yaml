@@ -33,8 +33,8 @@ run:
       variables: [latent_heat_flux, sensible_heat_flux, net_radiation, gpp, ground_heat_flux,
                   canopy_top_air_temperature, leaf_area_index, soil_water_stress,
                   soil_water_content, soil_liquid_water, soil_ice, ground_evaporation,
-                  surface_runoff, drainage, water_table_depth, surface_water, snow_on_ground,
-                  frost_table_depth, soil_water_balance_error]
+                  surface_runoff, drainage, water_table_depth, surface_water, snow_water,
+                  snow_depth, snow_cover_fraction, frost_table_depth, soil_water_balance_error]
       level: [patch, gridcell]
       file_per: month
 domain:

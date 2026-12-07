@@ -34,7 +34,8 @@ What the loader takes from the surface data:
   ``ORGANIC`` of every surface-data layer, mapped to the soil levels as CLM maps them
   (``grid.soil_texture: layers``, the default; :func:`clm_ml.setup.soil.texture_profile`),
   or the top layer for every level (``top_layer``); ``SOIL_COLOR``; ``zbedrock``; for
-  predicted soil water ``FMAX`` (the largest saturated fraction) and ``SLOPE`` (degrees).
+  predicted soil water ``FMAX`` (the largest saturated fraction) and ``SLOPE`` (degrees);
+  for the snowpack ``STD_ELEV`` (m).
   Organic matter is capped at CLM-ml's ``organic_max`` (130 kg m-3): CLM caps the organic
   fraction at 1 (``om_frac = min(organic / organic_max, 1)``), CLM-ml's setup formula has
   no cap (its towers never exceed it), and some peat soils of the surface data reach
@@ -277,6 +278,7 @@ def load_grid_domain(
             return np.ma.filled(ds.variables[name][:], np.nan)[rows, cols].astype(float)
 
         fmax, slope = surface("FMAX"), surface("SLOPE")
+        std_elev = surface("STD_ELEV")
 
     cell_area = area[:, rows, cols]  # (16, ng)
     frac = cell_area / cell_area.sum(axis=0, keepdims=True)
@@ -343,6 +345,7 @@ def load_grid_domain(
         bedrock_depth=zbed[g_of],
         max_saturated_fraction=fmax[g_of],
         slope=slope[g_of],
+        elevation_std=std_elev[g_of],
         sand_percent_layers=None if layers is None else layers[0][g_of],
         clay_percent_layers=None if layers is None else layers[1][g_of],
         organic_matter_layers=None if layers is None else layers[2][g_of],

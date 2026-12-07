@@ -24,7 +24,7 @@ from jax.extend.core import Literal
 
 from clm_ml.processes.constants import grav, mmh2o, rgas
 from clm_ml.processes.layers import pad_with_top
-from clm_ml.processes.water_vapor import lat_vap
+from clm_ml.processes.water_vapor import lat_vap, sat_vap
 from clm_ml.state import PatchLayers
 
 # ---------------------------------------------------------------------------
@@ -119,6 +119,9 @@ class SubstepFluxes(NamedTuple):
     # sub-step's own latent heat (Fortran multiplies the averaged water vapor flux by the last
     # sub-step's LatVap(tref), which differs when tref crosses freezing within the step)
     lhtop: Array  # () W/m2 (_canopy)
+    #: the ground's vapour flux times its own latent heat less the air's, W/m2: added to
+    #: ``lhtop`` after averaging (0 with CLM-ml v2's latent heat; not in CLM-ml v2)
+    lhtop_ground: Array
     shair: Array  # (layer,) air sensible heat flux, W/m2 (_profile)
     etair: Array  # (layer,) air water vapor flux, mol H2O/m2/s (_profile)
     stair: Array  # (layer,) air storage heat flux, W/m2 (_profile)
@@ -147,6 +150,16 @@ def canopy_top_latent_heat(layers: PatchLayers, etair: Array, tref: Array) -> Ar
     """The sub-step's latent heat flux at the canopy top (top layer in use), W/m2: the
     ``lhtop`` entry of :class:`SubstepFluxes` (not in CLM-ml v2)."""
     return jnp.take(etair, layers.n_layers - 1, axis=0) * lat_vap(tref)
+
+
+def ground_latent_heat_correction(etsoi, tref, lam_ground=None) -> Array:
+    """With the ground's own latent heat ``lam_ground`` (J/mol), the ground's vapour flux
+    ``etsoi`` (mol m⁻² s⁻¹) counts with it in the canopy-top latent heat, as CLM counts the
+    ground's latent heat in its total: the difference from the air's latent heat (W/m2; 0
+    without ``lam_ground``). Not in CLM-ml v2."""
+    if lam_ground is None:
+        return jnp.zeros_like(etsoi)
+    return etsoi * (lam_ground - lat_vap(tref))
 
 
 def zero_sums(fluxes: SubstepFluxes) -> SubstepFluxes:
@@ -351,7 +364,9 @@ def canopy_totals(
     else:
         shflx = jnp.take(means.shair, layers.n_layers - 1, axis=0)
         etflx = jnp.take(means.etair, layers.n_layers - 1, axis=0)
-        lhflx = means.lhtop
+        # the ground's own latent heat added after averaging: without it the value is
+        # exactly the average of the canopy-top flux
+        lhflx = jnp.where(means.lhtop_ground == 0.0, means.lhtop, means.lhtop + means.lhtop_ground)
 
     # Air heat storage
     stflx_air = jnp.sum(jnp.where(layers.in_use, pad(means.stair), 0.0))
@@ -568,6 +583,15 @@ class SubstepInputs(NamedTuple):
     cpleaf: Array  # (layer,) leaf heat capacity (cpleaf_profile)
     lsc: Array  # (layer,) leaf-specific conductance (lsc_profile)
     psis: Array  # () soil water potential, MPa (psis_soil)
+    #: latent heat of the ground's vapour flux, J/mol (None: that of the air, CLM-ml v2's)
+    lam_ground: Array | None = None
+    #: emissivity of the ground (None: CLM-ml v2's 0.96)
+    emg_ground: Array | None = None
+    #: roughness length of the ground, m (None: CLM-ml v2's 0.01)
+    z0mg_ground: Array | None = None
+    #: the ground is a snow layer (None: never), where vapour moving toward it meets no soil
+    #: resistance (CLM's dew and frost)
+    snow_ground: Array | None = None
 
 
 #: Fields of :class:`Substep` by kind (their CLM-ml v2 ``mlcanopy_type`` names; the kind gives the
@@ -770,7 +794,7 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         tables,
         sparse_canopy=opt.sparse_canopy, ground_conductance=opt.ground_conductance,
         table_search=opt.table_search, unroll=opt.unroll_loops,
-        zeta_max_stable=params.zeta_max_stable, obu=obu,
+        zeta_max_stable=params.zeta_max_stable, obu=obu, z0mg_ground=x.z0mg_ground,
     )  # fmt: skip
     c = c._replace(
         obu_canopy=t.obu,
@@ -834,6 +858,14 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         btran_soil=jnp.ones_like(c.btran_soil),
     )
 
+    # Over snow, vapour moving toward the ground (frost, dew) meets no soil resistance, as in
+    # CLM (the direction from the sub-step's start). Not in CLM-ml v2, which applies it both
+    # ways.
+    soilres = x.soilres
+    if x.snow_ground is not None:
+        toward_ground = x.rhg * sat_vap(c.tg_bef_soil)[0] < c.eair_bef_profile[0]
+        soilres = jnp.where(x.snow_ground & toward_ground, 0.0, x.soilres)
+
     # Flux-profile solution — Fortran FluxProfileSolution (implicit; layers in use)
     fp = flux_profile.implicit(
         flux_profile.Canopy(
@@ -842,8 +874,8 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
             c.gs_leaf, c.rnleaf_leaf, c.tleaf_bef_leaf,
         ),
         flux_profile.Ground(
-            c.tg_bef_soil, x.rhg, c.rnsoi_soil, x.soilres, x.soil_t, x.soil_dz, x.soil_tk,
-            c.gac0_soil,
+            c.tg_bef_soil, x.rhg, c.rnsoi_soil, soilres, x.soil_t, x.soil_dz, x.soil_tk,
+            c.gac0_soil, x.lam_ground,
         ),
         flux_profile.Reference(
             c.pref_forcing, c.rhomol_forcing, c.cpair_forcing, c.tref_forcing,
@@ -919,6 +951,7 @@ def _fluxes_stabilized_obukhov(opt: SubstepOptions, c3: bool):
             x.layers, c.tair_profile, c.eair_profile, c.pref_forcing, x.ztop, x.lai, x.sai,
             x.zref, c.uref_forcing, c.thref_forcing, c.thvref_forcing, c.qref_forcing,
             c.rhomol_forcing, params.zeta_max_stable,
+            *(() if x.z0mg_ground is None else (x.z0mg_ground,)),
         )  # fmt: skip
         return turbulence.ObuInputs(*(jnp.asarray(v, dtype=float) for v in inp))
 
@@ -1005,7 +1038,7 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
     # Longwave radiation — Fortran LongwaveRadiation (layers and levels up to the canopy top)
     lw = longwave.norman(
         c.tleaf_leaf, c.fracsun_profile, c.td_profile, x.dpai, c.lwsky_forcing, c.tg_soil,
-        lay, params.leaf_emissivity, opt.unroll_loops,
+        lay, params.leaf_emissivity, opt.unroll_loops, x.emg_ground,
     )  # fmt: skip
     errors = _record(errors, LONGWAVE, lw.error)
     upto_top = jnp.arange(lay.dz.shape[0] + 1) <= lay.n_within  # levels 0..ntop
@@ -1081,8 +1114,9 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
     return c._replace(**updates)
 
 
-def substep_fluxes(c: Substep, layers: PatchLayers) -> SubstepFluxes:
-    """The values of a sub-step that the step averages."""
+def substep_fluxes(c: Substep, layers: PatchLayers, lam_ground=None) -> SubstepFluxes:
+    """The values of a sub-step that the step averages (``lam_ground``: the ground's latent
+    heat, J/mol, or None)."""
     names = {
         "ustar": "ustar_canopy", "beta": "beta_canopy", "obu": "obu_canopy",
         "z0m": "z0m_canopy", "zdisp": "zdisp_canopy", "lwup": "lwup_canopy",
@@ -1096,6 +1130,8 @@ def substep_fluxes(c: Substep, layers: PatchLayers) -> SubstepFluxes:
     for name in SubstepFluxes._fields:
         if name == "lhtop":
             values[name] = canopy_top_latent_heat(layers, c.etair_profile, c.tref_forcing)
+        elif name == "lhtop_ground":
+            values[name] = ground_latent_heat_correction(c.etsoi_soil, c.tref_forcing, lam_ground)
         else:
             field = names.get(name) or next(
                 f for f in (name + "_profile", name + "_leaf") if f in Substep._fields
@@ -1140,4 +1176,4 @@ def substep(
         c,
         jnp.arange(1, n_stages(options.integrator) + 1),
     )
-    return c, accumulate(sums, substep_fluxes(c, inputs.layers))
+    return c, accumulate(sums, substep_fluxes(c, inputs.layers, inputs.lam_ground))

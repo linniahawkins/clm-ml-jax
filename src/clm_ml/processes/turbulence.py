@@ -363,6 +363,8 @@ class ObuInputs(NamedTuple):
     #: largest (zref - zdisp)/obu in stable conditions (the PFT's ``zeta_max_stable``);
     #: NO_ZETA_LIMIT: none, as Fortran
     zeta_max: Array = NO_ZETA_LIMIT
+    #: roughness length of the ground, m (CLM-ml v2's; over snow, Meier et al. 2022)
+    z0mg: Array = z0mg
 
 
 class ObuTerms(NamedTuple):
@@ -402,7 +404,7 @@ def obukhov_terms(
         jnp.minimum(obu_val, inp.Lc / LcL_min),
     )
     # Neutral beta
-    z0mg_safe = jnp.maximum(z0mg, eps)
+    z0mg_safe = jnp.maximum(inp.z0mg, eps)
     c1_n = (vkc / jnp.log((inp.ztop + z0mg_safe) / z0mg_safe)) ** 2
     beta_neutral = jnp.minimum(
         jnp.sqrt(c1_n + cr * (inp.lai + inp.sai)), jnp.asarray(beta_neutral_max)
@@ -620,6 +622,7 @@ def aerodynamic_conductance(
     tables: RSLTables,
     ground_conductance: str,
     table_search: str = "loop",
+    z0mg=z0mg,
 ) -> Conductances:
     """Aerodynamic conductances of every layer slot: above the canopy from the RSL profile
     (the top layer to ``zref``), within it from the exponential profile, its top layer the
@@ -723,7 +726,7 @@ class Turbulence(NamedTuple):
 
 def obukhov_inputs(
     layers: PatchLayers, tair, eair, pref, ztop, lai, sai, zref, uref, thref, thvref, qref,
-    rhomol, zeta_max_stable=NO_ZETA_LIMIT,
+    rhomol, zeta_max_stable=NO_ZETA_LIMIT, z0mg=z0mg,
 ) -> ObuInputs:  # fmt: skip
     """What the Obukhov length is solved from (the arguments of :func:`harman_finnigan`):
     the canopy density length scale and the canopy-top air of ``tair`` and ``eair``.
@@ -738,7 +741,20 @@ def obukhov_inputs(
     qaf = mmh2o / mmdry * eair_top / (pref - (1.0 - mmh2o / mmdry) * eair_top)
 
     return ObuInputs(
-        Lc, ztop, lai, sai, zref, uref, thref, thvref, qref, rhomol, taf, qaf, zeta_max_stable
+        Lc,
+        ztop,
+        lai,
+        sai,
+        zref,
+        uref,
+        thref,
+        thvref,
+        qref,
+        rhomol,
+        taf,
+        qaf,
+        zeta_max_stable,
+        z0mg,
     )
 
 
@@ -764,6 +780,7 @@ def harman_finnigan(
     unroll: bool = False,
     zeta_max_stable=NO_ZETA_LIMIT,
     obu=None,
+    z0mg_ground=None,
 ) -> Turbulence:
     """Canopy turbulence from the roughness sublayer theory of Harman and Finnigan (2008):
     the canopy-top air (from the layer air temperature ``tair`` and vapour pressure ``eair``,
@@ -775,7 +792,9 @@ def harman_finnigan(
     ``zeta_max_stable``: the PFT's largest stability at the reference height in stable
     conditions (not in CLM-ml v2; the default is no limit, as Fortran). ``obu``: an Obukhov
     length (m) to use instead of solving it (the stabilized derivative rule of
-    ``numerics.obukhov_derivative`` evaluates the turbulence along it).
+    ``numerics.obukhov_derivative`` evaluates the turbulence along it). ``z0mg_ground``:
+    the ground's roughness length (m), or None for CLM-ml v2's (not in CLM-ml v2: Meier et
+    al. 2022 over snow).
 
     Fortran reference: MLCanopyTurbulenceMod.F90::HF2008 (Bonan et al. 2018).
     Reads: ``tair_profile``, ``eair_profile``, ``pref_forcing``, ``ztop_canopy``,
@@ -786,9 +805,10 @@ def harman_finnigan(
     ``z0m_canopy``, ``uaf_canopy``, ``wind_profile``, ``mflx_profile``, ``gac_profile``,
     ``gac0_soil``, ``kc_eddy_profile``.
     """
+    z0mg_g = z0mg if z0mg_ground is None else z0mg_ground
     inp = obukhov_inputs(
         layers, tair, eair, pref, ztop, lai, sai, zref, uref, thref, thvref, qref, rhomol,
-        zeta_max_stable,
+        zeta_max_stable, z0mg_g,
     )  # fmt: skip
     Lc, taf, qaf = inp.Lc, inp.taf, inp.qaf
     if obu is None:
@@ -818,7 +838,7 @@ def harman_finnigan(
 
     g = aerodynamic_conductance(
         layers, ztop, t.zdisp, t.obu, t.beta, t.PrSc, t.ustar, rhomol, zref, wind[0],
-        lm_over_beta, tables, ground_conductance, table_search,
+        lm_over_beta, tables, ground_conductance, table_search, z0mg_g,
     )  # fmt: skip
     return Turbulence(
         Lc=Lc, taf=taf, qaf=qaf, obu=t.obu, beta=t.beta, zdisp=t.zdisp, PrSc=t.PrSc,
