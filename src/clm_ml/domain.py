@@ -103,6 +103,13 @@ class SoilSpec:
         "gridcell; at least 0.2 is used, as in CLM): drainage and ponding. Only used, and "
         "then required, with predicted soil water.",
     )
+    elevation_std: Optional[float] = option(
+        None,
+        "Standard deviation of the elevation in metres (STD_ELEV of a CLM surface dataset "
+        "at the tower's gridcell): how gradually the snow-covered fraction falls during melt "
+        "(Swenson and Lawrence 2012; at least 10 m is used, as in CLM). Only used, and then "
+        "required, with CLM's snowpack (model.yaml snow.pack: layers).",
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -118,7 +125,9 @@ class PatchSpec:
     """One patch: one PFT's canopy on the tower's gridcell."""
 
     pft: str = option(doc="Plant functional type (a name from params.yaml, e.g. "
-                      "broadleaf_deciduous_temperate_tree).")  # fmt: skip
+                      "broadleaf_deciduous_temperate_tree), or not_vegetated: bare ground "
+                      "(CLM's bare-soil patch, PFT 0), whose canopy settings are not "
+                      "used.")  # fmt: skip
     weight: float = option(1.0, "Fraction of the gridcell; the weights of a tower sum to 1.")
     canopy_height: Union[Literal["pft_default"], float] = option(
         "pft_default",
@@ -126,8 +135,8 @@ class PatchSpec:
         "broadleaf trees, 0.5 m shrubs and grasses).",
         "tower_canht; htop_pft",
     )
-    root_biomass: Optional[float] = option(None, "Fine root biomass (g m-2).", "tower_root",
-                                           required=True)  # fmt: skip
+    root_biomass: Optional[float] = option(None, "Fine root biomass (g m-2); required for a "
+                                           "vegetated patch.", "tower_root")  # fmt: skip
     area_profiles: Union[Literal["pft_default"], AreaProfiles] = option(
         "pft_default",
         "Leaf and stem area profiles: pft_default, or {leaf_beta: [p, q], stem_beta: [p, q]} "
@@ -189,8 +198,9 @@ def check_towers(towers: dict[str, TowerSpec], source: str) -> None:
             counts = patch.canopy_layers
             if isinstance(counts, LayerCounts) and (counts.within < 1 or counts.above < 1):
                 raise ConfigError(f"{where}.canopy_layers: within and above must be >= 1")
-            if patch.root_biomass <= 0:
-                raise ConfigError(f"{where}.root_biomass: must be positive")
+            if patch.pft != "not_vegetated" and (patch.root_biomass is None
+                                                 or patch.root_biomass <= 0):  # fmt: skip
+                raise ConfigError(f"{where}.root_biomass: must be given and positive")
         soil, where = tower.soil, f"{source}: towers.{name}.soil"
         fmax, slope = soil.max_saturated_fraction, soil.slope
         if fmax is not None and not 0.0 <= fmax <= 1.0:
@@ -251,11 +261,13 @@ class Gridcells:
     # Grid domains on a regular latitude-longitude grid: the gridcell output's map
     latlon: Optional[LatLonMap] = None
     # Grid domains: written with the gridcell output, for totals. Area (km2)
-    # and land fraction as CLM's history (land_mask file); the fraction of the land covered
-    # by PFTs 1-16 in the surface data, which the patches represent
+    # and land fraction as CLM's history (land_mask file); the fractions of the land covered
+    # by PFTs 1-16 and by bare ground (PFT 0) in the surface data, which the patches
+    # represent together (CLM's soil and crop land units)
     area: Optional[np.ndarray] = None  # (ng,) km2
     land_fraction: Optional[np.ndarray] = None  # (ng,)
     vegetated_fraction: Optional[np.ndarray] = None  # (ng,)
+    bare_fraction: Optional[np.ndarray] = None  # (ng,)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -294,6 +306,9 @@ class SoilColumns:
     # (CLM FMAX) and the topographic slope in degrees (CLM SLOPE)
     max_saturated_fraction: Optional[np.ndarray] = None
     slope: Optional[np.ndarray] = None
+    # for the snowpack ((nc,); NaN: not given): the standard deviation of elevation, m
+    # (CLM STD_ELEV)
+    elevation_std: Optional[np.ndarray] = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -387,7 +402,7 @@ class Domain:
             pft_index=np.array([PFT_NAMES.index(p.pft) for _, p, _ in p_rows]),
             weight=np.array([w for _, _, w in p_rows]),
             canopy_height=np.array([nan(p.canopy_height) for _, p, _ in p_rows]),
-            root_biomass=np.array([float(p.root_biomass) for _, p, _ in p_rows]),
+            root_biomass=np.array([nan(p.root_biomass) for _, p, _ in p_rows]),
             leaf_area_profile_beta=np.array([profile(p, "leaf_beta") for _, p, _ in p_rows]),
             stem_area_profile_beta=np.array([profile(p, "stem_beta") for _, p, _ in p_rows]),
             n_layers_within=np.array([counts(p, "within") for _, p, _ in p_rows]),
@@ -405,10 +420,12 @@ class Domain:
             organic_matter_layers=layers("organic_matter"),
             max_saturated_fraction=np.array([nan(s.max_saturated_fraction) for s in c_rows]),
             slope=np.array([nan(s.slope) for s in c_rows]),
+            elevation_std=np.array([nan(s.elevation_std) for s in c_rows]),
         )
         domain = cls(gridcells, patches, columns, {n: available[n] for n in names})
 
-        missing_params = params.missing_for(sorted(set(patches.pft_index.tolist())))
+        # bare ground (PFT 0) has no canopy parameters
+        missing_params = params.missing_for(sorted(set(patches.pft_index.tolist()) - {0}))
         if missing_params:
             raise ConfigError(f"params: no value for {missing_params[:5]} (used by the domain)")
         for i, n in enumerate(domain.layer_counts(config)):
@@ -444,7 +461,9 @@ class Domain:
             zref = 30.0 if np.isnan(zref) else zref  # default height for tower_ht = -999
             if np.isnan(htop) or htop <= 0.0:
                 htop = default_canopy_height(int(self.patches.pft_index[i]))
-            if self.patches.n_layers_within[i] > 0:
+            if self.patches.pft_index[i] == 0:
+                out.append((2, "bare ground's placeholder layer grid"))
+            elif self.patches.n_layers_within[i] > 0:
                 n = int(self.patches.n_layers_within[i] + self.patches.n_layers_above[i])
                 out.append((n, "the patch's own canopy_layers"))
             elif isinstance(c.layer_counts, LayerCounts):

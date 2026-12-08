@@ -62,7 +62,8 @@ def _experiment(
         workdir,
         namelist=ROOT / "data" / "namelists" / "nl.CHATS7.1day",
         run=run,
-        model={"soil": {"water": "predicted", **(soil or {})}},
+        # snow as the store (the snowpack, the default, has test_snowpack.py)
+        model={"soil": {"water": "predicted", **(soil or {})}, "snow": {"pack": "store"}},
         domain=lambda data: data["towers"]["CHATS7"]["soil"].update(surface),
     )
     return load_experiment(workdir)
@@ -190,6 +191,7 @@ def test_grid_run_with_predicted_soil_water(tmp_path):
     def model(d):
         d["numerics"].update(on_patch_error="stop", max_failed_patch_fraction=0.01)
         d["soil"]["water"] = "predicted"
+        d["snow"]["pack"] = "store"  # the snowpack has test_snowpack.py
 
     folder = make_experiment(
         tmp_path / "grid", compset="grid_1deg_2000", run=run, model=model,
@@ -198,24 +200,30 @@ def test_grid_run_with_predicted_soil_water(tmp_path):
     )  # fmt: skip
     experiment = load_experiment(folder)
     columns = experiment.domain.columns
-    assert experiment.domain.n_patches == 11
+    assert experiment.domain.n_patches == 13  # 11 vegetated, 2 bare ground
     assert np.all((columns.max_saturated_fraction > 0.3) & (columns.max_saturated_fraction < 0.5))
     assert np.all((columns.slope > 0.1) & (columns.slope < 0.3))  # degrees: flat country
 
     out = experiment.execute(write=False, quiet=True)["step"].data
     for name in VARIABLES:
-        assert out[name].shape[:2] == (96, 11), name
+        assert out[name].shape[:2] == (96, 13), name
         assert np.all(np.isfinite(out[name])), name
     assert np.max(np.abs(out["soil_water_balance_error"])) < 1e-9
     stored = out["soil_liquid_water"].sum(axis=2) + out["surface_water"]
     net = out["infiltration"] - out["root_water_uptake"] - out["drainage"]
     np.testing.assert_allclose(np.diff(stored, axis=0), net[:-1] * 1800.0, rtol=0, atol=1e-9)
 
-    # rain on the second day: less reaches the ground under denser canopies, part of it
-    # runs off the saturated fraction, the rest infiltrates
+    # rain on the second day: less reaches the ground under denser canopies (bare ground has
+    # none: all of it), part of it runs off the saturated fraction, the rest infiltrates
     rain = out["ground_water_input"].sum(axis=0) * 1800.0  # mm
     runoff = out["surface_runoff"].sum(axis=0) * 1800.0
-    assert np.all((rain > 0.3) & (rain < 4.0)) and np.ptp(rain[:6]) > 0.1
+    patches = experiment.domain.patches
+    bare, cell = patches.pft_index == 0, patches.gridcell_index
+    assert bare.sum() == 2
+    first = (cell == 0) & ~bare
+    assert np.all((rain[~bare] > 0.3) & (rain[~bare] < 4.0)) and np.ptp(rain[first]) > 0.1
+    for b in np.flatnonzero(bare):
+        assert rain[b] >= rain[(cell == cell[b]) & ~bare].max()
     assert np.all((runoff > 0.05 * rain) & (runoff < 0.15 * rain))
     assert np.all((out["saturated_fraction"] > 0.05) & (out["saturated_fraction"] < 0.15))
     assert np.all((out["water_table_depth"] > 4.0) & (out["water_table_depth"] < 8.0))

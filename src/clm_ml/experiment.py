@@ -659,6 +659,20 @@ def _check_towers_run(exp: Experiment, source: str, model_step: int) -> None:
         for key, text in files.items():
             if not exp.path(text, tower).exists():
                 raise ConfigError(f"{source}: {key}: file not found: {exp.path(text, tower)}")
+        if exp.config.snowpack and forcing.vegetation.source == "clm_history":
+            # the snowpack buries the canopy itself: CLM's total leaf and stem area
+            from clm_ml.io import netcdf
+
+            path = exp.path(forcing.clm_history.file, tower)
+            with netcdf.dataset(path) as ds:
+                missing = [n for n in ("TLAI", "TSAI") if n not in ds.variables]
+            if missing:
+                raise ConfigError(
+                    f"{source}: forcing.clm_history.file {path} has no {', '.join(missing)}: "
+                    "with CLM's snowpack (model.yaml snow.pack: layers, the default with "
+                    "predicted soil water that freezes) the run reads CLM's total leaf and "
+                    "stem area; give a history with TLAI and TSAI, or set snow.pack: store"
+                )
     met = {tuple(exp.files(forcing.meteorology.files, t)) for t in domain.gridcells.names}
     if run_file.execution.devices > 1 and len(met) > 1:
         # the device layout's padding slots can make a gridcell read another tower's forcing;
@@ -800,6 +814,8 @@ def write_experiment(
                 generated,
             ],
             params.hydrology,
+            params.snow,
+            params.bare_ground,
         ),
     }
     folder.mkdir(parents=True, exist_ok=True)
@@ -1043,6 +1059,12 @@ def upgrade_experiment(folder: Path | str) -> list[str]:
         added = _missing(obj, recipe[key], kind)
         if added:
             report.append(f"{FILES[key]}: added at their defaults: {', '.join(added)}")
+        if key == "model" and {"snow", "snow.pack"} & set(added) and config.snowpack:
+            report.append(
+                "model.yaml: snow.pack: layers (the default): this experiment's predicted soil "
+                "water freezes, so its snow now forms CLM's snowpack (before: a store of water "
+                "on the ground). Set snow.pack: store to keep the earlier behaviour."
+            )
     backup = folder / ".previous"
     backup.mkdir(exist_ok=True)
     for name in previous:

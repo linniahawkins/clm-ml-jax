@@ -63,9 +63,18 @@ towers:
       # default: null.
       slope: 0.073
 
+      # Standard deviation of the elevation in metres (STD_ELEV of a CLM surface dataset at the
+      # tower's gridcell): how gradually the snow-covered fraction falls during melt (Swenson and
+      # Lawrence 2012; at least 10 m is used, as in CLM). Only used, and then required, with CLM's
+      # snowpack (model.yaml snow.pack: layers).
+      # default: null.
+      elevation_std: 4.72
+
     # The patches on the tower's gridcell.
     patches:
-    # Plant functional type (a name from params.yaml, e.g. broadleaf_deciduous_temperate_tree).
+    # Plant functional type (a name from params.yaml, e.g. broadleaf_deciduous_temperate_tree),
+    # or not_vegetated: bare ground (CLM's bare-soil patch, PFT 0), whose canopy settings are
+    # not used.
     # REQUIRED.
     - pft: broadleaf_deciduous_temperate_tree
 
@@ -78,8 +87,8 @@ towers:
       # Fortran: tower_canht; htop_pft; default: pft_default.
       canopy_height: 10.0
 
-      # Fine root biomass (g m-2).
-      # Fortran: tower_root; REQUIRED.
+      # Fine root biomass (g m-2); required for a vegetated patch.
+      # Fortran: tower_root; default: null.
       root_biomass: 500.0
 
       # Leaf and stem area profiles: pft_default, or {leaf_beta: [p, q], stem_beta: [p, q]} (both,

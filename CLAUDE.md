@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 182.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 223.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -106,9 +106,40 @@ Guidance for Claude (and other contributors) working in this repository.
   out; kept as CLM, decision 180). Left open: O97 (which CLM restart for the globe; left on
   scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
   diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
-  (`git show 14567ad:docs/design/soil_completion_plan.md`); `docs/design/snow_plan.md` is Phase 14 (CLM's snowpack), not
-  started. A colleague's JAX port of CLM5.0 (`gentine/cesm-jax`) is a reference and
-  cross-check for Phase 14, not imported code.
+  (`git show 14567ad:docs/design/soil_completion_plan.md`).
+- **Phase 14, CLM's snowpack** (closed 2026-12-05 on branch `phase14/snow`, not yet merged;
+  decisions 182-204; plan `docs/design/snow_plan.md`): `model.yaml` `snow.pack: layers`, the
+  default with predicted soil water that freezes (decision 203): up to 12 layers, compaction,
+  water, heat solved with the soil, SNICAR-AD (clean snow), grain growth, covered fraction,
+  burial, Meier's roughness; each routine equal to CTSM 5.4's Fortran (golden tests
+  `tests/fortran_validation/test_golden_snow_*.py`); one ground surface (no `use_subgrid_fluxes`). Tower runs with it read
+  `TLAI`/`TSAI` from the CLM history (`store` otherwise). Where CLM5.0 and 5.4 agree,
+  functions of a colleague's JAX port (`gentine/cesm-jax`, permission given) were adapted.
+  Cost 1.05x. Coupled runs (decision 200): US-UMB with CRUJRA (decision 198; experiment
+  folders in `/glade/work/linnia/phase14_us_umb/`), US-MMS (`/glade/work/linnia/phase14_us_mms/`),
+  the 1° globe January-April. Under a leafless canopy the snow lasts 1-3 weeks longer than
+  CLM's: CLM-ml v2's weak ground exchange, kept (decisions 199, 201). Left open: O102
+  (observed snow at US-UMB), O103 (grid runs start without snow), O104 (GPU shortwave
+  balance under a buried canopy), O99, O100.
+- **Phase 15, bare ground** (closed 2026-12-08 on branch `phase15/bare_ground`, from
+  `phase14/snow`, not yet merged; decisions 208-222; plan `docs/design/bare_ground_plan.md`):
+  CTSM 5.4's bare-ground fluxes for the bare-soil patch (PFT 0), `bare_step.py`, a third
+  group of patches beside C3 and C4 (`driver.GROUPS`); CLM's Monin-Obukhov theory
+  (`processes/friction_velocity.py`) and `BareGroundFluxes` (`processes/bare_ground.py`),
+  each equal to CLM's Fortran (harness drivers `test_friction_velocity.pf`,
+  `test_bare_ground.pf`); CLM-ml's heat solve with CLM's linearized surface balance
+  (`soil_temperature(dhsdt=...)`); one flux solve per step; the step's snowfall formed before
+  a bare patch's fluxes (decision 219); `params.yaml` `bare_ground:`. Grid runs always
+  include PFT 0 (gridcells per m² of soil and crop land; `bare_fraction` beside
+  `vegetated_fraction`); towers `pft: not_vegetated`. A bare patch has a placeholder layer
+  grid with no layer in use (`n_layers` 0 marks it); canopy outputs NaN, amounts of
+  vegetation 0; outputs `air_temperature_2m`, `specific_humidity_2m`. The ground column is
+  shared by both steps (`ground_column.py`, decision 216). Frost or dew by the surface
+  temperature after the heat solve for every patch (decision 220). Cost: a bare patch 0.3 ms
+  per CPU step (canopy 10.7); the globe +5 % on an A100. Beside CLM (decision 222; folders
+  `/glade/work/linnia/phase15_bare/`, CLM cases `/glade/work/linnia/cases/*_ctsm54_bare.*`):
+  Sahara equal to a fraction of a W m⁻², Arctic air and soil within 0.1 K but the snowpack
+  10-20 % lighter (O112). Left open: O54 (sparse and buried canopies), O112.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
@@ -226,15 +257,19 @@ using Harman & Finnigan (2007, 2008).
 ```
 src/clm_ml/
   processes/      the physics by process, pure functions on 0-based arrays (soil, soil_water,
-                  surface_runoff, drainage, hydrology,
+                  surface_runoff, drainage, hydrology, snow, snow_cover, snow_albedo, snowpack,
+                  friction_velocity (CLM's Monin-Obukhov theory, for bare ground),
                   atm_forcing, solar_radiation, longwave, turbulence, leaf_boundary_layer,
                   photosynthesis, flux_profile, canopy_water, plant_hydraulics,
                   nitrogen_profile, integrators, canopy (the sub-step), constants, orbit,
                   math, layers)
   step.py         one time step of one patch: State + StepInputs + PatchConstants -> StepState
+  ground_column.py the soil and snow column before (column_start) and after (column_end) the
+                  step's surface fluxes; shared by every kind of patch
   state.py        State (prognostic), Diagnostics (CLM-ml names, 0-based), PatchLayers
   setup/          every patch's constants and initial state (pure functions, no globals)
-  driver.py       the compiled chunk (vmap over patches, C3/C4 groups, shard_map), run_streams
+  driver.py       the compiled chunk (vmap over patches, C3/C4/bare groups, shard_map), run_streams
+  bare_step.py    one time step of one bare-ground patch (PFT 0), same signature as step.step
   chunk_inputs.py, tower_forcing.py, grid_forcing.py, forcing.py, forcing_interpolation.py
   io/             tower and CLM history readers, restarts (netCDF), `.out` writer (legacy.py),
                   namelist converter, psihat tables, YAML schema

@@ -81,6 +81,9 @@ src/clm_ml/
                     (make_runner), the loop over chunks on the host (run_streams)
   step.py           one model step of one patch (step), and its inputs
                     (MetInputs, LandInputs, PatchConstants)
+  bare_step.py      one model step of one bare-ground patch (CLM's bare-soil patch, PFT 0)
+  ground_column.py  the soil and snow under a patch, before the fluxes of the step
+                    (column_start) and after them (column_end); both steps use it
   state.py          State (what is carried from step to step), Diagnostics (what a step
                     reports), PatchLayers (the layer grid and its masks)
   processes/        the science, as pure functions of arrays:
@@ -88,6 +91,8 @@ src/clm_ml/
     atm_forcing.py    forcing within the step (3-point time interpolation, minimum wind)
     solar_radiation.py longwave.py  radiation
     turbulence.py     Harman-Finnigan roughness sublayer (with the psihat tables)
+    friction_velocity.py bare_ground.py
+                      bare ground: CLM's surface-layer (Monin-Obukhov) theory and its fluxes
     leaf_boundary_layer.py photosynthesis.py plant_hydraulics.py nitrogen_profile.py
     flux_profile.py   the implicit solution for air T, vapour, leaf T, ground T
     canopy_water.py   interception, wetted fraction of the leaves, evaporation
@@ -125,7 +130,7 @@ HOST      ├─ load the four files, check them                     experiment.
 HOST      ├─ set up every patch once                             driver.simulation -> setup/
 HOST      │    layer grid (heights, masks), leaf/stem area fractions, soil column,
 HOST      │    roots -> PatchConstants;  initial State (from the CLM history or a restart)
-HOST      │    patches ordered into C3 and C4 groups, padded, split over devices
+HOST      │    patches ordered into C3, C4 and bare-ground groups, padded, split over devices
 HOST      └─ run_streams: for each chunk (default 10 days)       driver.run_streams
 HOST           ├─ forcing for the next chunk read on a background thread
 HOST           │    tower files or CRUJRA streams -> MetInputs (per gridcell, per step)
@@ -133,7 +138,7 @@ HOST           │    CLM history or daily/monthly files -> LandInputs (per patc
 COMPILED       ├─ run_chunk = jit(scan over the chunk's steps)    driver.make_runner
 COMPILED       │   for each model step (30 min):
 COMPILED       │   ├─ meteorology gathered from gridcells to patches
-COMPILED       │   ├─ vmap over patches (each C3/C4 group):       driver.patch_step
+COMPILED       │   ├─ vmap over patches (each C3/C4/bare group):  driver.patch_step
 COMPILED       │   │   step(state, inputs, constants, params, tables)   step.step
 COMPILED       │   │   ├─ acclimation temperature: 10-day running mean
 COMPILED       │   │   ├─ soil water from the prescribed record; soil albedo,
@@ -295,9 +300,10 @@ What differs is mostly how the code is written. The few science departures are l
   `prescribed`: the patch's fine root biomass). CLM's roots use four parameters of `params.yaml`
   (`root_to_leaf_ratio`, `root_conductance_max`, `root_psi50`, `root_ck`; `clm-ml
   upgrade` adds them to older files at CLM6's values). It starts from the soil water a
-  prescribed run has at its first step, or from a restart. What it does not have: a
-  snowpack, irrigation, and any exchange between soil columns; soil water freezes and
-  thaws by default (the next option). Its results are not CLM's soil moisture: the canopy
+  prescribed run has at its first step, or from a restart. What it does not have:
+  irrigation and any exchange between soil columns; soil water freezes and thaws by
+  default (the next option), and snow on the ground forms CLM's snowpack by default
+  (`snow.pack`, below). Its results are not CLM's soil moisture: the canopy
   that dries the soil is a different one. It needs two more inputs per tower (see
   [Your own tower](your_own_tower.md)); grids read them from the surface data.
 - **Soil water that freezes and thaws** (`model.yaml` `soil.freeze_thaw`, with predicted
@@ -316,13 +322,15 @@ What differs is mostly how the code is written. The few science departures are l
   is frost. The run starts from the ice of the CLM history (`SOILLIQ`, `SOILICE`) where
   the file has them; otherwise the water is divided by the soil temperature. Where this
   differs from CLM:
-  - *There is no snowpack.* Snow that reaches the ground lies there as a store of water
-    (`snow_on_ground`) until the top soil level's heat melts it, as CLM treats snow too
-    thin for a snow layer. It has no albedo and does not insulate, so the soil in winter
-    is colder and freezes deeper than under snow, and the surface is darker.
-  - *The canopy is CLM-ml's.* The ground's latent heat flux uses the heat of vaporization
-    also when ice sublimes, and the humidity of the soil pores at the surface is computed
-    from the liquid water alone (CLM: liquid and ice), which makes a frozen surface drier.
+  - *Snow on the ground* forms CLM's snowpack by default (`snow.pack: layers`, below).
+    With `snow.pack: store` it lies there as a store of water (`snow_on_ground`) until the
+    top soil level's heat melts it, as CLM treats snow too thin for a snow layer. It has no
+    albedo and does not insulate, so the soil in winter is colder and freezes deeper than
+    under snow, and the surface is darker.
+  - *The ground's latent heat and humidity are CLM's* (decision 190): the ground's vapour
+    flux takes the heat of sublimation where the top level holds ice and no liquid water,
+    and the humidity of the soil pores at the surface counts the ice. The leaves keep
+    CLM-ml's latent heat.
   - *Roots.* CLM's roots (the default) keep a level with ice, as CLM does: its ice lowers
     its conductivity and its liquid water is held at a very negative potential. CLM-ml's
     roots (`soil.root_conductance: clm_ml`) take no water from a level with any ice
@@ -337,6 +345,44 @@ What differs is mostly how the code is written. The few science departures are l
   1e-12 apart can differ by hundredths of a degree for a while), and exact derivatives
   grow without bound. Derivatives therefore use a stable approximation by default
   (`numerics.phase_change_derivative: stabilized`); forward results are not affected.
+- **CLM's snowpack** (`model.yaml` `snow.pack: layers`, with predicted soil water that
+  freezes; the default there, `store` the alternative). CTSM 5.4's snowpack, translated and checked against
+  CLM's Fortran routine by routine and in sequences of days: new snow and its density
+  (Slater 2017, with wind), the covered fraction (Swenson and Lawrence 2012), up to 12
+  layers started at 1 cm and combined, divided, compacted (Vionnet 2012, wind drift),
+  percolated and capped; the layers' temperature solved together with the soil's, with
+  the sunlight absorbed in each layer, then melting and refreezing; SNICAR-AD's albedo
+  (clean snow: no black carbon or dust) and grain growth. Where there is snow it is the
+  ground surface of the canopy's fluxes: its temperature, conductivity and saturated air,
+  the ground's emissivity (0.97 over snow) and roughness (Meier et al. 2022, smoother when
+  fresh). This is CLM's option without subgrid fluxes (one surface: CLM by default lets
+  bare ground and snow have their own temperatures). The canopy is buried by the snow as
+  CLM buries it (leaf and stem area times the fraction of its height above the snow); towers
+  then read CLM's total leaf and stem area (`TLAI`, `TSAI`) from the history, which must
+  have them. The parameters are in `params.yaml` `snow:` (CLM's values), the spread of the
+  elevation (for the melt of the covered fraction) is `domain.yaml` `soil.elevation_std`
+  (grids: the surface data's `STD_ELEV`). Outputs: `snow_water`, `snow_depth`,
+  `snow_cover_fraction`, `snow_layers`, the ground's and the snow's albedo, melt,
+  refreezing, drainage, sublimation, and each layer's temperature, thickness, water and
+  grain radius. Derivatives: CLM reads SNICAR's and grain growth's tables at a rounded
+  grain radius, temperature and density, whose exact derivative is zero; by default the
+  derivative is the table's slope (`numerics.snow_table_derivative: interpolated`). Layers
+  appear, merge and split at thresholds: there the results jump and have no derivative.
+  Not included: snow on the canopy is CLM-ml's one interception store (O99), aerosols in
+  snow (O100), a freezing pond.
+- **Bare ground** (CLM's bare-soil patch, PFT 0: grid runs include it with its area;
+  towers with `pft: not_vegetated`). Not in CLM-ml v2: a translation of CTSM 5.4's fluxes of
+  a patch without vegetation, checked against CLM's Fortran. Each step: the sensible heat
+  and water vapour fluxes from the ground's temperature and humidity (CLM's), with CLM's
+  Monin-Obukhov theory iterated three times, Meier et al.'s (2022) roughness for heat and
+  bare soil's roughness for momentum (`params.yaml` `bare_ground:`); the soil and snow's
+  heat solved with CLM's linearized surface energy balance at the top, then the fluxes
+  corrected by the surface's temperature change. One solve per model step (no sub-steps);
+  the step's snowfall is formed before the fluxes, as CLM forms it. The soil water, freezing
+  and the snowpack are the same code as under a canopy. A grid run's gridcell values are
+  per m² of CLM's soil and crop land (vegetation and bare ground). Vegetated patches whose
+  leaves and stems are sparse or buried keep their minimum plant area (CLM switches them to
+  bare ground step by step; O54).
 - **Excess ice** (`model.yaml` `soil.excess_ice: true`, with freezing soil; off by
   default): CLM's ice lenses in permafrost (CTSM 5.4, on in its `clm6_0` physics), ice
   beyond the pore space from 0.5 m down to the bedrock. It thickens the soil levels in
@@ -355,7 +401,7 @@ What differs is mostly how the code is written. The few science departures are l
   each patch's soil (temperature; with predicted soil water its liquid water, ice, water
   tables, pond and excess ice) from its gridcell's natural vegetated column in a CLM
   restart file, instead of monthly means of a CLM history. The canopy starts as usual,
-  and CLM's snowpack is not read (no snowpack here).
+  and CLM's snowpack is not read (the run starts without snow).
 - **Soil of grid runs**: the sand, clay and organic matter of every layer of the surface
   dataset, mapped to the soil levels as CLM maps them (`domain.yaml`
   `grid.soil_texture: layers`, the default; `top_layer`: the top layer at every level).
@@ -457,14 +503,14 @@ What the model does not do, or does differently from what a user might expect:
   degrees too warm in strongly stable conditions (first-order closure cannot represent
   non-local mixing in the canopy); daytime latent heat biased high at CHATS (about
   70 W m⁻²); soil heat flux biased high; soil moisture prescribed by default.
-- **No snowpack, and frozen soil only with predicted soil water:** there is no snowpack on
-  the ground (no snow albedo, no insulation of the soil). With prescribed soil water (the
-  default) all soil water is liquid. With predicted soil water the soil water freezes and
-  thaws as in CLM (`soil.freeze_thaw`, on by default) and snow reaching the ground lies
-  there as a store of water until the soil's heat melts it (with `freeze_thaw: false` it
-  enters the soil as liquid water at once). Without the insulation of a snowpack, soil
-  under lasting snow is colder in winter than CLM's. Tower forcing has no snowfall unless
-  `forcing.meteorology.snowfall` is set.
+- **Snow and frozen soil only with predicted soil water:** with prescribed soil water (the
+  default) all soil water is liquid and there is no snow on the ground. With predicted
+  soil water the soil water freezes and thaws as in CLM (`soil.freeze_thaw`, on by default)
+  and snow reaching the ground forms CLM's snowpack (`snow.pack: layers`, the default), or
+  lies there as a store of water until the soil's heat melts it (`snow.pack: store`;
+  without the insulation of a snowpack, soil under lasting snow is colder in winter than
+  CLM's). Under a leafless forest the snowpack lasts longer than CLM's: the heat it takes
+  from warm air is CLM-ml v2's weak exchange with the ground (decision 201). Tower forcing has no snowfall unless `forcing.meteorology.snowfall` is set.
 - **No bare ground:** every patch has a canopy; a patch with almost no leaves is a sparse
   canopy, not bare soil.
 - **Solvers** run a fixed number of iterations instead of Fortran's tolerances, and Fortran's

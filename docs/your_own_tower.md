@@ -72,7 +72,7 @@ names and values; they are not per PFT). Output variables: `soil_water_content`,
 `soil_liquid_water`, `ground_water_input`, `infiltration`, `surface_runoff`, `drainage`,
 `root_water_uptake`, `ground_evaporation`, `saturated_fraction`, `water_table_depth`,
 `surface_water`, `surface_water_fraction`, `soil_water_substeps` and
-`soil_water_balance_error`. There is no snowpack or irrigation.
+`soil_water_balance_error`. There is no irrigation.
 
 **Freezing soil.** For a tower with frost, add to `model.yaml` and `run.yaml`:
 
@@ -86,15 +86,51 @@ forcing:                    # run.yaml
 ```
 
 The run takes the soil's ice at the start from `SOILLIQ` and `SOILICE` of the CLM history
-file if it has them, and divides the water by the soil temperature if not. Snow lies on the
-ground until the soil's heat melts it; there is no snowpack, so the winter soil is colder
-than under snow (see [How the model works](how_the_model_works.md)). More output variables:
+file if it has them, and divides the water by the soil temperature if not. Snow on the
+ground forms CLM's snowpack (below; `snow.pack: store` instead keeps it as a store of water
+until the soil's heat melts it, so the winter soil is colder than under a snowpack, see
+[How the model works](how_the_model_works.md)). More output variables:
 `soil_ice`, `snow_on_ground`, `snow_melt`, `soil_phase_change_heat`, `frost_table_depth`,
 `perched_water_table_depth`, `perched_drainage`, `ice_runoff`, `ground_sublimation`.
+
+**The snowpack.** With predicted soil water that freezes, snow on the ground forms CLM's
+snowpack (`model.yaml` `snow.pack: layers`, the default). Give the tower's soil in
+`domain.yaml`:
+
+```yaml
+    soil:                   # domain.yaml
+      elevation_std: 20.0   # STD_ELEV: standard deviation of the elevation, m (at least 10 is used)
+```
+
+The CLM history file must then have `TLAI` and `TSAI` (the leaf and stem area before CLM's
+snow buries them): the model buries the canopy under its own snow. A history without them
+(for a season without snow, for example) can be used with `snow.pack: store`. The parameters are in the
+`snow` section of `params.yaml`. Output variables: `snow_water`, `snow_depth`,
+`snow_cover_fraction`, `snow_layers`, `ground_albedo_direct`, `ground_albedo_diffuse`,
+`snow_albedo_direct`, `snow_albedo_diffuse`, `snowpack_melt`, `snowpack_refreezing`,
+`snowpack_drainage`, `snowpack_sublimation`, `snowpack_unmet_evaporation`,
+`snowpack_capping`, `ground_roughness`, `exposed_leaf_area_index`,
+`exposed_stem_area_index` and, per layer, `snow_layer_temperature`, `snow_layer_thickness`,
+`snow_layer_ice`, `snow_layer_liquid_water`, `snow_layer_grain_radius`.
 
 A tower can have several patches (for example trees and grass), each with its own PFT,
 canopy and soil column; the tower's output then has one entry per patch, and a gridcell value
 weighted by area. Several towers can run together in one experiment: list them all.
+
+**Bare ground.** A patch `pft: not_vegetated` is bare soil (CLM's PFT 0): its fluxes are
+CLM's bare-ground fluxes, without a canopy, and its canopy settings (`canopy_height`,
+`root_biomass`, `area_profiles`, `canopy_layers`) are not used:
+
+```yaml
+    patches:
+    - {pft: c4_grass, weight: 0.6, root_biomass: 300.0}
+    - {pft: not_vegetated, weight: 0.4}
+```
+
+Its outputs are those of the ground (fluxes, soil, snow, `air_temperature_2m`,
+`specific_humidity_2m`), zero for amounts of vegetation (GPP, leaf area, transpiration) and
+NaN for properties of a canopy (leaf temperatures, profiles), so a gridcell mean of a flux
+includes the bare ground and a mean of a canopy property is the vegetation's.
 
 **Canopy layers.** By default the canopy air is divided into layers of 0.5 m (canopies taller
 than 2 m) or 0.1 m, from the ground up to the forcing height, with the same spacing above

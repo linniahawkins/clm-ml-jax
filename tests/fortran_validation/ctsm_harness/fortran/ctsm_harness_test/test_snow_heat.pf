@@ -1,0 +1,291 @@
+module test_snow_heat
+
+  ! Drivers of CLM's routines for the heat of a snowpack, for a vegetated column with CLM's
+  ! 12 snow levels, clm6_0's settings (Sturm 1997 conductivity) and no subgrid fluxes
+  ! (frac_sno_eff is given):
+  !
+  ! snow_therm_prop: SoilThermProp with snow layers: the conductivity and heat capacity of
+  !   the snow layers and soil levels, and the conductivity at each interface.
+  ! snow_phase_change: Phasechange_beta with snow layers (melt and refreeze in each layer,
+  !   then the soil levels).
+  ! snow_evaporation_split: the partition of the ground's water vapour flux over a column
+  !   with snow layers, with CTSM 5.4's limit on evaporation from the top snow layer. CLM
+  !   does it inside SoilFluxes, which cannot be called for one column: the statements are
+  !   copied here from that routine.
+  !
+  ! Levels are read and written in CLM's order: the snow levels j = -11 .. 0 (the highest
+  ! slot first), then the soil levels j = 1 .. nlevsoi (the levels below get fixed values).
+
+  use funit
+  use shr_kind_mod, only : r8 => shr_kind_r8
+  use unittestSubgridMod, only : bounds
+  use unittestTimeManagerMod, only : unittest_timemgr_setup, unittest_timemgr_teardown
+  use clm_varcon, only : tfrz
+  use clm_varpar, only : nlevgrnd, nlevsno, nlevmaxurbgrnd
+  use clm_varctl, only : snow_thermal_cond_method
+  use ColumnType, only : col
+  use SoilTemperatureMod, only : Phasechange_beta, SoilThermProp
+  use HarnessColumnMod, only : harness_column_type, harness_column_setup, &
+       harness_column_teardown, harness_nlevsoi, harness_nlevgrnd
+  use HarnessIOMod, only : open_cases, open_output, begin_case, put
+
+  implicit none
+
+  integer, parameter :: nsno = 12   ! CLM's nlevsno for snow
+  integer, parameter :: nsoi = harness_nlevsoi
+
+  @TestCase
+  type, extends(TestCase) :: TestSnowHeat
+     type(harness_column_type) :: column
+     integer :: dtime
+   contains
+     procedure :: setUp
+     procedure :: tearDown
+     procedure :: set_step
+     procedure :: set_levels
+  end type TestSnowHeat
+
+contains
+
+  subroutine setUp(this)
+    class(TestSnowHeat), intent(inout) :: this
+    this%dtime = 1800
+    call harness_column_setup(this%column, dtime=this%dtime, nbedrock=harness_nlevsoi, &
+         snow_levels=nsno)
+    snow_thermal_cond_method = 'Sturm1997'
+  end subroutine setUp
+
+  subroutine tearDown(this)
+    class(TestSnowHeat), intent(inout) :: this
+    call harness_column_teardown(this%column)
+  end subroutine tearDown
+
+  subroutine set_step(this, dtime)
+    class(TestSnowHeat), intent(inout) :: this
+    integer, intent(in) :: dtime
+
+    if (dtime /= this%dtime) then
+       call unittest_timemgr_teardown()
+       call unittest_timemgr_setup(dtime=dtime)
+       this%dtime = dtime
+    end if
+  end subroutine set_step
+
+  subroutine set_levels(this, snl, dz, t, liq, ice)
+    ! The snow levels (j = -nlevsno+1 .. 0, with their depths) and the soil levels
+    ! (1 .. nlevsoi; the ground levels below: 285 K, no water)
+    class(TestSnowHeat), intent(inout) :: this
+    integer, intent(in) :: snl
+    real(r8), intent(in) :: dz(nsno)
+    real(r8), intent(in), dimension(nsno+nsoi) :: t, liq, ice
+    integer :: c, j
+
+    c = this%column%c
+    col%snl(c) = snl
+    col%dz(c,-nsno+1:0) = dz
+    col%zi(c,0) = 0._r8
+    do j = 0, -nsno+1, -1
+       col%z(c,j) = col%zi(c,j) - 0.5_r8*col%dz(c,j)
+       col%zi(c,j-1) = col%zi(c,j) - col%dz(c,j)
+    end do
+    associate(temperature => this%column%temperature_inst, &
+         wsb => this%column%water_inst%waterstatebulk_inst)
+    temperature%t_soisno_col(c,:) = 285._r8
+    temperature%t_soisno_col(c,-nsno+1:nsoi) = t
+    wsb%h2osoi_liq_col(c,:) = 0._r8
+    wsb%h2osoi_ice_col(c,:) = 0._r8
+    wsb%h2osoi_liq_col(c,-nsno+1:nsoi) = liq
+    wsb%h2osoi_ice_col(c,-nsno+1:nsoi) = ice
+    wsb%excess_ice_col(c,:) = 0._r8
+    end associate
+  end subroutine set_levels
+
+  @Test
+  subroutine drive_snow_therm_prop(this)
+    class(TestSnowHeat), intent(inout) :: this
+    integer :: snl
+    real(r8) :: frac_sno_eff, h2osfc
+    real(r8) :: dz(nsno)
+    real(r8), dimension(nsno+nsoi) :: t_soisno, h2osoi_liq, h2osoi_ice
+    real(r8) :: tk(bounds%begc:bounds%endc,-nlevsno+1:nlevmaxurbgrnd)
+    real(r8) :: cv(bounds%begc:bounds%endc,-nlevsno+1:nlevmaxurbgrnd)
+    real(r8) :: tk_h2osfc(bounds%begc:bounds%endc)
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ snl, frac_sno_eff, h2osfc, dz, t_soisno, h2osoi_liq, h2osoi_ice
+
+    call open_cases('snow_therm_prop', nin, found)
+    if (.not. found) return
+    call open_output('snow_therm_prop', nout)
+    c = this%column%c
+    i = 0
+    associate(column => this%column, &
+         soilstate => this%column%soilstate_inst, &
+         temperature => this%column%temperature_inst, &
+         wsb => this%column%water_inst%waterstatebulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_levels(snl, dz, t_soisno, h2osoi_liq, h2osoi_ice)
+       wsb%h2osfc_col(c) = h2osfc
+       wsb%h2osno_no_layers_col(c) = 0._r8
+       wdb%frac_sno_eff_col(c) = frac_sno_eff
+       tk(c,:) = 0._r8
+       cv(c,:) = 0._r8
+       soilstate%thk_col(c,:) = 0._r8
+
+       call SoilThermProp(bounds, column%num_urbanc, column%filter_urbanc, &
+            column%num_hydrologyc, column%filter_hydrologyc, tk, cv, tk_h2osfc, &
+            column%urbanparams_inst, temperature, wsb, wdb, soilstate)
+
+       call begin_case(nout, i)
+       call put(nout, 'thk', soilstate%thk_col(c,-nsno+1:nsoi))
+       call put(nout, 'tk', tk(c,-nsno+1:nsoi))
+       call put(nout, 'cv', cv(c,-nsno+1:nsoi))
+    end do
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_therm_prop
+
+  @Test
+  subroutine drive_snow_phase_change(this)
+    ! fact is CLM's factor of the temperature solution (K m2 W-1) of each level, dhsdT the
+    ! derivative of the surface heat flux with respect to the ground temperature.
+    class(TestSnowHeat), intent(inout) :: this
+    integer :: snl, dtime
+    real(r8) :: dhsdT, frac_sno_eff, frac_h2osfc, snomelt_accum
+    real(r8) :: dz(nsno)
+    real(r8), dimension(nsno+nsoi) :: t_soisno, h2osoi_liq, h2osoi_ice, fact
+    real(r8) :: dhsdT_col(bounds%begc:bounds%endc)
+    integer :: nin, nout, ios, i, c
+    logical :: found
+    namelist /case/ snl, dtime, dhsdT, frac_sno_eff, frac_h2osfc, snomelt_accum, dz, &
+         t_soisno, h2osoi_liq, h2osoi_ice, fact
+
+    call open_cases('snow_phase_change', nin, found)
+    if (.not. found) return
+    call open_output('snow_phase_change', nout)
+    c = this%column%c
+    i = 0
+    associate(column => this%column, &
+         soilstate => this%column%soilstate_inst, &
+         temperature => this%column%temperature_inst, &
+         wsb => this%column%water_inst%waterstatebulk_inst, &
+         wfb => this%column%water_inst%waterfluxbulk_inst, &
+         wdb => this%column%water_inst%waterdiagnosticbulk_inst)
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       call this%set_step(dtime)
+       call this%set_levels(snl, dz, t_soisno, h2osoi_liq, h2osoi_ice)
+       temperature%fact_col(c,:) = 1.e-3_r8
+       temperature%fact_col(c,-nsno+1:nsoi) = fact
+       wsb%h2osno_no_layers_col(c) = 0._r8
+       wdb%snow_depth_col(c) = sum(dz(nsno+snl+1:nsno))
+       wdb%frac_sno_eff_col(c) = frac_sno_eff
+       wdb%frac_h2osfc_col(c) = frac_h2osfc
+       wdb%snomelt_accum_col(c) = snomelt_accum
+       dhsdT_col(:) = dhsdT
+
+       call Phasechange_beta(bounds, column%num_hydrologyc, column%filter_hydrologyc, &
+            dhsdT_col, soilstate, wsb, wdb, wfb, column%energyflux_inst, temperature)
+
+       call begin_case(nout, i)
+       call put(nout, 't_soisno', temperature%t_soisno_col(c,-nsno+1:nsoi))
+       call put(nout, 'h2osoi_liq', wsb%h2osoi_liq_col(c,-nsno+1:nsoi))
+       call put(nout, 'h2osoi_ice', wsb%h2osoi_ice_col(c,-nsno+1:nsoi))
+       call put(nout, 'imelt', real(temperature%imelt_col(c,-nsno+1:nsoi), r8))
+       call put(nout, 'xmf', temperature%xmf_col(c))
+       call put(nout, 'qflx_snomelt', wfb%qflx_snomelt_col(c))
+       call put(nout, 'qflx_snofrz', wfb%qflx_snofrz_col(c))
+       call put(nout, 'qflx_snow_drain', wfb%qflx_snow_drain_col(c))
+       call put(nout, 'snomelt_accum', wdb%snomelt_accum_col(c))
+    end do
+    temperature%t_soisno_col(c,:) = 285._r8
+    end associate
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_phase_change
+
+  @Test
+  subroutine drive_snow_evaporation_split(this)
+    ! qflx_ev_snow is the water vapour flux of the snow (positive to the atmosphere) and
+    ! qflx_evap_soi the ground's; the top snow layer's water limits evaporation.
+    class(TestSnowHeat), intent(inout) :: this
+    integer :: dtime
+    real(r8) :: qflx_ev_snow, qflx_evap_soi, h2osoi_liq_top, h2osoi_ice_top, t_grnd, &
+         frac_sno_eff, htvp
+    real(r8) :: qflx_liqevap_from_top_layer, qflx_solidevap_from_top_layer, &
+         qflx_soliddew_to_top_layer, qflx_liqdew_to_top_layer, eflx_sh_grnd
+    real(r8) :: evaporation_limit, evaporation_demand
+    integer :: nin, nout, ios, i
+    logical :: found
+    namelist /case/ dtime, qflx_ev_snow, qflx_evap_soi, h2osoi_liq_top, h2osoi_ice_top, &
+         t_grnd, frac_sno_eff, htvp
+
+    call open_cases('snow_evaporation_split', nin, found)
+    if (.not. found) return
+    call open_output('snow_evaporation_split', nout)
+    i = 0
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       eflx_sh_grnd = 0._r8
+
+       ! Copied from SoilFluxesMod.F90::SoilFluxes (a column that is not urban, with snow
+       ! layers: j = snl+1 < 1), with the top layer's water and the patch's fluxes as scalars
+       qflx_liqevap_from_top_layer   = 0._r8
+       qflx_solidevap_from_top_layer = 0._r8
+       qflx_soliddew_to_top_layer    = 0._r8
+       qflx_liqdew_to_top_layer      = 0._r8
+       if (qflx_ev_snow >= 0._r8) then
+          ! for evaporation partitioning between liquid evap and ice sublimation,
+          ! use the ratio of liquid to (liquid+ice) in the top layer to determine split
+          if ((h2osoi_liq_top+h2osoi_ice_top) > 0._r8) then
+             qflx_liqevap_from_top_layer = max(qflx_ev_snow*(h2osoi_liq_top/ &
+                  (h2osoi_liq_top+h2osoi_ice_top)), 0._r8)
+          else
+             qflx_liqevap_from_top_layer = 0._r8
+          end if
+          qflx_solidevap_from_top_layer = qflx_ev_snow - qflx_liqevap_from_top_layer
+       else
+          if (t_grnd < tfrz) then
+             qflx_soliddew_to_top_layer = abs(qflx_ev_snow)
+          else
+             qflx_liqdew_to_top_layer = abs(qflx_ev_snow)
+          end if
+       end if
+       ! Constrain evaporation from snow to be <= available moisture
+       evaporation_limit = (h2osoi_ice_top+h2osoi_liq_top)/(frac_sno_eff*dtime)
+       if (qflx_ev_snow > evaporation_limit) then
+          evaporation_demand = qflx_ev_snow
+          qflx_ev_snow    = evaporation_limit
+          qflx_evap_soi   = qflx_evap_soi - frac_sno_eff*(evaporation_demand - evaporation_limit)
+          qflx_liqevap_from_top_layer   = max(h2osoi_liq_top/(frac_sno_eff*dtime), 0._r8)
+          qflx_solidevap_from_top_layer = max(h2osoi_ice_top/(frac_sno_eff*dtime), 0._r8)
+          ! conserve total energy flux
+          eflx_sh_grnd = eflx_sh_grnd + frac_sno_eff*(evaporation_demand - evaporation_limit)*htvp
+       endif
+
+       call begin_case(nout, i)
+       call put(nout, 'qflx_liqevap_from_top_layer', qflx_liqevap_from_top_layer)
+       call put(nout, 'qflx_solidevap_from_top_layer', qflx_solidevap_from_top_layer)
+       call put(nout, 'qflx_soliddew_to_top_layer', qflx_soliddew_to_top_layer)
+       call put(nout, 'qflx_liqdew_to_top_layer', qflx_liqdew_to_top_layer)
+       call put(nout, 'qflx_ev_snow', qflx_ev_snow)
+       call put(nout, 'qflx_evap_soi', qflx_evap_soi)
+       call put(nout, 'eflx_sh_grnd', eflx_sh_grnd)
+    end do
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_snow_evaporation_split
+
+end module test_snow_heat

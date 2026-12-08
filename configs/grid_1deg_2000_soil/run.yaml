@@ -144,12 +144,13 @@ output:
 
     # Variables: all, or names from clm_ml.outputs.VARIABLES (e.g. latent_heat_flux, gpp).
     # default: [all].
-    variables: [latent_heat_flux, sensible_heat_flux, net_radiation, gpp, ground_heat_flux, canopy_top_air_temperature, leaf_area_index, soil_water_stress, soil_water_content, soil_liquid_water, soil_ice, ground_evaporation, surface_runoff, drainage, water_table_depth, surface_water, snow_on_ground, frost_table_depth, soil_water_balance_error]
+    variables: [latent_heat_flux, sensible_heat_flux, net_radiation, gpp, ground_heat_flux, canopy_top_air_temperature, leaf_area_index, soil_water_stress, soil_water_content, soil_liquid_water, soil_ice, ground_evaporation, surface_runoff, drainage, water_table_depth, surface_water, snow_water, snow_depth, snow_cover_fraction, frost_table_depth, soil_water_balance_error]
 
     # Patch values, gridcell means (over the patches, by area), or both. A grid run's gridcell
     # file is on the latitude-longitude grid of the surface data (the region's box), NaN where no
-    # gridcell was run; its values are per m2 of vegetated land, and it holds area, landfrac and
-    # vegetated_fraction (a total is value * area * landfrac * vegetated_fraction).
+    # gridcell was run; its values are per m2 of the soil and crop land (vegetation and bare
+    # ground), and it holds area, landfrac, vegetated_fraction and bare_fraction (a total is value
+    # * area * landfrac * (vegetated_fraction + bare_fraction)).
     # default: [patch, gridcell].
     level: [patch, gridcell]
 

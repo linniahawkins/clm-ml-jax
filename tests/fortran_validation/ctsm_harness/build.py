@@ -13,8 +13,11 @@ The three kinds of change to the copy of ``src/``:
 - source files added to the test build's lists (``SOURCE_LISTS``): CTSM's unit-test build
   compiles only the files its own tests use;
 - routines and variables made visible to the drivers (``VISIBILITY``): ``private`` becomes
-  ``public`` on the listed lines, no other character changes;
-- the harness's own files (``fortran/``): a stand-in for ``controlMod`` and the test directory.
+  ``public`` on the listed lines, no other character changes; inside a derived type, where a
+  ``public`` statement is not allowed, the ``private`` statement is commented out instead
+  (``COMPONENTS``);
+- the harness's own files (``fortran/``): stand-ins for ``controlMod``, ``UrbanTimeVarType``
+  and ``ch4Mod`` (the types alone) and the test directory.
 """
 
 from __future__ import annotations
@@ -50,6 +53,9 @@ SOURCE_LISTS = {
             "  BandDiagonalMod.F90",
             "  UrbBuildTempOleson2015Mod.F90",
             "  SoilTemperatureMod.F90",
+            "  SnowCoverFractionSwensonLawrence2012Mod.F90",
+            "  BareGroundFluxesMod.F90",
+            "  SurfaceResistanceMod.F90",
         ],
     ),
     "biogeophys/test/CMakeLists.txt": (
@@ -58,7 +64,7 @@ SOURCE_LISTS = {
     ),
     "unit_test_stubs/main/CMakeLists.txt": (
         "  GetGlobalValuesMod_stub.F90",
-        ["  controlMod_stub.F90", "  UrbanTimeVarType_stub.F90"],
+        ["  controlMod_stub.F90", "  UrbanTimeVarType_stub.F90", "  ch4Mod_stub.F90"],
     ),
 }
 
@@ -93,12 +99,50 @@ VISIBILITY = {
         "  type, private :: params_type",
         "  type(params_type), private ::  params_inst",
     ],
+    "biogeophys/SnowHydrologyMod.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+    "biogeophys/SnowSnicarMod.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+    "biogeophys/AerosolMod.F90": [
+        "     procedure, private :: InitAllocate ",
+    ],
+    "biogeophys/BareGroundFluxesMod.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+    # the allocation of the types BareGroundFluxes reaches (their Init reads files)
+    "biogeophys/EnergyFluxType.F90": [
+        "     procedure, private :: InitAllocate    ! initialize/allocate"
+    ],
+    "biogeophys/TemperatureType.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/PhotosynthesisMod.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/HumanIndexMod.F90": [
+        "     procedure, private :: InitAllocate        ! Private allocation method"
+    ],
+    "biogeophys/CanopyStateType.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/SoilStateType.F90": ["     procedure, private :: InitAllocate "],
+    "main/atm2lndType.F90": ["     procedure, private :: InitAllocate"],
+    "biogeophys/WaterDiagnosticBulkType.F90": [
+        "  type, private :: params_type",
+        "  type(params_type), private ::  params_inst",
+    ],
+}
+
+# Lines on which a "private" statement inside a derived type (whose components it hides; a
+# "public" statement is not allowed there) is commented out: {file: [the line]}.
+COMPONENTS = {
+    "biogeophys/SnowCoverFractionSwensonLawrence2012Mod.F90": ["     private"],
 }
 
 # The harness's files: {path under fortran/: path under src/}.
 ADDED = {
     "controlMod_stub.F90": "unit_test_stubs/main/controlMod_stub.F90",
     "UrbanTimeVarType_stub.F90": "unit_test_stubs/main/UrbanTimeVarType_stub.F90",
+    "ch4Mod_stub.F90": "unit_test_stubs/main/ch4Mod_stub.F90",
     "ctsm_harness_test": "biogeophys/test/ctsm_harness_test",
 }
 PATHS_MODULE = "biogeophys/test/ctsm_harness_test/HarnessPathsMod.F90"
@@ -168,6 +212,16 @@ def prepare_sources(ctsm: Path, work: Path) -> Path:
 
         _edit_lines(src / rel, publish)
 
+    for rel, targets in COMPONENTS.items():
+
+        def expose(lines, targets=targets, rel=rel):
+            for target in targets:
+                i = _index_of(lines, target, src / rel)
+                lines[i] = target.replace("private", "!private")
+            return lines
+
+        _edit_lines(src / rel, expose)
+
     for name, rel in ADDED.items():
         source, target = FORTRAN / name, src / rel
         if source.is_dir():
@@ -190,7 +244,8 @@ def prepare_sources(ctsm: Path, work: Path) -> Path:
 
 def verify_sources(ctsm: Path, src: Path) -> None:
     """Stop unless the copy differs from the checkout's ``src/`` only by the harness's own
-    files, by lines added to the listed CMake files, and by ``private`` -> ``public``.
+    files, by lines added to the listed CMake files, by ``private`` -> ``public``, and by
+    the listed ``private`` statements commented out.
 
     The comparison is made on the files themselves, not on what ``prepare_sources`` meant to
     do, so it also catches a mistake in that function.
@@ -227,8 +282,11 @@ def verify_sources(ctsm: Path, src: Path) -> None:
             elif len(old) != len(new):
                 problems.append(f"{file}: number of lines changed")
             else:
+                commented = {
+                    line.replace("private", "!private") for line in COMPONENTS.get(file, [])
+                }
                 for i, (a, b) in enumerate(zip(old, new), start=1):
-                    if a != b and a.replace("private", "public") != b:
+                    if a != b and a.replace("private", "public") != b and b not in commented:
                         problems.append(f"{file}:{i}: more than visibility changed:\n  {a}\n  {b}")
         for name, sub in cmp.subdirs.items():
             walk(sub, f"{rel}{name}/")

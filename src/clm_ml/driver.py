@@ -5,7 +5,8 @@ compiled chunks that accumulate the output streams.
   gridcell map and weights; padded or laid out for devices), its clock, options and forcing
   reader. :func:`simulation` builds it from a :class:`clm_ml.experiment.Experiment`.
 - :func:`make_runner`: the compiled chunk: a ``jax.lax.scan`` over steps whose step is
-  ``clm_ml.step.step`` vmapped over the patches (C3 and C4 patches in contiguous groups),
+  ``clm_ml.step.step`` vmapped over the patches (C3 and C4 patches in contiguous groups, and
+  bare-ground patches, ``clm_ml.bare_step.step``, in a third),
   with the output streams accumulated inside, split over devices with ``jax.shard_map``.
 - :func:`run_streams`: the run loop: chunks of fixed length from the first step (an
   ordinary step: the setup gives the state before it), the next chunk's forcing read on a
@@ -105,7 +106,10 @@ class Simulation:
     # jax.checkpoint on the step of compiled chunks, as in jax-gcm (model.yaml
     # numerics.checkpoint_steps): gradients recompute each step instead of storing it
     checkpoint: bool = True
-    layout: Optional[tuple] = None  # (devices, gridcells per device, C3 slots, C4 slots)
+    #: (devices, gridcells per device, C3 slots, C4 slots[, bare-ground slots: only when the
+    #: run has bare ground])
+    layout: Optional[tuple] = None
+    bare: Optional[np.ndarray] = None  # (P,) bool: bare ground (PFT 0)
 
     def __post_init__(self):
         n = len(self.pft_row)
@@ -117,6 +121,8 @@ class Simulation:
             self.source = np.arange(n)
         if self.real_index is None:
             self.real_index = np.arange(self.n_real)
+        if self.bare is None:
+            self.bare = np.zeros(n, dtype=bool)
 
     # -- time ------------------------------------------------------------------------
 
@@ -145,20 +151,28 @@ class Simulation:
         return 1 if self.layout is None else self.layout[0]
 
     @property
+    def kinds(self) -> np.ndarray:
+        """``(P,)`` the group of each patch: ``"c3"``, ``"c4"`` (vegetated) or ``"bare"``."""
+        return np.where(self.bare, "bare", np.where(self.c3, "c3", "c4"))
+
+    @property
     def groups(self) -> list:
-        """``[(c3, patch indices), ...]``: the C3 group, then the C4 group,
-        each a contiguous range of slots, present only if it has patches."""
+        """``[(kind, patch indices), ...]``: the C3 group, the C4 group, then the bare-ground
+        group (:data:`GROUPS`), each a contiguous range of slots, present only if it has
+        patches."""
         if self.layout is not None:
-            _, _, n3, n4 = self.layout
-            return [(c3, np.arange(lo, lo + n)) for c3, lo, n in ((True, 0, n3), (False, n3, n4))
+            counts = list(self.layout[2:]) + [0] * (len(GROUPS) - len(self.layout[2:]))
+            starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+            return [(kind, np.arange(lo, lo + n)) for kind, lo, n in zip(GROUPS, starts, counts)
                     if n]  # fmt: skip
         out = []
-        for c3 in (True, False):
-            idx = np.flatnonzero(self.c3 == c3)
+        kinds = self.kinds
+        for kind in GROUPS:
+            idx = np.flatnonzero(kinds == kind)
             if idx.size:
-                out.append((c3, idx))
+                out.append((kind, idx))
         if len(out) > 1:
-            raise ValueError("C3 and C4 patches need the block layout: Simulation.blocked")
+            raise ValueError("patches of several groups need the block layout: Simulation.blocked")
         return out
 
     @property
@@ -167,8 +181,8 @@ class Simulation:
         block of gridcells (the whole domain on one device)."""
         if self.layout is None:
             return self.gridcell_index
-        _, gd, n3, n4 = self.layout
-        device = np.arange(self.n_patches) // (n3 + n4)
+        gd, per_device = self.layout[1], sum(self.layout[2:])
+        device = np.arange(self.n_patches) // per_device
         return self.gridcell_index - device * gd
 
     def patch_params(self, table=None):
@@ -185,6 +199,7 @@ class Simulation:
             state0=take(self.state0),
             pft_row=self.pft_row[src],
             c3=self.c3[src],
+            bare=self.bare[src],
             source=self.source[src],
             **changes,
         )
@@ -215,29 +230,32 @@ class Simulation:
     def blocked(self, n_devices: int) -> "Simulation":
         """This (domain-order, unpadded) simulation laid out for ``n_devices`` devices: every
         device gets the same block, ``Gd`` consecutive gridcells (padded) and their patches in
-        ``N3`` C3 slots followed by ``N4`` C4 slots, so every device runs the same program and
-        the forcing gather and gridcell sums stay on the device. Empty slots hold weight-0
-        copies of a patch of the same pathway, on that patch's own gridcell when it is in the
-        block (so the copy sees its own forcing), else on the block's last gridcell; padding
-        gridcells read the last real gridcell's forcing. Padding slots are not checked
-        (:func:`real_mask`). Outputs are put back in domain order (``real_index``)."""
+        ``N3`` C3 slots, ``N4`` C4 slots and ``Nb`` bare-ground slots (the last only when the
+        run has bare ground), so every device runs the same program and the forcing gather
+        and gridcell sums stay on the device. Empty slots hold weight-0 copies of a patch of
+        the same group, on that patch's own gridcell when it is in the block (so the copy sees
+        its own forcing), else on the block's last gridcell; padding gridcells read the last
+        real gridcell's forcing. Padding slots are not checked (:func:`real_mask`). Outputs
+        are put back in domain order (``real_index``)."""
         if self.n_real != self.n_patches or self.n_real_gridcells != self.n_gridcells:
             raise ValueError("blocked(): start from the domain's own patches (no padding)")
-        gidx, c3 = self.gridcell_index, self.c3
+        gidx, kinds = self.gridcell_index, self.kinds
         n_g, d_n = self.n_gridcells, n_devices
         gd = -(-n_g // d_n)
+        groups = GROUPS if self.bare.any() else GROUPS[:2]
         blocks = []
         for d in range(d_n):
             on = [p for p in range(self.n_patches) if d * gd <= gidx[p] < (d + 1) * gd]
-            blocks.append(([p for p in on if c3[p]], [p for p in on if not c3[p]]))
-        n3 = max(len(b[0]) for b in blocks)
-        n4 = max(len(b[1]) for b in blocks)
-        any3 = int(np.flatnonzero(c3)[0]) if c3.any() else None
-        any4 = int(np.flatnonzero(~c3)[0]) if (~c3).any() else None
+            blocks.append(tuple([p for p in on if kinds[p] == kind] for kind in groups))
+        counts = [max(len(b[k]) for b in blocks) for k in range(len(groups))]
+        fallbacks = [
+            int(np.flatnonzero(kinds == kind)[0]) if (kinds == kind).any() else None
+            for kind in groups
+        ]
         src, real, gi, names = [], [], [], []
         real_index = np.zeros(self.n_patches, dtype=int)
-        for d, (p3, p4) in enumerate(blocks):
-            for plist, n, fallback in ((p3, n3, any3), (p4, n4, any4)):
+        for d, lists in enumerate(blocks):
+            for plist, n, fallback in zip(lists, counts, fallbacks):
                 for k in range(n):
                     if k < len(plist):
                         real_index[plist[k]] = len(src)
@@ -260,17 +278,18 @@ class Simulation:
             n_real=self.n_patches,
             n_real_gridcells=n_g,
             real_index=real_index,
-            layout=(d_n, gd, n3, n4),
+            layout=(d_n, gd, *counts),
         )
 
     def laid_out(self, devices: int = 1, patch_count=None, gridcell_count=None):
-        """Laid out for ``devices`` devices and C3/C4 groups (block layout), or padded to
-        ``patch_count``/``gridcell_count``."""
-        if devices > 1 or len(set(self.c3.tolist())) > 1:
+        """Laid out for ``devices`` devices and the C3, C4 and bare-ground groups (block
+        layout), or padded to ``patch_count``/``gridcell_count``."""
+        if devices > 1 or len(set(self.kinds.tolist())) > 1:
             if patch_count or gridcell_count:
                 raise ValueError(
                     "execution.patch_count/gridcell_count: not supported with several devices "
-                    "or with C3 and C4 patches in one run (the blocks are padded automatically)"
+                    "or with patches of several groups (C3, C4, bare ground) in one run (the "
+                    "blocks are padded automatically)"
                 )
             return self.blocked(devices)
         return self.padded(patch_count, gridcell_count)
@@ -312,6 +331,10 @@ class TowerReader:
         xg = jax.tree.map(lambda a: np.take(a, src_g, axis=1), met)
         xp = jax.tree.map(lambda a: np.take(a, land_g, axis=1), land)
         return xg, xp
+
+
+#: The groups of patches, each run by its own step function, in slot order
+GROUPS = ("c3", "c4", "bare")
 
 
 def table_search(choice: str) -> str:
@@ -393,6 +416,8 @@ def step_options(run):
             ),
             phase_change_derivative=run.config.numerics.phase_change_derivative,
             soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
+            snow_pack="layers" if run.config.snowpack else "store",
+            snow_table_derivative=run.config.numerics.snow_table_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
             ),
@@ -402,11 +427,22 @@ def step_options(run):
     )
 
 
+def step_tables(config):
+    """The tables every step reads, one copy for all patches: the psihat tables, and with
+    the snowpack on also SNICAR's (``(rsl, snicar)``)."""
+    from clm_ml.io.rsl_tables import default_rsl_tables
+
+    if not config.snowpack:
+        return default_rsl_tables()
+    from clm_ml.io.snicar import default_snicar_tables
+
+    return (default_rsl_tables(), default_snicar_tables())
+
+
 def simulation(run) -> Simulation:
     """The :class:`Simulation` of ``run`` (``clm_ml.experiment.Experiment``): every patch set up
     (``clm_ml.setup``), domain order, not yet laid out for devices (:meth:`Simulation.
     laid_out`)."""
-    from clm_ml.io.rsl_tables import default_rsl_tables
     from clm_ml.params import PFT_NAMES
     from clm_ml.setup.patches import build_patches
 
@@ -461,7 +497,7 @@ def simulation(run) -> Simulation:
             else "running_mean"
         ),
         acclimation_days=float(run.config.processes.photosynthesis.acclimation_days),
-        tables=default_rsl_tables(),
+        tables=step_tables(run.config),
         max_layers=int(run.config.canopy_layers.max_layers),
         params_table=table,
         pft_names=pft_names,
@@ -469,6 +505,7 @@ def simulation(run) -> Simulation:
         state0=setup.state,
         pft_row=np.array([pft_names.index(n) for n in pfts]),
         c3=setup.c3,
+        bare=setup.bare,
         gridcell_index=np.asarray(d.patches.gridcell_index, dtype=int),
         weight=np.asarray(d.patches.weight, dtype=float),
         n_gridcells=int(d.n_gridcells),
@@ -480,14 +517,20 @@ def simulation(run) -> Simulation:
     )
     if options.soil_water == "predicted":
         cols, ci = d.columns, np.asarray(d.patches.column_index, dtype=int)
-        for key, values in (("max_saturated_fraction", cols.max_saturated_fraction),
-                            ("slope", cols.slope)):  # fmt: skip
+        required = [("max_saturated_fraction", cols.max_saturated_fraction, "predicted soil "
+                     "water (model.yaml soil.water)", "FMAX, SLOPE"),
+                    ("slope", cols.slope, "predicted soil water (model.yaml soil.water)",
+                     "FMAX, SLOPE")]  # fmt: skip
+        if run.config.snowpack:
+            required.append(("elevation_std", cols.elevation_std, "CLM's snowpack (model.yaml "
+                             "snow.pack: layers)", "STD_ELEV"))  # fmt: skip
+        for key, values, needed_by, names in required:
             given = values is not None and np.isfinite(np.asarray(values, dtype=float)[ci])
             if not np.all(given):
                 missing = sorted({sim.names[p] for p in np.flatnonzero(~np.asarray(given))})
                 raise ConfigError(
-                    f"predicted soil water (model.yaml soil.water) needs {key} "
-                    + ("(FMAX, SLOPE of the surface data) " if run.is_grid else "")
+                    f"{needed_by} needs {key} "
+                    + (f"({names} of the surface data) " if run.is_grid else "")
                     + f"of every soil column; not given for {missing[:5]}"
                     + ("" if run.is_grid else f" (domain.yaml towers.<name>.soil.{key})")
                 )
@@ -721,11 +764,13 @@ def step_variables(names, max_layers: int):
     return variables
 
 
-def patch_step(sim: Simulation, c3: bool, names):
+def patch_step(sim: Simulation, kind: str, names):
     """One patch's time step for compiled chunks: ``step(constants, state, x, params,
     tables) -> (state, {variable: value}, errors)``: the acclimation update, then
-    ``clm_ml.step.step``; the output variables ``names`` from the step's fields; ``errors``
-    the step's largest error of each conservation check."""
+    ``clm_ml.step.step`` (``kind`` ``"c3"`` or ``"c4"``: the photosynthetic pathway) or
+    ``clm_ml.bare_step.step`` (``"bare"``); the output variables ``names`` from the step's
+    fields; ``errors`` the step's largest error of each conservation check."""
+    from clm_ml import bare_step
     from clm_ml import step as S
     from clm_ml.outputs import step_fields
 
@@ -734,7 +779,10 @@ def patch_step(sim: Simulation, c3: bool, names):
 
     def step(constants, state, x, params, tables):
         state = advance_acclimation(sim, state, x.tref)
-        result = S.step(state, x, constants, params, tables, options=options, c3=c3)
+        if kind == "bare":
+            result = bare_step.step(state, x, constants, params, tables, options=options)
+        else:
+            result = S.step(state, x, constants, params, tables, options=options, c3=kind == "c3")
         fields = step_fields(result, constants.layers)
         return result.state, variables(fields), result.diagnostics.balance_error
 
@@ -767,11 +815,11 @@ def make_runner(sim: Simulation, streams, gridcell_vars):
 
     names = sorted({n for spec in streams for n in spec.variables})
     groups = sim.groups
-    group_steps = [patch_step(sim, bool(c3), names) for c3, _ in groups]
+    group_steps = [patch_step(sim, kind, names) for kind, _ in groups]
     if sim.layout is None:
         n_p, n_g = sim.n_patches, sim.n_gridcells
     else:
-        n_p, n_g = sim.layout[2] + sim.layout[3], sim.layout[1]
+        n_p, n_g = sum(sim.layout[2:]), sim.layout[1]
 
     def batched_step(constants, state, x_patch, params, tables):
         """Every patch's step: per group (contiguous slot ranges), vmapped; the groups'
@@ -981,7 +1029,7 @@ def output_shapes(sim: Simulation, names) -> dict:
 def _output_shapes(sim: Simulation, names) -> dict:
     from clm_ml.step import step_inputs as combine
 
-    step = patch_step(sim, bool(sim.c3[0]), tuple(names))
+    step = patch_step(sim, str(sim.kinds[0]), tuple(names))
     xg, xp = sim.read(0, 1)
     g0 = int(sim.runner_gidx[0])
     met = jax.tree.map(lambda a: a[0][g0] if np.ndim(a) > 1 else a[0], xg)
@@ -1351,6 +1399,14 @@ def run_streams(
                 f"restart written with device layout {restart.get('layout')}, this run has "
                 f"{sim.layout} (execution.devices must be the same)"
             )
+        saved_pack = restart.get("snow_pack")
+        if saved_pack is not None and saved_pack != sim.options.snow_pack:
+            kinds = {"layers": "CLM's snowpack", "store": "a store of water"}
+            raise ValueError(
+                f"restart written with snow as {kinds[saved_pack]}, this run has "
+                f"{kinds[sim.options.snow_pack]} (model.yaml snow.pack, soil.water and "
+                "soil.freeze_thaw must give the same)"
+            )
         restored = jax.tree.map(np.asarray, restart["state"])
         for (where, a), b in zip(
             jax.tree_util.tree_leaves_with_path(restored), jax.tree.leaves(state)
@@ -1460,6 +1516,7 @@ def run_streams(
                         "streams": [(sp.name, sp.statistic) for sp in streams],
                         "alive": alive.copy(),
                         "layout": sim.layout,
+                        "snow_pack": sim.options.snow_pack,
                         "extra": save_extra() if save_extra is not None else None,
                     },
                     calendar=sim.calendar,

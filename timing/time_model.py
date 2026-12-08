@@ -49,13 +49,14 @@ def main() -> None:
 
     import jax
 
-    from clm_ml.experiment import load_experiment
+    from clm_ml.experiment import load_experiment, upgrade_experiment
     from clm_ml.io.namelist import convert_namelist
     from clm_ml.model import Model
     from clm_ml.output_streams import StreamSpec
 
     tmp = Path(tempfile.mkdtemp())
     convert_namelist(ROOT / "data" / "namelists" / "nl.CHATS7.1day", tmp)
+    upgrade_experiment(tmp)  # every current setting, so that any can be overridden
     run = load_experiment(tmp, args.set)
     t0 = time.perf_counter()
     model = Model.from_experiment(run)

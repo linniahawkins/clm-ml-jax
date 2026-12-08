@@ -28,6 +28,7 @@ import numpy as np
 from jax import Array
 
 from clm_ml.processes.constants import (
+    HFUS,
     cpice,
     cpliq,
     csol_bedrock,
@@ -329,18 +330,57 @@ def soil_hydraulic_properties(
     return jnp.where(active, hk, hk_l), jnp.where(active, smp, smp_l)
 
 
+def surface_matric_potential(h2osoi_liq, h2osoi_ice, dz, watsat, sucsat, bsw) -> Array:
+    """Matric potential (mm) of the top soil level's pore water for the humidity of the air
+    at the surface: CLM's, from its liquid water plus ice (the ice as the liquid water it
+    would melt to), in the form of :func:`soil_hydraulic_properties` (so that a level
+    without ice gives its value).
+
+    Not in CLM-ml v2, which takes the liquid water alone.
+
+    Fortran reference: CTSM SurfaceHumidityMod.F90::CalculateSurfaceHumidity.
+    """
+    vwc = jnp.maximum(h2osoi_liq + h2osoi_ice * (denh2o / denice), 1.0e-6) / (dz * denh2o)
+    s = vwc / watsat
+    s = jnp.minimum(s, 1.0)
+    s = jnp.maximum(s, 0.01)
+    smp = -sucsat * s ** (-bsw)
+    return jnp.maximum(smp, -1.0e8)
+
+
 # ---------------------------------------------------------------------------
 # Soil temperature
 # ---------------------------------------------------------------------------
 
 
 def soil_temperature(
-    t_soisno: Array, tk: Array, cv: Array, z: Array, gsoi, dtime
+    t_soisno: Array,
+    tk: Array,
+    cv: Array,
+    z: Array,
+    gsoi,
+    dtime,
+    *,
+    first=0,
+    sources: Array | None = None,
+    dhsdt=None,
 ) -> tuple[Array, Array]:
     """Soil temperature after one step: implicit heat diffusion with the ground heat flux at
     the top and zero flux at the bottom (specific to the multilayer canopy, not CLM's).
 
     Fortran reference: MLSoilTemperatureMod.F90::SoilTemperature.
+
+    With a snowpack the column is the snow layers above the soil levels, in CLM's order
+    (the 12 snow slots from the highest down, then the soil levels): ``first`` (traced) is
+    the row of the top layer in use, which takes the ground heat flux; the rows above it
+    are slots not in use and keep their values. ``sources`` (W m⁻²) is heat absorbed in
+    each level below the top one (sunlight absorbed inside the snow and by the soil under
+    it). Not in CLM-ml v2: its solve has the soil levels alone.
+
+    With ``dhsdt`` (a surface without a canopy, bare ground) the flux into the top level is
+    linearized in its temperature, ``gsoi + dhsdt (T_new - T)``, and solved implicitly with
+    the levels, as CLM's surface energy balance at the top of its heat solve. Not in CLM-ml
+    v2.
 
     Reads: ``temperature.t_soisno_col``, ``site.z_col``, ``mlcanopy.gsoi_soil``; ``tk`` and
     ``cv`` from :func:`soil_thermal_properties`.
@@ -349,19 +389,31 @@ def soil_temperature(
 
     Args:
         t_soisno, tk, cv, z: ``(n_levels,)``.
-        gsoi: Ground heat flux into the soil (W/m2).
+        gsoi: Ground heat flux into the top level (W/m2).
         dtime: Time step (s).
+        first: Row of the top level in use (0 without snow layers).
+        sources: ``(n_levels,)`` heat absorbed in each level (W/m2; the top level's is not
+            used), or ``None``.
+        dhsdt: Derivative of the flux into the top level with respect to its temperature
+            (W/m2/K), or ``None`` (the flux is given).
 
     Returns:
-        ``(t_soisno, gsoi - energy change)``.
+        ``(t_soisno, gsoi + sources - energy change)``.
     """
     n = t_soisno.shape[0]
     k = jnp.arange(n)
     fact = dtime / cv
     tk_up = jnp.concatenate([jnp.zeros(1, tk.dtype), tk[:-1]])  # tk(j-1); unused at the top
-    dzm = jnp.concatenate([jnp.ones(1, z.dtype), z[1:] - z[:-1]])  # z(j) - z(j-1)
-    dzp = jnp.concatenate([z[1:] - z[:-1], jnp.ones(1, z.dtype)])  # z(j+1) - z(j)
-    top, bottom = k == 0, k == n - 1
+    gaps = z[1:] - z[:-1]
+    if sources is None:
+        dzm = jnp.concatenate([jnp.ones(1, z.dtype), gaps])  # z(j) - z(j-1)
+        dzp = jnp.concatenate([gaps, jnp.ones(1, z.dtype)])  # z(j+1) - z(j)
+    else:
+        # slots not in use may have no thickness: safe distances there
+        gaps = jnp.where(k[1:] > first, gaps, 1.0)
+        dzm = jnp.concatenate([jnp.ones(1, z.dtype), gaps])
+        dzp = jnp.concatenate([jnp.where(k[:-1] >= first, gaps, 1.0), jnp.ones(1, z.dtype)])
+    top, bottom = k == first, k == n - 1
     # Each row type keeps Fortran's own expression
     a = jnp.where(top, 0.0, -fact * tk_up / dzm)
     b = jnp.where(
@@ -370,25 +422,44 @@ def soil_temperature(
         jnp.where(bottom, 1.0 + fact * tk_up / dzm, 1.0 + fact * (tk_up / dzm + tk / dzp)),
     )
     c = jnp.where(bottom, 0.0, -fact * tk / dzp)
-    r = jnp.where(top, t_soisno + fact * gsoi, t_soisno)
+    if sources is None:
+        r = jnp.where(top, t_soisno + fact * gsoi, t_soisno)
+        heat_in = gsoi
+    else:
+        r = jnp.where(top, t_soisno + fact * gsoi, t_soisno + fact * sources)
+        above = k < first
+        a = jnp.where(above, 0.0, a)
+        b = jnp.where(above, 1.0, b)
+        c = jnp.where(above, 0.0, c)
+        r = jnp.where(above, t_soisno, r)
+        heat_in = gsoi + jnp.sum(jnp.where(k > first, sources, 0.0))
+
+    if dhsdt is not None:
+        # the surface energy balance at the top (CLM: SetMatrix_Soil, SetRHSVec_Soil)
+        b = jnp.where(top, b - fact * dhsdt, b)
+        r = jnp.where(top, r - fact * dhsdt * t_soisno, r)
 
     t_new = tridiag(a, b, c, r, min_pivot=1.0e-10)
+    if dhsdt is not None:
+        heat_in = heat_in + dhsdt * jnp.sum(jnp.where(top, t_new - t_soisno, 0.0))
 
     # Energy conservation: the levels' heat change summed in Fortran's order
     def add(edif, x):
         return edif + x, None
 
-    edif, _ = jax.lax.scan(add, jnp.zeros((), cv.dtype), cv * (t_new - t_soisno) / dtime)
-    return t_new, gsoi - edif
+    change = cv * (t_new - t_soisno) / dtime
+    if sources is not None:
+        change = jnp.where(k >= first, change, 0.0)
+    edif, _ = jax.lax.scan(add, jnp.zeros((), cv.dtype), change)
+    return t_new, heat_in - edif
 
 
 # ---------------------------------------------------------------------------
 # Freezing and thawing of soil water
 # ---------------------------------------------------------------------------
 
-#: Latent heat of fusion (J/kg) and gravitational acceleration (m/s2) as CLM has them
-#: (``SHR_CONST_LATICE``, ``SHR_CONST_G``). CLM-ml v2's gravity is 9.80665.
-HFUS = 3.337e5
+#: Gravitational acceleration (m/s2) as CLM has it (``SHR_CONST_G``). CLM-ml v2's gravity is
+#: 9.80665. (``HFUS``, the latent heat of fusion, is in :mod:`clm_ml.processes.constants`.)
 GRAV_CLM = 9.80616
 
 
@@ -444,6 +515,9 @@ def phase_change(
     *,
     excess_ice: Array | None = None,
     derivative: str = "exact",
+    snow_above=False,
+    frac_sno_eff=0.0,
+    xmf_above=0.0,
 ) -> PhaseChange:
     """Freezing and thawing of the water of the soil levels after the temperature solution.
 
@@ -487,7 +561,13 @@ def phase_change(
     only its own water, down to the supercooled water. Its melt becomes liquid water of the
     level and subsidence ``exice_subs`` (m).
 
-    Not in CLM-ml v2. Not translated: snow layers, urban columns.
+    ``snow_above`` (traced): snow layers lie on the soil (:func:`clm_ml.processes.snow.snow_phase_change`
+    changes their phase first). The top level is then not the surface: its share of the
+    surface feedback is that of the ground outside the snow and the pond (``1 -
+    frac_sno_eff - frac_h2osfc``), and there is no snow without layers. ``xmf_above``: the
+    snow layers' latent heat (W m⁻²), the start of the column's sum.
+
+    Not in CLM-ml v2. Not translated: urban columns.
 
     Fortran reference: CTSM SoilTemperatureMod.F90::Phasechange_beta.
 
@@ -524,6 +604,8 @@ def phase_change(
     # Heat available for melting (positive) or to be freed by freezing (negative), W/m2
     hm_top = dhsdT * tinc - tinc / fact
     hm_top = jnp.where(frac_h2osfc != 0.0, hm_top - frac_h2osfc * (dhsdT * tinc), hm_top)
+    exposed = 1.0 - frac_sno_eff - frac_h2osfc
+    hm_top = jnp.where(snow_above, exposed * dhsdT * tinc - tinc / fact, hm_top)
     hm = jnp.where(flagged, jnp.where(top, hm_top, -tinc / fact), 0.0)
     # heat of the wrong sign (possible with a surface feedback): no phase change, and the
     # level stays at the freezing point (CLM's rule)
@@ -565,6 +647,7 @@ def phase_change(
 
     # The heat left over moves the temperature away from the freezing point
     feedback = jnp.where(top, 1.0 - (1.0 - frac_h2osfc) * fact * dhsdT, 1.0)
+    feedback = jnp.where(top & snow_above, 1.0 - exposed * fact * dhsdT, feedback)
     warmed = t + fact * heatr / feedback
     t = jnp.where(changing & (jnp.abs(heatr) > 0.0), warmed, t)
 
@@ -620,10 +703,10 @@ def phase_change(
             return total + x[0] + x[1], None
 
         melted = jnp.where(changing, HFUS * (wexice0 - excess) / dtime, 0.0)
-        xmf, _ = jax.lax.scan(add_both, HFUS * qflx_snomelt, (own, melted))
+        xmf, _ = jax.lax.scan(add_both, HFUS * qflx_snomelt + xmf_above, (own, melted))
         exice_subs = jnp.where(changing, jnp.maximum(0.0, (wexice0 - excess) / denice), 0.0)
     else:
-        xmf, _ = jax.lax.scan(add, HFUS * qflx_snomelt, own)
+        xmf, _ = jax.lax.scan(add, HFUS * qflx_snomelt + xmf_above, own)
         exice_subs = jnp.zeros_like(wice0)
     imelt = jnp.where(melting, 1, jnp.where(freezing, 2, 0))
     return PhaseChange(

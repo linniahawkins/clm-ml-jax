@@ -52,6 +52,7 @@ def _folder(tmp_path, soil: dict, region=REGION, source="clm_restart"):
     def model(d):
         d["numerics"].update(on_patch_error="stop", max_failed_patch_fraction=0.01)
         d["soil"].update(soil)
+        d["snow"]["pack"] = "store"  # the soil's start; the snowpack has test_snowpack.py
 
     return make_experiment(
         tmp_path / "grid", compset="grid_1deg_2000", run=run, model=model,
