@@ -5,7 +5,7 @@ of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216);
 (section 12); 15.2 done (the ground column in `ground_column.py`); 15.3 done (`processes/friction_velocity.py`,
 equal to CLM's Fortran); 15.4 done (`processes/bare_ground.py::bare_ground_fluxes`, equal to
 CLM's Fortran; decision 217); 15.5 done (`bare_step.py`, the `bare_ground` params section;
-decision 218; section 12.2); 15.6 done (decision 221); 15.7 done (section 12.3); 15.8 done (decision 222, section 12.4); 15.9 closes the phase.**
+decision 218; section 12.2); 15.6 done (decision 221); 15.7 done (section 12.3); 15.8 done (decision 222, section 12.4); 15.9: Phase 15 closed 2026-12-08 (section 12.5).**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the
@@ -443,4 +443,16 @@ included; the January-April comparison of all-bare gridcells starts from another
 CLM's and drifts warmer by April. The CLM cases' setup script fixed two things on the way: a
 single column needs one task (the f09 layout took 15 nodes), and the 60-year spin-up runs as
 three one-hour segments in the shared queue.
+
+### 12.5 Close (2026-12-08)
+
+Code unchanged since `d117780` (15.6) but for tests, the timing tool and documents. At the
+close: fast tests 1403 pass; all of `tests/regression` 352 pass (at `d117780`, with the
+Illinois grid test updated for its bare patches); the CPU gradient tier (36 tests) and the
+GPU gradient tier (27, job 8427815 on `77383bf`) pass; the comparison with Fortran over May
+2007 fails only `test_correlation[aux]` at 0.999896, as recorded in O91 before this phase.
+The documentation site was not built (no Sphinx with the site's theme in the Derecho
+environments); its pages changed only in Markdown. Left open: O54 (sparse and buried
+vegetated canopies as bare ground), O112 (the bare Arctic snowpack). The branch waits for
+the maintainer's merge, after `phase14/snow`.
 

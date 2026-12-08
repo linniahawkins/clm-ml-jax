@@ -121,15 +121,25 @@ Guidance for Claude (and other contributors) working in this repository.
   CLM's: CLM-ml v2's weak ground exchange, kept (decisions 199, 201). Left open: O102
   (observed snow at US-UMB), O103 (grid runs start without snow), O104 (GPU shortwave
   balance under a buried canopy), O99, O100.
-- **Phase 15, bare ground** (planned 2026-12-07 on branch `phase15/bare_ground`, from
-  `phase14/snow`; decisions 208-221; plan `docs/design/bare_ground_plan.md`): CTSM 5.4's
-  `BareGroundFluxes` for the bare-soil patch (PFT 0) only, a third group of patches beside
-  C3 and C4; CLM-ml's heat solve with CLM's linearized surface balance; one flux solve per
-  step; grid runs always include PFT 0 (gridcells per m² of soil and crop land; revises
-  decisions 28, 108); bare towers `pft: not_vegetated`. Sparse and buried vegetated canopies
-  stay as they are (O54). Code (decision 216): new `processes/friction_velocity.py` and
-  `processes/bare_ground.py`; the ground column moved out of `step.py` first (15.2, code
-  only) and shared by the vegetated and bare steps. Next: step 15.1 (probes, no model code).
+- **Phase 15, bare ground** (closed 2026-12-08 on branch `phase15/bare_ground`, from
+  `phase14/snow`, not yet merged; decisions 208-222; plan `docs/design/bare_ground_plan.md`):
+  CTSM 5.4's bare-ground fluxes for the bare-soil patch (PFT 0), `bare_step.py`, a third
+  group of patches beside C3 and C4 (`driver.GROUPS`); CLM's Monin-Obukhov theory
+  (`processes/friction_velocity.py`) and `BareGroundFluxes` (`processes/bare_ground.py`),
+  each equal to CLM's Fortran (harness drivers `test_friction_velocity.pf`,
+  `test_bare_ground.pf`); CLM-ml's heat solve with CLM's linearized surface balance
+  (`soil_temperature(dhsdt=...)`); one flux solve per step; the step's snowfall formed before
+  a bare patch's fluxes (decision 219); `params.yaml` `bare_ground:`. Grid runs always
+  include PFT 0 (gridcells per m² of soil and crop land; `bare_fraction` beside
+  `vegetated_fraction`); towers `pft: not_vegetated`. A bare patch has a placeholder layer
+  grid with no layer in use (`n_layers` 0 marks it); canopy outputs NaN, amounts of
+  vegetation 0; outputs `air_temperature_2m`, `specific_humidity_2m`. The ground column is
+  shared by both steps (`ground_column.py`, decision 216). Frost or dew by the surface
+  temperature after the heat solve for every patch (decision 220). Cost: a bare patch 0.3 ms
+  per CPU step (canopy 10.7); the globe +5 % on an A100. Beside CLM (decision 222; folders
+  `/glade/work/linnia/phase15_bare/`, CLM cases `/glade/work/linnia/cases/*_ctsm54_bare.*`):
+  Sahara equal to a fraction of a W m⁻², Arctic air and soil within 0.1 K but the snowpack
+  10-20 % lighter (O112). Left open: O54 (sparse and buried canopies), O112.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
