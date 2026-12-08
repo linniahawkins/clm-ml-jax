@@ -2058,6 +2058,31 @@ Source: maintainer, 2026-12-07 ("110: do b use CLMs rule").
 Reason: one state layout and one program per group; outputs that average correctly.
 Source: Phase 15.6 (plan section 5).
 
+**222. Bare ground beside CLM: two single points and the 1° globe**
+2026-12-08 · Phase 15.8 · implementation · in force · Departure from Fortran: n/a
+CTSM 5.4 single-point cases (f09 single-column mode, clm6_0, SP, clean snow, CLM's defaults
+otherwise) at two all-bare gridcells, forced by TRENDY 2026's CRUJRA v4.10 as CLM-ML's grid
+forcing (the data atmosphere reads the same files, direct and diffuse sunlight as given), spun
+up 60 years (four cycles of 2000-2014), then 2000-2014 with hourly output; CLM-ML grid runs of
+the one gridcell from the CLM run's restart of 1 August 2000 to 2014 (scripts and analysis
+outside the repository: `/glade/work/linnia/phase15_bare/`). Hourly means, 1 August 2000 -
+2014:
+- *Sahara* (24.03° N, 17.5° E): daily means correlate at 1.000 for every energy flux; mean
+  biases under 0.5 W m-2 (sensible heat 47.9 against 48.3), 2-m air +0.07 K, soil within
+  0.07 K at every depth; the ground heat flux's diurnal cycle is a little larger in CLM-ML
+  (morning +15, afternoon -10 W m-2: its implicit heat solve against CLM's Crank-Nicolson,
+  decision 209).
+- *Arctic* (80.58° N, 88.75° W): 2-m air +0.05 K, soil within 0.1 K, winter fluxes equal;
+  the snowpack 10-20 % lighter and gone about 5 days earlier, July sensible heat +7 W m-2:
+  O112.
+- *1° globe*, 1 January - 1 May 2000 (86 605 patches, 14 030 bare), beside the CLM run that
+  gives the land mask and the initial state: no patch excluded or NaN; in 668 all-bare
+  gridcells CLM-ML's sensible heat is within 3 W m-2 of CLM's in January and February and
+  8 W m-2 above in April (2-m air +0.6 K); this comparison starts from the 1995 restart of
+  a BGC-crop run, unlike the single points, whose identical start shows no such bias.
+Reason: decision 213; the translation is judged against CLM.
+Source: Phase 15.8 (plan section 12.4).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

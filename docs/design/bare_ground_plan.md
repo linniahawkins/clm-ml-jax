@@ -5,7 +5,7 @@ of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216);
 (section 12); 15.2 done (the ground column in `ground_column.py`); 15.3 done (`processes/friction_velocity.py`,
 equal to CLM's Fortran); 15.4 done (`processes/bare_ground.py::bare_ground_fluxes`, equal to
 CLM's Fortran; decision 217); 15.5 done (`bare_step.py`, the `bare_ground` params section;
-decision 218; section 12.2); 15.6 done (decision 221); 15.7 done (section 12.3); next is 15.8.**
+decision 218; section 12.2); 15.6 done (decision 221); 15.7 done (section 12.3); 15.8 done (decision 222, section 12.4); 15.9 closes the phase.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the
@@ -430,4 +430,17 @@ to the snowpack's heat solve: the column took the flux as given).
 - **The 1° globe on one A100** (1 January - 1 May 2000, 86 605 patches of which 14 030 bare,
   15 275 gridcells): 464 s per 10-day chunk against 441 s in Phase 14 without bare ground
   (+5 % for +19 % patches); peak host memory 10.6 GB (10.0).
+
+### 12.4 What step 15.8 found (2026-12-08)
+
+Decision 222 gives the setup and the numbers. In short: at an all-bare Saharan gridcell
+CLM-ML's bare patch follows CLM to a fraction of a W m⁻² over 14 years (daily correlations
+1.000); at an all-bare High Arctic gridcell the air and the soil follow CLM to 0.1 K and the
+winter fluxes are equal, but the snowpack is 10-20 % lighter and melts out about 5 days
+earlier (O112: CLM's fractional snow surface and the snow it keeps through some summers,
+against CLM-ML's one surface). On the 1° globe every bare patch runs, Antarctica's interior
+included; the January-April comparison of all-bare gridcells starts from another state than
+CLM's and drifts warmer by April. The CLM cases' setup script fixed two things on the way: a
+single column needs one task (the f09 layout took 15 nodes), and the 60-year spin-up runs as
+three one-hour segments in the shared queue.
 

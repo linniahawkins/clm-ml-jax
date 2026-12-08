@@ -68,6 +68,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
 | O110 | ~~Under a canopy, frost or dew decided by the start-of-step ground temperature~~ (closed 2026-12-07: CLM's rule, decision 220) | science issue (fidelity) | closed | M |
 | O111 | ~~A bare patch's step that starts a snowpack: fluxes about the soil's temperature, the heat solve's top row the new layer~~ (closed 2026-12-07: the snowfall before the fluxes, decision 219) | science issue (energy) | closed | M |
+| O112 | On bare Arctic ground the snowpack holds 10-20 % less water than CLM's by late April and melts out about 5 days earlier: CLM's summer remnants and its fractional snow surface (`use_subgrid_fluxes`) | science issue | evaluation | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -617,6 +618,23 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   ``dhsdT (T_new layer - T_soil)``. For a bare patch CLM's order is possible (no
   interception): form the new snow before the fluxes. Not done in 15.5; to be decided.
 - **Source:** Phase 15.5, 2026-12-07.
+
+### O112. Bare Arctic ground: a lighter snowpack than CLM's
+- **Kind:** science issue · **Target:** the evaluation · **Decides:** M
+- **What:** at the all-bare gridcell 80.58° N, 88.75° W (decision 222), 2000-2014, CLM-ML's
+  peak snow water is 0-16 mm (10-20 %) below CLM's in 12 of 14 seasons, the last snow day
+  0-9 days earlier, and July's sensible heat 7 W m-2 higher (the ground bare sooner). The
+  season's budget (September-April; probe
+  `/glade/derecho/scratch/linnia/phase15/probes/scripts/arctic_snow_budget.py`): the same
+  snowfall; CLM keeps thin snow through some summers (up to 11 mm on 1 September), which
+  CLM-ML's one surface melts; in some seasons CLM-ML sublimates 2-4 mm more (or gains less
+  frost), its snow taking the vapour flux of the whole surface where CLM's covers part of
+  it; a little more melt in CLM-ML. Both are the one ground surface (decision 184, CLM's
+  `use_subgrid_fluxes = .false.`) against CLM's default; the same side of CLM as under a
+  leafless canopy (decision 201) but smaller.
+- **Next:** a CLM case with `use_subgrid_fluxes = .false.` at the same point would separate
+  the surface treatment from the rest; observations at a bare Arctic site in the evaluation.
+- **Source:** Phase 15.8, 2026-12-07/08.
 
 ## 2. Other maintainer decisions pending
 
