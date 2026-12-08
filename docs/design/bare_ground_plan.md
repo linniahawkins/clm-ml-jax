@@ -5,7 +5,7 @@ of section 8 were settled with the maintainer on 2026-12-07 (decisions 208-216);
 (section 12); 15.2 done (the ground column in `ground_column.py`); 15.3 done (`processes/friction_velocity.py`,
 equal to CLM's Fortran); 15.4 done (`processes/bare_ground.py::bare_ground_fluxes`, equal to
 CLM's Fortran; decision 217); 15.5 done (`bare_step.py`, the `bare_ground` params section;
-decision 218; section 12.2); 15.6 done (decision 221); next is 15.7.**
+decision 218; section 12.2); 15.6 done (decision 221); 15.7 done (section 12.3); next is 15.8.**
 
 The method is that of Phases 10, 12 and 14: a code translation of CLM (`ctsm5.4.004`). Each
 routine is checked against CLM's Fortran on idealized sweeps, using golden data from the
@@ -412,3 +412,22 @@ to the snowpack's heat solve: the column took the flux as given).
   start-of-step temperature; CLM uses the temperature after the heat solve), O111 (the step
   that starts a snowpack on a bare patch; closed by decision 219: with the old order the
   probe's soil energy check failed by 93 W m⁻² on 2 January).
+
+### 12.3 What step 15.7 found (2026-12-07)
+
+- **Gradient tiers.** `tests/test_gradient_accuracy_bare.py` (in both tiers): forward
+  derivatives of ten steps with respect to `zlnd`, `zetamaxstable`, Meier's two coefficients
+  and the top soil level's temperature and liquid water at the start equal central finite
+  differences on a May afternoon at CHATS and on new snow (the cold CHATS, exact rules); two
+  cold days in reverse mode give finite gradients. The CPU tier (36 tests in 8 files) and the
+  GPU tier (27 tests, job 8427815 on `77383bf`) pass. Two CPU tiers run at once on a login
+  node are killed for memory (`-9`): run one at a time.
+- **Timing** (`timing/results_model.jsonl`, CHATS7, 47 steps, CPU): vegetated patches cost
+  what they did (prescribed soil water 10.7 ms forward and 48.1 ms gradient per step,
+  Phase 12.7: 11.0 and 50.8; predicted soil water that freezes 10.5 and 53.2, Phase 12.7:
+  11.9 and 54.2). A bare patch costs 0.3 ms forward and 2.1 ms gradient per step, about 35
+  times less than a canopy patch.
+- **The 1° globe on one A100** (1 January - 1 May 2000, 86 605 patches of which 14 030 bare,
+  15 275 gridcells): 464 s per 10-day chunk against 441 s in Phase 14 without bare ground
+  (+5 % for +19 % patches); peak host memory 10.6 GB (10.0).
+
