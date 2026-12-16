@@ -4,7 +4,9 @@
 description: >-
   CHATS7, 1 May 2007, with predicted soil water: chats7_1day with the soil water moved by
   CLM's soil hydrology (CTSM 5.4) instead of read from the CLM history, with the defaults of
-  predicted soil water (CLM's roots, freeze and thaw). It starts from the CLM history's soil
+  predicted soil water (CLM's roots, freeze and thaw), but snow as the store (a May day without
+  snow; the CLM history has the exposed leaf and stem area only, not the TLAI and TSAI a
+  snowpack reads). It starts from the CLM history's soil
   water; the runoff takes CLM's FMAX and slope at the tower (compsets/towers/chats7.yaml).
   A demonstration: the orchard is irrigated, which the model does not have.
 run:
@@ -28,4 +30,5 @@ domain:
   towers: [chats7]                 # compsets/towers/chats7.yaml
 model:
   soil: {water: predicted}
+  snow: {pack: store}
 params: chats                      # compsets/params/chats.yaml

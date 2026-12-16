@@ -31,6 +31,20 @@ class PatchSetup(NamedTuple):
     soil_depth: np.ndarray  # (P, nlevgrnd) soil node depths, m (output metadata)
 
 
+def empty_snow_state(n_p: int):
+    """A snowpack of ``n_p`` patches without snow (:class:`clm_ml.state.SnowState`)."""
+    from clm_ml.processes.snow import NLEVSNO
+    from clm_ml.state import SnowState
+
+    one, levels = np.zeros(n_p), np.zeros((n_p, NLEVSNO))
+    return SnowState(
+        n_layers=one.copy(), thickness=levels.copy(), ice=levels.copy(),
+        liquid_water=levels.copy(), temperature=levels.copy(), grain_radius=levels.copy(),
+        depth=one.copy(), covered_fraction=one.copy(), integrated_snowfall=one.copy(),
+        melt_since_snowfall=one.copy(), drainage=one.copy(),
+    )  # fmt: skip
+
+
 def patch_heights(domain) -> np.ndarray:
     """The forcing (reference) height of each patch, m: the patch's own measurement height
     when the domain has one per patch (grid runs), else its gridcell's (30 m if missing, as
@@ -110,6 +124,10 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
 
     wtfact = column_value(cols.max_saturated_fraction, 0.0)
     topo_slope = np.maximum(column_value(cols.slope, soil.MIN_SLOPE), soil.MIN_SLOPE)
+    # The snowpack: the elevation's spread (CLM uses at least 10 m) and short vegetation
+    # (grasses and crops, PFT 12 and above, buried by their bending)
+    topo_std = column_value(cols.elevation_std, 10.0)
+    short_vegetation = pft >= 12
 
     g = domain.gridcells
     constants = PatchConstants(
@@ -139,6 +157,8 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
         londeg=np.asarray(g.longitude, dtype=float)[gi],
         wtfact=wtfact,
         topo_slope=topo_slope,
+        topo_std=topo_std,
+        short_vegetation=short_vegetation,
     )
 
     # initial state (initVerticalProfiles, SoilInit, init_acclim)
@@ -171,6 +191,8 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
             perched_water_table_depth=np.zeros(n_p),
             excess_ice=np.zeros((n_p, nlevsoi)),
         ),
+        # no snow at the start (model.yaml snow.pack: layers; unchanged otherwise)
+        snow=empty_snow_state(n_p),
     )
     c3 = np.round(np.asarray(params.values["c3_photosynthesis"], dtype=float)[pft]) == 1
     return PatchSetup(constants, state, c3, pft, per_patch(z))

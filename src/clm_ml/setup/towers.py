@@ -89,6 +89,8 @@ def gridcell_sources(run) -> list:
                 shortwave=met.shortwave.strip(),
                 precipitation=met.precipitation.strip(),
                 co2=co2,
+                # with its own snowpack the run buries the canopy itself
+                leaf_area="total" if run.config.snowpack else "exposed",
             )
         )
     return sources

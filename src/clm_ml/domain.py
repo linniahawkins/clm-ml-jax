@@ -103,6 +103,13 @@ class SoilSpec:
         "gridcell; at least 0.2 is used, as in CLM): drainage and ponding. Only used, and "
         "then required, with predicted soil water.",
     )
+    elevation_std: Optional[float] = option(
+        None,
+        "Standard deviation of the elevation in metres (STD_ELEV of a CLM surface dataset "
+        "at the tower's gridcell): how gradually the snow-covered fraction falls during melt "
+        "(Swenson and Lawrence 2012; at least 10 m is used, as in CLM). Only used, and then "
+        "required, with CLM's snowpack (model.yaml snow.pack: layers).",
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -294,6 +301,9 @@ class SoilColumns:
     # (CLM FMAX) and the topographic slope in degrees (CLM SLOPE)
     max_saturated_fraction: Optional[np.ndarray] = None
     slope: Optional[np.ndarray] = None
+    # for the snowpack ((nc,); NaN: not given): the standard deviation of elevation, m
+    # (CLM STD_ELEV)
+    elevation_std: Optional[np.ndarray] = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -405,6 +415,7 @@ class Domain:
             organic_matter_layers=layers("organic_matter"),
             max_saturated_fraction=np.array([nan(s.max_saturated_fraction) for s in c_rows]),
             slope=np.array([nan(s.slope) for s in c_rows]),
+            elevation_std=np.array([nan(s.elevation_std) for s in c_rows]),
         )
         domain = cls(gridcells, patches, columns, {n: available[n] for n in names})
 

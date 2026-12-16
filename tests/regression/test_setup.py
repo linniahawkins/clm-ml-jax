@@ -83,15 +83,23 @@ ISSUE21 = {{"constants.watsat", "constants.sucsat", "constants.bsw", "constants.
 # not in the reference (added with predicted soil water and with soil that freezes): the
 # runoff inputs, not given for these towers, and the soil water, ice, excess ice and snow of
 # the state and its water, frost and perched water tables, which a prescribed run sets up
-# empty
-NEW = {{"constants.wtfact": 0.0, "constants.topo_slope": 0.2, "state.soil.liquid_water": 0.0,
+# empty (the CHATS7 tower's FMAX, 0.384, decision 181; the slope at least 0.2)
+NEW = {{"constants.wtfact": 0.384, "constants.topo_slope": 0.2, "state.soil.liquid_water": 0.0,
        "state.soil.surface_water": 0.0, "state.soil.water_table_depth": 0.0,
        "state.soil.ice": 0.0, "state.soil.snow": 0.0, "state.soil.frost_table_depth": 0.0,
-       "state.soil.perched_water_table_depth": 0.0, "state.soil.excess_ice": 0.0}}
+       "state.soil.perched_water_table_depth": 0.0, "state.soil.excess_ice": 0.0,
+       "constants.topo_std": 4.72,  # STD_ELEV of the CHATS7 tower (CLM uses at least 10)
+       **{{"state.snow." + n: 0.0 for n in ("n_layers", "thickness", "ice", "liquid_water",
+           "temperature", "grain_radius", "depth", "covered_fraction", "integrated_snowfall",
+           "melt_since_snowfall", "drainage")}}}}
+# not in the reference, set from the PFT: grasses and crops (PFT 12 and above) bend under snow
+PFT_SET = {{"constants.short_vegetation"}}
 g3 = np.asarray(gi) == 2
 for name, tree in (("constants", new.constants), ("state", new.state)):
     for path, b in jax.tree_util.tree_leaves_with_path(tree):
         key = name + jax.tree_util.keystr(path)
+        if key in PFT_SET:
+            continue
         if key in NEW:
             if key in ref.files or not np.all(np.asarray(b) == NEW[key]):
                 bad += 1; print("NEW FIELD NOT AS SET UP", key)

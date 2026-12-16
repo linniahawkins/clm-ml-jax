@@ -9,7 +9,7 @@ NOT_PASSED = {"c3_photosynthesis", "root_profile_beta", "z0m_to_height_ratio",
 
 
 def test_fields_are_the_params_yaml_names():
-    expected = [s.name for s in PARAM_SPECS if s.name not in NOT_PASSED] + ["hydrology"]
+    expected = [s.name for s in PARAM_SPECS if s.name not in NOT_PASSED] + ["hydrology", "snow"]
     assert sorted(CanopyParams._fields) == sorted(expected)
 
 

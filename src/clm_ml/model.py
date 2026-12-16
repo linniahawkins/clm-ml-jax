@@ -272,8 +272,10 @@ class Model:
         :meth:`weights`). ``program``: run this model's inputs through another model's
         compiled program (same number of patches, layer slots and soil levels). ``alive``:
         the patches still in the run (default all): the others are left out of
-        gridcell values and of parameter gradients. ``tables``: the psihat lookup tables
-        (``clm_ml.processes.turbulence.RSLTables``; default: the package's). ``constants``: the
+        gridcell values and of parameter gradients. ``tables``: the step's lookup tables
+        as :func:`clm_ml.driver.step_tables` gives them (default: the package's): the psihat
+        tables (``clm_ml.processes.turbulence.RSLTables``), and with CLM's snowpack the pair
+        ``(RSLTables, SnicarTables)``. ``constants``: the
         patches' :class:`clm_ml.step.PatchConstants` (default :meth:`constants`).
 
         Returns ``(state, {stream: {variable: (record, patch, ...), "gridcell:<variable>":

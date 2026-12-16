@@ -63,6 +63,13 @@ towers:
       # default: null.
       slope: 0.073
 
+      # Standard deviation of the elevation in metres (STD_ELEV of a CLM surface dataset at the
+      # tower's gridcell): how gradually the snow-covered fraction falls during melt (Swenson and
+      # Lawrence 2012; at least 10 m is used, as in CLM). Only used, and then required, with CLM's
+      # snowpack (model.yaml snow.pack: layers).
+      # default: null.
+      elevation_std: 4.72
+
     # The patches on the tower's gridcell.
     patches:
     # Plant functional type (a name from params.yaml, e.g. broadleaf_deciduous_temperate_tree).

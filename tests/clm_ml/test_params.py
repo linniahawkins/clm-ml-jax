@@ -91,6 +91,19 @@ def test_set_returns_copy():
     assert (p.get(WALNUT, "vcmax25"), q.get(WALNUT, "vcmax25")) == (125.0, 90.0)
 
 
+def test_snow_layer_thickness_limits_must_be_consistent():
+    """As CLM's InitSnowLayers: the limits the top two layers' values give the 12 layers
+    must grow downward, a layer's smallest thickness under its largest."""
+    p = Params.from_yaml("chats")
+    assert p.snow["h2osno_max"] == 10000.0
+    q = p.set_snow(snow_dzmax_u_1=0.025)  # consistent
+    assert q.snow["snow_dzmax_u_1"] == 0.025
+    with pytest.raises(ConfigError, match="snow layer 2 from the top"):
+        p.set_snow(snow_dzmin_2=0.005)
+    with pytest.raises(ConfigError, match="smallest thickness must be under"):
+        p.set_snow(snow_dzmin_1=0.025)
+
+
 # --- clm-ml params: CLM parameter files and flattened params files ------------------------
 
 
@@ -184,7 +197,9 @@ def test_hydrology_section_is_required_complete_and_upgradable(tmp_path):
     params = Params.from_yaml("chats")
     assert dict(params.hydrology) == dict(HYDROLOGY_DEFAULTS)
     changed = params.set_hydrology(fff=0.8, baseflow_scalar=0.01)
-    path = write_table(params_table(changed), tmp_path / "p.yaml", ["test"], changed.hydrology)
+    path = write_table(
+        params_table(changed), tmp_path / "p.yaml", ["test"], changed.hydrology, changed.snow
+    )
     again = Params.from_yaml(path)
     assert again.hydrology["fff"] == 0.8 and again.hydrology["baseflow_scalar"] == 0.01
     assert again.hydrology["e_ice"] == HYDROLOGY_DEFAULTS["e_ice"]

@@ -8,7 +8,8 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
-#8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM.
+#8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM. The snowpack's
+plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192).
 
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).
@@ -42,7 +43,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
 | O8 | Minimum plant area protects radiation only for clumping above ~0.55 | science issue | after 8 | M |
 | O9 | Frozen soil: all prescribed soil water is liquid (with predicted soil water it freezes and thaws as an option: `soil.freeze_thaw`, Phase 12, decisions 152-167) | science issue | prescribed runs, and the default: open | M |
-| O10 | No snowpack on the ground (with `soil.freeze_thaw`, snow lies on the ground as a store of water until it melts: no albedo, no insulation; decision 153; planned as Phase 14, `snow_plan.md`) | science issue | Phase 14 | M |
+| O10 | ~~No snowpack on the ground~~ (closed 2026-12-05: CLM's snowpack, the default with predicted soil water that freezes, Phase 14, decisions 182-204) | science issue | closed | M |
 | O11 | Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs) | science issue | after 8 | M |
 | O12 | Initial state from monthly means, not a spun-up restart (grid runs; a CLM restart start decided for Phase 13, decision 172) | science issue | Phase 13 | M |
 | O13 | Forcing height fixed at setup; CLM6 uses Meier2022 roughness (varies with LAI) | science issue | after 8 | M |
@@ -52,6 +53,17 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O87 | ~~Tower runs use a fixed CO₂ of 383 ppm~~ (closed 2026-11-24: `forcing.co2`, decision 137) | science issue | closed | M |
 | O88 | One soil texture per column; CLM's soil varies with depth (towers: decision 137; grids: decisions 171, 173) | science issue | closed | M |
 | O89 | ~~Canopy interception counts unused layer slots: too little intercepted water per layer, wrong throughfall (found in Phase 10.6)~~ (closed 2026-11-25: decision 146) | science issue (bug) | closed | M |
+| O99 | Snow on the canopy: CLM-ml's one interception store for rain and snow; CLM keeps canopy snow apart and unloads it by wind and warmth (decision 188) | science issue | after Phase 14 | M |
+| O100 | Aerosols in snow: no black carbon or dust deposition, clean-snow albedo (decision 186) | science issue | after Phase 14 | M |
+| O101 | ~~US-UMB's forcing misses most of its snow~~ (closed 2026-12-05: CRUJRA's meteorology, decision 198) | science issue | closed | M |
+| O102 | CLM's ground exchange under a leafless canopy is far stronger than CLM-ML's (decision 199): at US-UMB CLM-ML's snow lasts weeks longer than CLM's; evaluate against observed snow | science issue | after Phase 14 | M |
+| O103 | Grid runs started from a CLM restart start without snow: the restart's snowpack is not read | science issue | after Phase 14 | M |
+| O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | after Phase 14 | M |
+| O105 | ~~Frozen-soil gradient tests against wide secants fail since decision 195~~ (closed 2026-12-05: compared with the trend, decision 204) | bug (tests) | closed | M |
+| O106 | ~~CPU: the checkpointed chunk gradient differs at 2.3e-8 since decision 195~~ (closed 2026-12-05: tolerance 1e-6, decision 202) | bug (tests) | closed | M |
+| O107 | Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt | science issue | after Phase 14 | M |
+| O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
+| O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -246,13 +258,17 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   - prescribed soil water keeps all its water liquid (the title of this item);
   - whether `freeze_thaw` becomes the default of predicted soil water (decision 152);
   - the canopy's side of a frozen surface: the heat of sublimation, and the humidity of
-    the pore air from liquid water plus ice as in CLM (decision 155);
+    the pore air from liquid water plus ice as in CLM (decision 155; decided 2026-12-04 to
+    take CLM's, decision 190, built in Phase 14);
   - CLM-ml v2's rule that roots take no water from a level with any ice (decision 156);
   - the pond does not freeze (decision 159);
   - a stable phase change (O94).
 - **Source:** `global_input.md` issue 3.
 
 ### O10. No snowpack on the ground
+- **Closed 2026-12-05:** CLM's snowpack (CTSM 5.4), `snow.pack: layers`, the default with
+  predicted soil water that freezes (Phase 14; decisions 182-204). Left open from it: O99,
+  O100, O102, O103, O104.
 - **Kind:** science issue · **Target:** after 8 · **Decides:** M
 - **What:** snowfall is intercepted by the canopy but snow reaching the ground is not
   accumulated: no change of ground albedo, ground heat flux or LAI burial.
@@ -264,6 +280,10 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   of the ground, does not insulate and does not sublimate. At US-MMS (5 to 31 mm of
   snowfall a year) the store holds at most 12 kg m⁻²; on the January globe it lies on
   32 587 patches after ten days. A snowpack would replace it.
+- **2026-12-04 (Phase 14 scoping):** the plan's choices settled (decisions 182-192): CLM's
+  snowpack as `snow.pack: layers`, adapted from the colleague's port where CLM5.0 and 5.4
+  agree; one ground surface; CLM-ml's heat solve extended; SNICAR-AD with clean snow;
+  evaluated at US-UMB.
 - **Source:** `global_input.md` issue 4.
 
 ### O11. Root biomass 500 g m⁻² everywhere; canopy bottom height unused (grid runs)
@@ -396,6 +416,177 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Blocks:** predicted soil water through rain (the restart test of
   `tests/regression/test_predicted_soil_water.py` is marked as expected to fail until then).
 - **Source:** Phase 10 step 10.6, 2026-11-24.
+
+### O99. Snow on the canopy
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** CLM-ml's interception holds rain and snow in one store of water; CLM (5.x)
+  keeps the canopy's snow apart (`snocan`) and unloads it by wind and by warmth
+  (`CanopyHydrologyMod`), and in `clm6_0` snow on leaves changes their optics.
+- **Now:** CLM-ml's one store, kept in Phase 14 (decision 188). The colleague's port
+  (`gentine/cesm-jax`) has CLM's unloading, unchanged since CLM5.0 but for constants.
+- **Source:** Phase 14 plan, choice 7 (2026-12-04).
+
+### O100. Aerosols in snow
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** CLM deposits black carbon, organic carbon and dust into the snow layers, moves
+  them with meltwater and darkens the snow with them (SNICAR); CLM-ML's snow is clean
+  (decision 186), so its spring albedo is higher than CLM's default runs.
+- **Needs:** a deposition input (grids; towers have none) and eight masses per snow layer.
+- **Source:** Phase 14 plan, choice 4 (2026-12-04).
+
+### O101. US-UMB's forcing misses most of its snow
+- **Closed 2026-12-05:** both runs read CRUJRA's meteorology at the tower (decision 198).
+  Kept below as it was found.
+- **Kind:** science issue · **Target:** Phase 14, before the coupled runs (14.8) · **Decides:** M
+- **What:** the PLUMBER2 forcing of US-UMB (`CTSM_DATM_US-UMB_2000-2014.nc`,
+  PLUMBER2.c20260729) has 470-730 mm of precipitation a year and 5-94 mm in December to
+  February; only 10 % of the winter's precipitation falls in the 82 % of winter hours below
+  0 °C. That is the mark of an unheated rain gauge, which records snow only when it melts.
+  CTSM 5.4 at US-UMB with this forcing (2000-2014) has at most 63 mm of snow water and
+  0.19 m of depth, layers in 9 906 of 131 496 hours, at most 3 of them; northern Michigan
+  usually keeps a snowpack all winter.
+- **Why it matters:** CLM and CLM-ML share the forcing, so the comparison of 14.8 stays
+  fair, but a thin, short-lived pack tests little of the snowpack (few layers, little
+  combining and dividing, short melt seasons).
+- **Options:** keep US-UMB as it is; correct its winter precipitation from another source
+  (a gridded product or a nearby station); or add a snowier tower.
+- **Source:** Phase 14 step 14.2, the CLM runs at US-UMB (2026-12-04).
+
+### O102. Snow under a leafless canopy: CLM-ML keeps it longer than CLM
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** at US-UMB with CRUJRA's meteorology (decision 198), 2000-2014, CLM-ML's snowpack
+  holds more snow than CLM's (mean 29 against 17 mm; peaks up to 220 against 160 mm) and
+  is gone 1-3 weeks later; spring latent heat is lower (March-April 18 against 39 W m⁻²),
+  sensible heat higher (56 against 31), soil under snow warmer (December-February at 10 cm
+  0.0 against -2.5 °C). Snowfall, rain and sublimation agree within a few mm a winter; the
+  difference is melt in thaws: CLM drains 2-5 times more from the pack before February.
+  Cause: the ground's exchange with the air (decision 199): CLM-ML 150-250 s/m over snow,
+  CLM 1-5 s/m under the leafless canopy. In the thaws CLM's ground is 93-100 % covered, so
+  CLM's division into snow and bare ground (`use_subgrid_fluxes`, decision 184) is not the
+  cause; it adds to CLM's latent heat in patchy spring snow.
+- **Radiation checked (2026-12-05):** not a cause. With full cover the snow's midday albedo
+  equals CLM's (0.97 against 0.96 visible), and the net radiation at the ground in
+  December-February is within about 3 W m⁻² of CLM's (decision 200).
+- **2026-12-05:** the finding is recorded and the snowpack left as is (decision 201).
+- **Still to check:** observed snow at or near the tower (the University of Michigan
+  Biological Station; Pellston's weather station), to tell whether CLM-ML or CLM is closer.
+- **Probes:** `/glade/derecho/scratch/linnia/phase14/umb_diag/` (budgets; 2008-09 with the
+  ground's energy terms, and with `extend_hf`).
+- **Source:** Phase 14 step 14.8 (2026-12-05).
+
+### O103. Grid runs from a CLM restart start without snow
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** `initial_conditions.source: clm_restart` reads the soil of each gridcell's
+  natural vegetated column (decision 172) but not its snowpack (`snl`, the layers'
+  thickness, ice, liquid water, temperature and grain radius, `frac_sno`, `int_snow`), so a
+  January run starts with bare ground. On the 1° globe from 1 January 2000 the northern
+  hemisphere's snow mass is a third of CLM's through April, while the covered area catches
+  up by March (decision 200).
+- **Options:** read CLM's snow layers into the 12 slots (CLM numbers them from the top,
+  `snl` negative); or start grid runs in autumn.
+- **Source:** Phase 14 step 14.8 (2026-12-05).
+
+### O104. GPU: shortwave balance of a canopy buried under bright snow
+- **Kind:** bug (robustness) · **Target:** after Phase 14 (maintainer, 2026-12-05) · **Decides:** M
+- **What:** on the January-April globe (decision 200) one patch (a crop of weight 1e-5 at
+  51.4°N 67.5°W; exposed leaf area 0.04, stem area 0; 235 mm of snow in 5 layers, albedo
+  about 0.95) missed the two-stream shortwave balance by 2.8e-5 W m⁻² on 21 April (Fortran
+  stops above 1e-6) and was excluded for the last ten days (`numerics.on_patch_error:
+  exclude`). The same gridcell on the CPU follows the same snow to 0.01 mm and passes: the
+  GPU's arithmetic (written-out solver loops) amplified in an almost empty canopy over very
+  bright snow.
+- **Next:** a GPU probe that writes the balance error of that patch per step, to find the
+  operation that amplifies it.
+- **Probe:** `/glade/derecho/scratch/linnia/phase14/globe_snow/probe_cell/`.
+- **Source:** Phase 14 step 14.8 (2026-12-05).
+
+### O105. Frozen-soil gradient tests against wide secants fail since decision 195
+- **Closed 2026-12-05:** the tests compare with the trend of the rough forward values
+  (decision 204); a derivative rule does not help (the switch is not crossed). Kept below as
+  it was found.
+- **Kind:** bug (tests) · **Target:** Phase 14 · **Decides:** M
+- **What:** the gradient tier's `test_gradient_accuracy_frozen_soil.py` fails two tests from
+  commit `cbf9ad8` (decision 195) on: the defaults on the freezing night, where one
+  derivative is 16 times off the trend of the forward values over ±1e-4 (the test allows 5),
+  and the three-day gradient, whose latent heat derivative with respect to the ice is −2.80
+  against −1.70 for a ±1 % secant (15 % allowed). The comparison with narrow finite
+  differences (±1e-5, with an allowance for switches within reach) passes: the derivatives
+  are right locally. Decision 195 added two non-smooth points of CLM's to the forward values:
+  the heat of sublimation instead of vaporization when the top level has ice and no liquid
+  water (a 13 % jump), and the surface humidity from liquid water and ice. With either one
+  turned off (probes, not committed) the three-day test still fails, less (−3.09 against
+  −2.31; −2.81 against −2.40); with both off it passes.
+- **Options:** recalibrate the two tests for CLM's switches (the trend and the secant over
+  ranges that do not cross them); or a derivative rule that smooths the switch, as for the
+  phase change (decision 163).
+- **Probes:** `/glade/derecho/scratch/linnia/phase14/close/probe195/`,
+  `/glade/derecho/scratch/linnia/phase14/gradjobs/` (the commit-by-commit runs).
+- **Source:** Phase 14 step 14.8 (2026-12-05); first seen at step 14.7.
+
+### O106. Checkpointed chunk gradient differs at 2.3e-8 since decision 195 (CPU)
+- **Closed 2026-12-05:** the test allows reverse mode's round-off, 1e-6 (decision 202). Kept
+  below as it was found.
+- **Kind:** bug (tests) · **Target:** Phase 14 · **Decides:** M
+- **What:** `tests/test_model_api.py::test_model_chunk_gradient_same_with_substep_checkpoint`
+  (gradient tier, CPU; it passes on the GPU) fails from commit `cbf9ad8` on: on CHATS7 the
+  gradient with a checkpoint on each sub-step is −3.745564629e-4, without −3.745564714e-4
+  (relative 2.3e-8; the test allows 1e-9). On `main` they were −3.7455647233e-4 and
+  −3.7455647245e-4 (3e-10), and forward mode −3.7455646764e-4 (1.3e-8 from reverse mode;
+  `test_model_chunk_forward_mode_matches_reverse_mode` allows 1e-6, "round-off amplified
+  through the model, ~1e-8 relative on CHATS7").
+- **Diagnosis:** at `cbf9ad8` forward mode and the finite difference are bit for bit those of
+  `main`, and so are the forward values (regression tests); only the two reverse-mode values
+  move, within the spread already accepted between forward and reverse mode. For a run that
+  does not freeze decision 195 adds an exactly-zero term and an exact selection
+  (`lhtop_ground`; `jnp.where(lhtop_ground == 0, lhtop, lhtop + lhtop_ground)`), which
+  changes the compiled program and so the rounding of the reverse pass. No discrete defect.
+- **Options:** set the checkpoint test's tolerance to the accepted round-off of reverse mode
+  (1e-6, as the forward and reverse test); or leave the term out of the compiled program for
+  runs that do not freeze.
+- **Probes:** `/glade/derecho/scratch/linnia/phase14/close/ckpt_bisect/` (the commits, and
+  the four values printed at `main` and `cbf9ad8`).
+- **Source:** Phase 14 step 14.9 (2026-12-05); first seen at step 14.7.
+
+### O107. The ground surface over melting snow is warmer than the snow
+- **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
+- **What:** the canopy's ground temperature `tg` (CLM-ml v2's surface energy balance, the
+  heat conducted across half the top layer) runs up to 279.4 K over a top snow layer held at
+  273.15 K while it melts (cold CHATS test case; probe of the phase's review). The warm
+  surface radiates about 29 W m⁻² more and loses sensible heat; about half the energy that
+  should melt snow is lost. CLM's surface is the top snow layer
+  (`t_grnd = t_soisno(snl+1)`), at or below 0 °C while it holds ice. In addition the
+  sunlight absorbed below the top layer enters the surface's balance (`rnsoi`) and is taken
+  back from the top layer's flux (`step.py`); CLM puts only the top layer's share in the
+  surface balance (`SoilTemperatureMod.F90::ComputeGroundHeatFluxAndDeriv`). Faithful to
+  CLM-ml v2's interface, which never ran with melting snow; not recorded until now.
+- **Effect:** contributes to the late melt-out at US-UMB (decisions 199, 201).
+- **Probe (2026-12-05):** US-UMB 2008-09 (scratch code, not committed): with the surface
+  over snow conducted across 1 mm (it follows the top layer, as CLM) the snow is gone on
+  23 April instead of 2 May (CLM: 8 April; peak 193 against 206 mm); with only the top
+  layer's share of the sunlight in the surface balance, 29 April; both, 22 April (peak 192;
+  drained October-January 27 against 20 mm, CLM 106). So the warm surface accounts for
+  about 10 of the 24 days; the ground's weak exchange with the air (decision 199) for the
+  rest and for nearly all of the missing melt in mid-winter thaws (`extend_hf`: 8 April).
+  `/glade/derecho/scratch/linnia/phase14/close/probe_a12/` (`compare.py`).
+- **Source:** the phase's code review (2026-12-05).
+
+### O108. Derivatives of the snow-covered fraction
+- **Kind:** gradient · **Target:** after Phase 14 · **Decides:** M
+- **What:** Swenson and Lawrence's covered fraction (`snow_cover.py`, CTSM's
+  `SnowCoverFractionSwensonLawrence2012Mod`) has unbounded exact derivatives: d
+  int_snow/d frac_sno as the cover nears 1 (`(1 - f)^(1/n_melt)` with `n_melt` = 20 on flat
+  ground: −1.7e6 at f = 1 − 1e-6), which repeated snowfalls reach; d frac/d h2osno like
+  1/√h at melt-out; near r → 1 when `n_melt` < 2. Only the exact end points are guarded. As
+  O94 for the phase change: a derivative rule (bounded slopes) is the likely remedy.
+- **Source:** the phase's code review (2026-12-05).
+
+### O109. Snow albedo outputs at night
+- **Kind:** output · **Target:** after Phase 14 · **Decides:** M
+- **What:** the step's solar zenith angle has a cosine of at least 0.01 (CLM-ml v2's
+  `GetCLMVar`), so SNICAR's night branch never runs and the outputs `snow_albedo_*` and
+  `ground_albedo_*` hold the albedo of a sun 0.01 above the horizon at night (CLM: 0). No
+  effect on energy (no sunlight); time means of these outputs include the night values.
+- **Source:** the phase's code review (2026-12-05).
 
 ## 2. Other maintainer decisions pending
 

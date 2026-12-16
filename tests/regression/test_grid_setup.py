@@ -97,7 +97,8 @@ for p in range(d.n_patches):
                  "color_class": int(c.color_class[p]),
                  "bedrock_depth": float(c.bedrock_depth[p]),
                  "max_saturated_fraction": float(c.max_saturated_fraction[p]),
-                 "slope": float(c.slope[p])}},
+                 "slope": float(c.slope[p]),
+                 "elevation_std": float(c.elevation_std[p])}},
         "patches": [{{"pft": PFT_NAMES[int(d.patches.pft_index[p])], "weight": 1.0,
                      "canopy_height": float(d.patches.canopy_height[p]),
                      "root_biomass": float(d.patches.root_biomass[p])}}]}}

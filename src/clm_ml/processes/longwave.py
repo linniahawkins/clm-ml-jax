@@ -47,6 +47,7 @@ def norman(
     layers: PatchLayers,
     leaf_emissivity,
     unroll: bool = False,
+    ground_emissivity=None,
 ) -> LongwaveFluxes:
     """Norman (1979) longwave radiative transfer for any layer counts.
 
@@ -99,10 +100,13 @@ def norman(
     z = jnp.zeros(n_slots)
     atri = jnp.zeros(m_max).at[1 : 2 * n_slots + 1 : 2].set(jnp.where(valid, -aic, z))
     atri = atri.at[2 : 2 * n_slots + 2 : 2].set(jnp.where(valid, -eic, z))
-    ctri = jnp.zeros(m_max).at[0].set(-(1.0 - emg))
+    # the ground's emissivity: CLM-ml v2's, or with snow CLM's weighted by the covered
+    # fraction (not in CLM-ml v2)
+    emg_g = emg if ground_emissivity is None else ground_emissivity
+    ctri = jnp.zeros(m_max).at[0].set(-(1.0 - emg_g))
     ctri = ctri.at[1 : 2 * n_slots + 1 : 2].set(jnp.where(valid, -bic, z))
     ctri = ctri.at[2 : 2 * n_slots + 2 : 2].set(jnp.where(valid, -fic, z))
-    dtri = jnp.zeros(m_max).at[0].set(emg * sb * tg**4)
+    dtri = jnp.zeros(m_max).at[0].set(emg_g * sb * tg**4)
     dtri = dtri.at[1 : 2 * n_slots + 1 : 2].set(jnp.where(valid, (1.0 - bic) * src, z))
     dtri = dtri.at[2 : 2 * n_slots + 2 : 2].set(jnp.where(valid, (1.0 - eic) * src, z))
     btri = jnp.ones(m_max)

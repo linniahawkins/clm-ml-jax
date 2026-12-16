@@ -38,7 +38,7 @@ def test_output_files_written(current):
         assert ds["latent_heat_flux"].attrs["units"] == "W m-2"
         assert ds.sizes == {
             "time": 50, "patch": 1, "layer": 50, "leaf_class": 2, "leaf_group": 3, "band": 2,
-            "soil_layer": outputs.soil_temperature.shape[-1],
+            "soil_layer": outputs.soil_temperature.shape[-1], "snow_layer": 12,
         }  # fmt: skip
         np.testing.assert_array_equal(ds["latent_heat_flux"].values, outputs.latent_heat_flux)
     with xr.open_dataset(out_dir / "CHATS7_step_2007-05-01_gridcell.nc") as ds:

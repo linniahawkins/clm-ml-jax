@@ -59,7 +59,11 @@ def edit(folder, *, run=None, domain=None, model=None, params=None) -> Path:
 
         table = params if isinstance(params, Params) else Params.from_yaml(params)
         write_table(
-            params_table(table), folder / "params.yaml", ["test parameters"], table.hydrology
+            params_table(table),
+            folder / "params.yaml",
+            ["test parameters"],
+            table.hydrology,
+            table.snow,
         )
     if any(c is not None for c in (run, domain, model)):
         upgrade_experiment(folder)

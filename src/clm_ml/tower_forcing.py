@@ -31,6 +31,7 @@ def load_forcing(
     n_steps: int,
     history_index: Callable[[int], int],
     tower_height: float,
+    leaf_area: str = "exposed",
 ) -> Forcing:
     """Read and derive one chunk of forcing for one tower (one gridcell).
 
@@ -48,11 +49,12 @@ def load_forcing(
     raws = as_tower_files(tower_file).read([first_record + k for k in run_steps])
     mets = [derive_tower_met(raw, tower_height) for raw in raws]
     slices = [history_index(k) for k in run_steps]
-    return _forcing(mets, slices, clm_history_file, soil_adjust_file, first_step)
+    return _forcing(mets, slices, clm_history_file, soil_adjust_file, first_step, leaf_area)
 
 
-def _forcing(mets, slices, clm_history_file, soil_adjust_file, first_step):
-    """A chunk from per-step derived meteorology and CLM history time slices."""
+def _forcing(mets, slices, clm_history_file, soil_adjust_file, first_step, leaf_area="exposed"):
+    """A chunk from per-step derived meteorology and CLM history time slices (``leaf_area``:
+    the history's exposed or total leaf and stem area)."""
 
     def col(name):
         return np.array([[getattr(m, name)] for m in mets], dtype=float)
@@ -72,7 +74,7 @@ def _forcing(mets, slices, clm_history_file, soil_adjust_file, first_step):
         shortwave_diffuse=np.array([[m.solai] for m in mets], dtype=float),
     )
 
-    records = read_clm_history_series(clm_history_file, slices, soil_adjust_file)
+    records = read_clm_history_series(clm_history_file, slices, soil_adjust_file, leaf_area)
     steps = [records[i] for i in slices]
     factors = [r.h2osoi_factor for r in steps]
     clm = ClmHistoryForcing(
@@ -118,6 +120,9 @@ class TowerForcingSource:
     # CO2 from run.yaml forcing.co2 (a clm_ml.grid_forcing.Co2Stream: a file, or a constant
     # other than the tower files' 383 ppm); None: the tower files' CO2 (TowerMetCO2)
     co2: Optional[object] = None
+    #: the CLM history's leaf and stem area: "exposed" (ELAI, ESAI: buried by CLM's snow) or
+    #: "total" (TLAI, TSAI: for a run with its own snowpack)
+    leaf_area: str = "exposed"
 
     def chunk(self, first_step: int, n_steps: int) -> Forcing:
         forcing = self._chunk(first_step, n_steps)
@@ -140,6 +145,7 @@ class TowerForcingSource:
             n_steps=n_steps,
             history_index=self.history_index,
             tower_height=self.tower_height,
+            leaf_area=self.leaf_area,
         )
 
 
@@ -194,7 +200,9 @@ def _interpolated_chunk(self: TowerForcingSource, first_step: int, n_steps: int)
         for i in range(len(starts))
     ]
     slices = [self.history_index(k) for k in run_steps]
-    return _forcing(mets, slices, self.clm_history_file, self.soil_adjust_file, first_step)
+    return _forcing(
+        mets, slices, self.clm_history_file, self.soil_adjust_file, first_step, self.leaf_area
+    )
 
 
 def _with_co2(self: TowerForcingSource, forcing: Forcing, first_step: int, n_steps: int):

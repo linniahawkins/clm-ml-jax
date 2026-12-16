@@ -393,6 +393,8 @@ def step_options(run):
             ),
             phase_change_derivative=run.config.numerics.phase_change_derivative,
             soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
+            snow_pack="layers" if run.config.snowpack else "store",
+            snow_table_derivative=run.config.numerics.snow_table_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
             ),
@@ -402,11 +404,22 @@ def step_options(run):
     )
 
 
+def step_tables(config):
+    """The tables every step reads, one copy for all patches: the psihat tables, and with
+    the snowpack on also SNICAR's (``(rsl, snicar)``)."""
+    from clm_ml.io.rsl_tables import default_rsl_tables
+
+    if not config.snowpack:
+        return default_rsl_tables()
+    from clm_ml.io.snicar import default_snicar_tables
+
+    return (default_rsl_tables(), default_snicar_tables())
+
+
 def simulation(run) -> Simulation:
     """The :class:`Simulation` of ``run`` (``clm_ml.experiment.Experiment``): every patch set up
     (``clm_ml.setup``), domain order, not yet laid out for devices (:meth:`Simulation.
     laid_out`)."""
-    from clm_ml.io.rsl_tables import default_rsl_tables
     from clm_ml.params import PFT_NAMES
     from clm_ml.setup.patches import build_patches
 
@@ -461,7 +474,7 @@ def simulation(run) -> Simulation:
             else "running_mean"
         ),
         acclimation_days=float(run.config.processes.photosynthesis.acclimation_days),
-        tables=default_rsl_tables(),
+        tables=step_tables(run.config),
         max_layers=int(run.config.canopy_layers.max_layers),
         params_table=table,
         pft_names=pft_names,
@@ -480,14 +493,20 @@ def simulation(run) -> Simulation:
     )
     if options.soil_water == "predicted":
         cols, ci = d.columns, np.asarray(d.patches.column_index, dtype=int)
-        for key, values in (("max_saturated_fraction", cols.max_saturated_fraction),
-                            ("slope", cols.slope)):  # fmt: skip
+        required = [("max_saturated_fraction", cols.max_saturated_fraction, "predicted soil "
+                     "water (model.yaml soil.water)", "FMAX, SLOPE"),
+                    ("slope", cols.slope, "predicted soil water (model.yaml soil.water)",
+                     "FMAX, SLOPE")]  # fmt: skip
+        if run.config.snowpack:
+            required.append(("elevation_std", cols.elevation_std, "CLM's snowpack (model.yaml "
+                             "snow.pack: layers)", "STD_ELEV"))  # fmt: skip
+        for key, values, needed_by, names in required:
             given = values is not None and np.isfinite(np.asarray(values, dtype=float)[ci])
             if not np.all(given):
                 missing = sorted({sim.names[p] for p in np.flatnonzero(~np.asarray(given))})
                 raise ConfigError(
-                    f"predicted soil water (model.yaml soil.water) needs {key} "
-                    + ("(FMAX, SLOPE of the surface data) " if run.is_grid else "")
+                    f"{needed_by} needs {key} "
+                    + (f"({names} of the surface data) " if run.is_grid else "")
                     + f"of every soil column; not given for {missing[:5]}"
                     + ("" if run.is_grid else f" (domain.yaml towers.<name>.soil.{key})")
                 )
@@ -1351,6 +1370,14 @@ def run_streams(
                 f"restart written with device layout {restart.get('layout')}, this run has "
                 f"{sim.layout} (execution.devices must be the same)"
             )
+        saved_pack = restart.get("snow_pack")
+        if saved_pack is not None and saved_pack != sim.options.snow_pack:
+            kinds = {"layers": "CLM's snowpack", "store": "a store of water"}
+            raise ValueError(
+                f"restart written with snow as {kinds[saved_pack]}, this run has "
+                f"{kinds[sim.options.snow_pack]} (model.yaml snow.pack, soil.water and "
+                "soil.freeze_thaw must give the same)"
+            )
         restored = jax.tree.map(np.asarray, restart["state"])
         for (where, a), b in zip(
             jax.tree_util.tree_leaves_with_path(restored), jax.tree.leaves(state)
@@ -1460,6 +1487,7 @@ def run_streams(
                         "streams": [(sp.name, sp.statistic) for sp in streams],
                         "alive": alive.copy(),
                         "layout": sim.layout,
+                        "snow_pack": sim.options.snow_pack,
                         "extra": save_extra() if save_extra is not None else None,
                     },
                     calendar=sim.calendar,

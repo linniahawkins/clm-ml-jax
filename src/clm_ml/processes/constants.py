@@ -20,6 +20,12 @@ rpi = 3.141592654  # pi
 sb = 5.67e-08  # Stefan-Boltzmann constant (W/m2/K4)
 spval = 1e36  # Special value for real data
 tfrz = 273.15  # Freezing point of water (K)
+
+#: Constants as CLM has them where CLM-ml v2's differ or are missing: the latent heat of
+#: fusion (J/kg, ``SHR_CONST_LATICE``) and π (``SHR_CONST_PI``; ``rpi`` is rounded to ten
+#: digits).
+HFUS = 3.337e5
+PI_CLM = 3.141592653589793
 thk_bedrock = 3.0  # Thermal conductivity of saturated granitic rock (W/m/K)
 tkice = 2.29  # Thermal conductivity of ice (W/m/K)
 tkwat = 0.57  # Thermal conductivity of water (W/m/K)

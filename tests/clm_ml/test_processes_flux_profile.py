@@ -118,3 +118,18 @@ def test_water_vapor():
     np.testing.assert_allclose(desdt[jnp.array([0, 2])], fd[jnp.array([0, 2])], rtol=1e-4)
     lam = wv.lat_vap(t)
     assert float(lam[0]) == float(lam[1]) > float(lam[2])  # sublimation at or below freezing
+
+
+def test_a_soil_resistance_of_zero_leaves_the_aerodynamic_conductance():
+    """``soilres = 0`` (frost or dew on snow) is the aerodynamic conductance alone: the
+    limit of a vanishing resistance, with finite derivatives."""
+    _, ground, ref = _inputs(np.random.default_rng(3))
+    zero = fp.soil_fluxes(292.0, 1500.0, ground._replace(soilres=jnp.asarray(0.0)), ref)
+    tiny = fp.soil_fluxes(292.0, 1500.0, ground._replace(soilres=jnp.asarray(1e-9)), ref)
+    np.testing.assert_allclose(float(zero.lhsoi), float(tiny.lhsoi), rtol=1e-6)
+    np.testing.assert_allclose(zero.shsoi + zero.lhsoi + zero.gsoi, ground.rnsoi, atol=1e-9)
+
+    def lh(res):
+        return fp.soil_fluxes(292.0, 1500.0, ground._replace(soilres=res), ref).lhsoi
+
+    assert np.isfinite(float(jax.grad(lh)(jnp.asarray(0.0))))

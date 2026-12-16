@@ -124,6 +124,14 @@ class _Raw:
         value = self[name]
         return self.xp.where(self.xp.abs(value) < 1.0e30, value, self.xp.nan)
 
+    def snow_layer(self, name: str) -> np.ndarray:
+        """A field of the snow layers (time, patch, snow_layer): NaN above the top layer and
+        where the step has no snowpack."""
+        value = self.hydrology(name)
+        n = self.hydrology("snl_snow")
+        k = self.xp.arange(value.shape[-1])
+        return self.xp.where(k[None, None, :] < n[:, :, None], value, self.xp.nan)
+
     def by_group(self, total: str, sun: str, sha: str, band: int | None = None) -> np.ndarray:
         parts = [self[total], self[sun], self[sha]]
         if band is not None:
@@ -300,10 +308,13 @@ VARIABLES: tuple[VariableSpec, ...] = (
       "Ice of the soil levels during the step (0 in the bedrock levels; freeze and thaw)",
       ("soil_layer",), "", lambda r: r.hydrology("h2osoi_ice_soil")),
     V("snow_on_ground", "kg m-2",
-      "Snow lying on the ground at the end of the step: there is no snowpack, it waits for "
-      "the top soil level's heat to melt it (freeze and thaw)", (), "",
+      "Snow on the ground without snow layers at the end of the step: with snow.pack: store "
+      "all of it, waiting for the top soil level's heat to melt it; with the snowpack only "
+      "snow too thin for a layer (snow_water: all of it) (freeze and thaw)", (), "",
       lambda r: r.hydrology("h2osno_soil")),
-    V("snow_melt", "kg m-2 s-1", "Melt of the snow lying on the ground (freeze and thaw)",
+    V("snow_melt", "kg m-2 s-1",
+      "Melt of the snow on the ground without snow layers (with the snowpack: "
+      "snowpack_melt; freeze and thaw)",
       (), "", lambda r: r.hydrology("qflx_snomelt_soil")),
     V("soil_phase_change_heat", "W m-2",
       "Latent heat taken up by melting soil ice and snow, negative: freed by freezing "
@@ -335,6 +346,60 @@ VARIABLES: tuple[VariableSpec, ...] = (
       "Rate of subsidence of the ground: the thickness of the excess ice that melts, per "
       "second (excess ice; times the period's length for the subsidence over a period)",
       (), "", lambda r: r.hydrology("exice_subs_soil")),
+    # --- the snowpack (snow.pack: layers) -------------------------------------------------
+    V("snow_water", "kg m-2",
+      "Snow water at the end of the step: the layers and the snow without layers (snowpack)",
+      (), "", lambda r: r.hydrology("h2osno_total_snow")),
+    V("snow_depth", "m", "Snow depth at the end of the step (snowpack)", (), "",
+      lambda r: r.hydrology("snow_depth_snow")),
+    V("snow_cover_fraction", "1",
+      "Fraction of the ground covered by snow at the end of the step (snowpack)", (), "",
+      lambda r: r.hydrology("frac_sno_snow")),
+    V("snow_layers", "1", "Number of snow layers at the end of the step (snowpack)", (), "",
+      lambda r: r.hydrology("snl_snow")),
+    V("ground_albedo_direct", "1",
+      "Direct-beam albedo of the ground, soil and snow (snowpack)", ("band",), "",
+      lambda r: r.hydrology("albgrd_snow")),
+    V("ground_albedo_diffuse", "1", "Diffuse albedo of the ground, soil and snow (snowpack)",
+      ("band",), "", lambda r: r.hydrology("albgri_snow")),
+    V("snow_albedo_direct", "1", "Direct-beam albedo of the snow (snowpack)", ("band",), "",
+      lambda r: r.hydrology("albsnd_snow")),
+    V("snow_albedo_diffuse", "1", "Diffuse albedo of the snow (snowpack)", ("band",), "",
+      lambda r: r.hydrology("albsni_snow")),
+    V("snowpack_melt", "kg m-2 s-1",
+      "Melt of the snow: the layers and the snow without layers (snowpack)", (), "",
+      lambda r: r.hydrology("qflx_snomelt_snow")),
+    V("snowpack_refreezing", "kg m-2 s-1", "Refreezing of water in the snow layers (snowpack)",
+      (), "", lambda r: r.hydrology("qflx_snofrz_snow")),
+    V("snowpack_drainage", "kg m-2 s-1",
+      "Water leaving the bottom of the snow for the soil (snowpack)", (), "",
+      lambda r: r.hydrology("qflx_snow_drain_snow")),
+    V("snowpack_sublimation", "kg m-2 s-1",
+      "Sublimation less frost of the top snow layer (snowpack)", (), "",
+      lambda r: r.hydrology("qflx_sub_snow")),
+    V("snowpack_unmet_evaporation", "kg m-2 s-1",
+      "Vapour flux of the canopy's ground solution that the top snow layer could not give "
+      "(CTSM 5.4's limit; snowpack)", (), "", lambda r: r.hydrology("qflx_evap_unmet_snow")),
+    V("snowpack_capping", "kg m-2 s-1",
+      "Snow water above 10 000 mm removed from the bottom layer (snowpack)", (), "",
+      lambda r: r.hydrology("qflx_snwcp_snow")),
+    V("ground_roughness", "m", "Roughness length of the ground (snowpack)", (), "",
+      lambda r: r.hydrology("z0mg_snow")),
+    V("exposed_leaf_area_index", "m2 m-2", "Leaf area above the snow (snowpack)", (), "",
+      lambda r: r.hydrology("elai_snow")),
+    V("exposed_stem_area_index", "m2 m-2", "Stem area above the snow (snowpack)", (), "",
+      lambda r: r.hydrology("esai_snow")),
+    V("snow_layer_temperature", "K",
+      "Temperature of each snow layer, from the ground up (NaN above the top; snowpack)",
+      ("snow_layer",), "", lambda r: r.snow_layer("t_snow_snow")),
+    V("snow_layer_thickness", "m", "Thickness of each snow layer (snowpack)",
+      ("snow_layer",), "", lambda r: r.snow_layer("dz_snow_snow")),
+    V("snow_layer_ice", "kg m-2", "Ice of each snow layer (snowpack)", ("snow_layer",), "",
+      lambda r: r.snow_layer("ice_snow_snow")),
+    V("snow_layer_liquid_water", "kg m-2", "Liquid water of each snow layer (snowpack)",
+      ("snow_layer",), "", lambda r: r.snow_layer("liq_snow_snow")),
+    V("snow_layer_grain_radius", "um", "Effective grain radius of each snow layer (snowpack)",
+      ("snow_layer",), "", lambda r: r.snow_layer("rds_snow_snow")),
     # --- vertical profiles (profile.out, fluxprofile.out) -------------------------------
     V("layer_height", "m", "Height of layer center", ("layer",), "profile.out col 2",
       lambda r: r.layer(r["zs_profile"])),

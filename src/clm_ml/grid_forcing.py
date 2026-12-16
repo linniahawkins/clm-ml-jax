@@ -39,8 +39,8 @@ CLM's satellite phenology, and CLM's prescribed soil-moisture stream.
 
 **Vegetation**: the surface data's monthly ``MONTHLY_LAI``/``MONTHLY_SAI`` per PFT and
 gridcell, interpolated as CLM's satellite phenology does (:func:`clm_ml.grid.clm_monthly_weights`
-at the end of the step plus one step), then ``elai = tlai`` and ``esai = tsai`` (no snow
-burial: this model has no snow), not below 0. Unlike CLM, values below 0.05 are *not* set to
+at the end of the step plus one step), then ``elai = tlai`` and ``esai = tsai``, not below
+0 (with ``snow.pack: layers`` the step buries them under its own snow, as CLM does). Unlike CLM, values below 0.05 are *not* set to
 0: CLM does it to protect its big-leaf canopy from very small plant area, which
 the minimum plant area of every leafy layer (model.yaml
 ``canopy_layers.minimum_leafy_layer_plant_area``) does here; without the cutoff LAI and SAI

@@ -33,10 +33,14 @@ def read_clm_history_series(
     path: str,
     time_slices: Iterable[int],
     soil_adjust_path: Optional[str] = None,
+    leaf_area: str = "exposed",
 ) -> Dict[int, ClmHistoryRecord]:
     """The CLM history records of the given 1-based time slices: ``ELAI``, ``ESAI``,
     ``H2OSOI`` (the ``nlevsoi`` soil levels) and, with ``soil_adjust_path``, the
-    adjustment factor ``FACTOR``."""
+    adjustment factor ``FACTOR``. ``leaf_area="total"``: ``TLAI`` and ``TSAI`` instead of
+    ``ELAI`` and ``ESAI`` (the leaf and stem area before CLM buries them under its snow; a
+    run with its own snowpack buries them itself)."""
+    lai_name, sai_name = {"exposed": ("ELAI", "ESAI"), "total": ("TLAI", "TSAI")}[leaf_area]
     records = {}
     netcdf.LOCK.acquire()  # the adjustment file stays open while the history is read
     adjust = nc.Dataset(soil_adjust_path, "r") if soil_adjust_path else None
@@ -56,8 +60,14 @@ def read_clm_history_series(
                         "before forcing.clm_history.start or end after the file?)"
                     )
                 t = strt - 1
-                elai = float(ds.variables["ELAI"][t, 0])
-                esai = float(ds.variables["ESAI"][t, 0])
+                for name in (lai_name, sai_name):
+                    if name not in ds.variables:
+                        raise ValueError(
+                            f"{path}: no {name} (a run with snow.pack: layers reads CLM's "
+                            "total leaf and stem area, TLAI and TSAI)"
+                        )
+                elai = float(ds.variables[lai_name][t, 0])
+                esai = float(ds.variables[sai_name][t, 0])
                 h2osoi = np.array(ds.variables["H2OSOI"][t, :NLEVSOI, 0], dtype=np.float64)
                 factor = float(adjust.variables["FACTOR"][t]) if adjust is not None else None
                 records[strt] = ClmHistoryRecord(elai, esai, h2osoi, factor)
