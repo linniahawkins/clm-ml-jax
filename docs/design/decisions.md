@@ -1647,6 +1647,9 @@ Reason: CLM's order and rules wherever the canopy's solution allows them; the st
 its restarts unchanged.
 Source: implementation, Phase 14 step 14.6 (`step.py`, `config.py`, `params.py`, `state.py`,
 `io/restart.py`, `outputs.py`).
+*Revised 2026-12-16 (Phase 16):* in (1) the canopy's ground surface over snow layers is the
+top layer itself (decision 224), and its surface balance takes only the top layer's sunlight
+(decision 223).
 
 **197. No derivative rule for the snow layers' phase change**
 2026-12-04 · Phase 14 (step 14.4) · implementation · in force · Departure from Fortran: no
@@ -1763,6 +1766,8 @@ alone is incomplete. Over melting snow the canopy's ground temperature runs up t
 0 °C (CLM-ml v2 solves a surface temperature and conducts across half the top layer; CLM's
 surface is the top layer), and the sunlight absorbed below the top layer first warms that
 surface; both slow the melt (O107).
+*Revised 2026-12-16 (Phase 16):* O107 is corrected as CLM (decisions 223, 224): in 2008-09 the
+snow is gone on 20 April instead of 2 May (CLM: 8 April); the rest is the ground's exchange.
 Source: maintainer, 2026-12-05; probes in `/glade/derecho/scratch/linnia/phase14/umb_diag/`.
 
 **202. The checkpointed chunk gradient is compared within reverse mode's round-off**
@@ -2098,6 +2103,33 @@ layers). Reported: the ground's net radiation and heat flux count all of its sun
 canopy's energy check counts the part that bypasses the surface. Checked: the top layer's
 share equals CTSM 5.4's `sabg_lyr` in every case of the snow albedo golden data.
 Reason: O107; the maintainer chose CLM's rule ("copy CLM for both fault 1 and 2").
+Source: maintainer, 2026-12-16; probes `/glade/derecho/scratch/linnia/phase16/probe/`.
+
+**224. Over snow layers the canopy's ground surface is the top snow layer (CLM's surface)**
+2026-12-16 · Phase 16 (O107) · maintainer · in force · Departure from CLM-ml v2: yes (no snow there)
+With snow layers at the step's start, the ground's temperature in the canopy's flux-profile
+solution is the top snow layer's (`flux_profile.Ground.on_layer`: the limit of a vanishing
+distance to the layer's node; CLM's `t_grnd = t_soisno(snl+1)` with one ground surface), and
+the heat into the layer is what the surface energy balance leaves. The heat solve linearizes
+that flux in the layer's temperature, `dhsdT = -(cgrnds + lambda cgrndl) - 4 emg sb T^3`
+(CLM's `ComputeGroundHeatFluxAndDeriv`; `cgrnds`, `cgrndl` the sub-step means of the
+derivatives of the ground's sensible heat and vapour flux at fixed canopy air), as for bare
+ground (decision 209); after the solve the ground's sensible heat, vapour flux and emitted
+longwave are corrected by the surface's change over the step (CLM's `SoilFluxes`), and so are
+the patch's sensible and latent heat, upward longwave and net radiation. The canopy air's
+temperature and vapour keep the values of the canopy's solution (the corrections are not fed
+back into the air layers). Before (decision 196, item 1): CLM-ml v2's interface, a surface
+temperature of its own conducting across half the top layer, which over a melting layer held
+at 0 °C ran up to 6 K above freezing (O107). Steps whose snowfall starts the pack keep CLM-ml
+v2's surface (the fluxes saw no layers, O111). Runs without snow layers are unchanged, bit for
+bit (CHATS reference). Probes at US-UMB, winter 2008-09 (CLM: snow gone 8 April, peak 117 mm):
+the model before 2 May (peak 206 mm); decision 223 alone 28 April (199); this decision alone
+or with 223, 20 April (188); with 223 the snow differs by under 0.001 mm (the sunlight below
+the top layer melts the same snow), the soil under it by up to 0.5 K. The corrections after
+the heat solve: mean 1.9, 99th percentile 10, at most 36 W m⁻² (hourly); the top layer's
+hourly change at most 1.8 K (3.6 before). The 12 days left are the ground's weak exchange with
+the air under a leafless canopy (decisions 199, 201; O102).
+Reason: O107; the maintainer chose CLM's surface ("copy CLM for both fault 1 and 2").
 Source: maintainer, 2026-12-16; probes `/glade/derecho/scratch/linnia/phase16/probe/`.
 
 ## B. Configuration and user interface

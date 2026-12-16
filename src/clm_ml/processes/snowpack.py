@@ -180,10 +180,11 @@ def heat(
     source in each level; melting and refreezing of the snow layers, then of the soil (with
     the snow without layers).
 
-    ``dhsdt`` (bare ground): the derivative of ``gsoi`` with respect to the temperature of the
-    top layer, which the heat solve and both phase changes then treat as CLM's surface energy
-    balance (the ponded water has no temperature of its own: the surface feedback is the
-    whole top layer's); ``None``: ``gsoi`` is given. ``fall``: the step's snowfall
+    ``dhsdt`` (bare ground; a canopy's ground over snow layers): the derivative of ``gsoi``
+    with respect to the temperature of the top layer, which the heat solve and both phase
+    changes then treat as CLM's surface energy balance (the ponded water has no temperature
+    of its own: the surface feedback is the whole top layer's); 0 or ``None``: ``gsoi`` is
+    given. ``fall``: the step's snowfall
     (:func:`snowfall`) when it was formed before the fluxes (bare ground, CLM's order);
     ``None``: formed here, after the canopy's fluxes. ``sw_below`` (W m⁻²): the sunlight the
     surface energy balance left out (it took only the top layer's share, from the pack at
@@ -249,7 +250,8 @@ def heat(
     change = soil.phase_change(
         t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], store1, new_snow.snow_depth,
         dtime / thermal.cv[:n_soil], zero if dhsdt is None else dhsdt,
-        frac_h2osfc if dhsdt is None else 0.0, k.watsat[:n_soil], k.sucsat[:n_soil],
+        frac_h2osfc if dhsdt is None else jnp.where(dhsdt != 0.0, 0.0, frac_h2osfc),
+        k.watsat[:n_soil], k.sucsat[:n_soil],
         k.bsw[:n_soil], dz_x[:n_soil], dtime,
         excess_ice=None if excess is None else excess[:n_soil],
         derivative=phase_change_derivative, snow_above=layers1.n > 0, frac_sno_eff=fse1,

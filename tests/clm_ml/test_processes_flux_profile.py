@@ -103,6 +103,41 @@ def test_leaf_and_soil_fluxes_close_their_energy_balance():
     np.testing.assert_allclose(s.lhsoi, s.etsoi * wv.lat_vap(ref.tref), rtol=1e-14)
 
 
+def test_a_surface_on_the_top_snow_layer():
+    """The surface at the top snow layer's temperature (CLM's surface over snow): Fortran's
+    checks pass, the heat into the layer is the balance's residual, it is the limit of a
+    vanishing distance to the layer's node, the derivatives are CLM's cgrnds and cgrndl, and
+    ``on_layer`` False gives the solution without it, bit for bit."""
+    canopy, ground, ref = _inputs(np.random.default_rng(3))
+    layers = _layers()
+    on = ground._replace(on_layer=jnp.asarray(True))
+    f = fp.implicit(canopy, on, ref, layers, DTIME)
+    errors = fp.implicit_errors(f, canopy, on, layers)
+    for name, value in errors._asdict().items():
+        assert float(value) < TOLERANCE.get(name, 1e-3) * 1e-3, (name, float(value))
+    assert float(f.soil.tg) == float(ground.soil_t)
+    np.testing.assert_allclose(
+        f.soil.gsoi, ground.rnsoi - f.soil.shsoi - f.soil.lhsoi, rtol=0, atol=1e-12
+    )
+    # the limit: a node 1 nm below the surface
+    near = fp.implicit(canopy, ground._replace(soil_dz=jnp.asarray(1e-9)), ref, layers, DTIME)
+    assert abs(float(near.soil.tg - f.soil.tg)) < 1e-6
+    for name in ("shsoi", "lhsoi", "gsoi"):
+        np.testing.assert_allclose(getattr(near.soil, name), getattr(f.soil, name), atol=1e-4)
+    np.testing.assert_allclose(near.tair, f.tair, atol=1e-6)
+    # derivatives at fixed air: the fluxes are linear in the surface temperature
+    dt = 0.1
+    g1 = fp.soil_fluxes(f.tair[0], f.eair[0], on._replace(soil_t=on.soil_t + dt), ref)
+    g0 = fp.soil_fluxes(f.tair[0], f.eair[0], on, ref)
+    np.testing.assert_allclose((g1.shsoi - g0.shsoi) / dt, g0.cgrnds, rtol=1e-9)
+    np.testing.assert_allclose((g1.etsoi - g0.etsoi) / dt, g0.cgrndl, rtol=1e-9)
+    # off: the solution without the option
+    a = fp.implicit(canopy, ground, ref, layers, DTIME)
+    b = fp.implicit(canopy, ground._replace(on_layer=jnp.asarray(False)), ref, layers, DTIME)
+    for x, y in zip(jax.tree.leaves(a), jax.tree.leaves(b)):
+        np.testing.assert_array_equal(np.asarray(x), np.asarray(y))
+
+
 def test_well_mixed_is_refused():
     with pytest.raises(NotImplementedError):
         fp.FLUX_PROFILE["well_mixed"]()

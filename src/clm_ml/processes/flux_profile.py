@@ -55,6 +55,11 @@ class Ground(NamedTuple):
     #: the air at the reference height). Not in CLM-ml v2: CLM's, by the water of the top
     #: snow or soil layer.
     lam: Array | None = None
+    #: the surface is the top snow layer itself (None: never): its temperature is the
+    #: layer's (``soil_t``) and the heat into the layer is what the surface energy balance
+    #: leaves. Not in CLM-ml v2 (no snowpack), which conducts across half the top layer to
+    #: a surface temperature of its own; CLM's ground surface over snow.
+    on_layer: Array | None = None
 
 
 class Canopy(NamedTuple):
@@ -98,6 +103,11 @@ class SoilFluxes(NamedTuple):
     gsoi: Array  # soil heat flux, W/m2
     etsoi: Array  # water vapor flux, mol H2O/m2/s
     error: Array  # energy balance error, W/m2 (Fortran stops above 1e-3)
+    #: derivatives with respect to the surface temperature at fixed air temperature and
+    #: vapour (CLM's ``cgrnds``, ``cgrndl``): sensible heat, W/m2/K; water vapor flux,
+    #: mol H2O/m2/s/K
+    cgrnds: Array
+    cgrndl: Array
 
 
 class ImplicitFluxes(NamedTuple):
@@ -189,7 +199,8 @@ def _vapour_conductance(g: Ground, r: Reference) -> Array:
 def soil_fluxes(tair1, eair1, ground: Ground, ref: Reference) -> SoilFluxes:
     """Soil surface temperature and fluxes for given air temperature ``tair1`` (K) and vapor
     pressure ``eair1`` (Pa) of the lowest layer, from the surface energy balance linearized
-    about ``tg_bef`` (Bonan et al. 2018, eqs. 14-15).
+    about ``tg_bef`` (Bonan et al. 2018, eqs. 14-15). With ``ground.on_layer`` the surface
+    temperature is the top layer's and the heat flux into it the balance's residual.
 
     Fortran reference: MLSoilFluxesMod.F90::SoilFluxes.
     Reads: ``tair_profile`` and ``eair_profile`` of layer 1, ``tref_forcing``,
@@ -211,14 +222,20 @@ def soil_fluxes(tair1, eair1, ground: Ground, ref: Reference) -> SoilFluxes:
     num4 = g.rnsoi - num2 * g.rhg * (qsat - dqsat * g.tg_bef) + num3 * g.soil_t
     den = num1 + num2 * dqsat * g.rhg + num3
     tg = (num1 * tair1 + num2 * (eair1 / r.pref) + num4) / den
+    if g.on_layer is not None:
+        tg = jnp.where(g.on_layer, g.soil_t, tg)
 
     shsoi = r.cpair * (tg - tair1) * g.gac0
     eg = g.rhg * (esat + desat * (tg - g.tg_bef))
     lhsoi = lam * (eg - eair1) / r.pref * gw
     gsoi = g.soil_tk * (tg - g.soil_t) / g.soil_dz
+    if g.on_layer is not None:
+        gsoi = jnp.where(g.on_layer, g.rnsoi - shsoi - lhsoi, gsoi)
     error = g.rnsoi - shsoi - lhsoi - gsoi
     etsoi = lhsoi / lam
-    return SoilFluxes(tg, eg, shsoi, lhsoi, gsoi, etsoi, error)
+    cgrnds = r.cpair * g.gac0
+    cgrndl = gw * g.rhg * dqsat
+    return SoilFluxes(tg, eg, shsoi, lhsoi, gsoi, etsoi, error, cgrnds, cgrndl)
 
 
 def implicit(
@@ -276,6 +293,12 @@ def implicit(
     alpha0 = r.cpair * g.gac0 / den
     beta0 = lam_g * gs0 / den
     delta0 = (g.rnsoi - lam_g * g.rhg * gs0 * (qsat0 - dqsat0 * g.tg_bef) - c01) / den
+    if g.on_layer is not None:
+        # the surface is the top snow layer: t0 = soil_t (the limit of a vanishing distance
+        # to the layer's node)
+        alpha0 = jnp.where(g.on_layer, 0.0, alpha0)
+        beta0 = jnp.where(g.on_layer, 0.0, beta0)
+        delta0 = jnp.where(g.on_layer, g.soil_t, delta0)
 
     # Leaf temperature coefficients (Bonan et al. 2018, eqs. 10-13, A1-A5), (layer, leaf)
     active = (dpai > 0.0)[:, None]
@@ -400,6 +423,8 @@ def implicit(
     sh0 = -r.cpair * (tair[0] - t0) * g.gac0
     et0 = -(eair[0] - e0) / r.pref * gs0
     g0 = -g.soil_tk / g.soil_dz * g.soil_t + g.soil_tk / g.soil_dz * t0
+    if g.on_layer is not None:
+        g0 = jnp.where(g.on_layer, g.rnsoi - sh0 - lam_g * et0, g0)
 
     implicit_fluxes = ImplicitFluxes(
         lambda_, shsrc, etsrc, stveg, tleaf_implic, avail_energy, storage_sh, storage_et, sh0,
