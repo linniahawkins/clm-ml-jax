@@ -361,6 +361,19 @@ def step(
     lsc = plant_resistance(dpai, roots.rsoil, params.plant_conductance)
     cpleaf = leaf_heat_capacity(dpai, params.sla_top)
 
+    # Under snow layers the ground's surface energy balance takes only the top layer's share
+    # of the ground's sunlight, from the pack at the step's start (CLM's sabg_lyr); the rest
+    # is absorbed below it in the heat solve
+    snow_absorption = None
+    if col.snow_start is not None:
+        albedo = col.snow_start.albedo
+        snow_absorption = (
+            col.snow_start.pack.n,
+            albedo.flx_absd,
+            albedo.flx_absi,
+            state.snow.depth,
+        )
+
     # The canopy sub-steps
     times = tuple(
         jnp.asarray(d, dtype=jnp.float64)
@@ -375,7 +388,7 @@ def step(
         qflx_rain=inputs.rain, qflx_snow=inputs.snow, rhg=col.rhg, soilres=col.soilresis,
         soil_t=col.surface_t, soil_dz=col.surface_dz, soil_tk=col.surface_tk, cpleaf=cpleaf,
         lsc=lsc, psis=roots.psis, lam_ground=col.lam_ground, emg_ground=col.emg,
-        z0mg_ground=col.z0mg, snow_ground=col.on_snow,
+        z0mg_ground=col.z0mg, snow_ground=col.on_snow, snow_absorption=snow_absorption,
     )  # fmt: skip
     c = state.canopy
     n_slots = lay.dz.shape[-1]
@@ -409,6 +422,11 @@ def step(
     # Averages over the sub-steps (layers in use, levels up to the top layer in use; the
     # other slots keep the sub-step values) — MLTimeStepFluxIntegration
     means = canopy.average(sums, options.n_substeps)
+    sw_below = None
+    if snow_absorption is not None:
+        sw_below = jnp.where(
+            col.on_snow, means.swsoi[0] + means.swsoi[1] + means.lwsoi - means.rnsoi, 0.0
+        )
     up_to_top = jnp.arange(lay.dz.shape[0] + 1) <= lay.n_layers
 
     # Canopy totals (the averages through a barrier, as Fortran stores them first)
@@ -424,6 +442,7 @@ def step(
         area.lai,
         area.sai,
         flux_profile_type=options.flux_profile_type,
+        sw_below=sw_below,
     )
     errors = end.balance_error
     for i in range(4):
@@ -450,12 +469,16 @@ def step(
         gsoi=means.gsoi, qflx_tflrain=means.qflx_tflrain, qflx_tflsnow=means.qflx_tflsnow,
         swsoi=means.swsoi, swbeam=means.swbeam[0], swdwn=means.swdwn[0],
         ground_evaporation=ground_evaporation, transpiration=transpiration,
-        root_uptake=root_uptake, t_grnd=None,
+        root_uptake=root_uptake, t_grnd=None, sw_below=sw_below,
     )  # fmt: skip
     after = ground_column.column_end(
         state, col, fluxes, inputs, k, params, snicar_tables, errors, options
     )
     errors = after.errors
+    # The ground's net radiation and heat flux count all of its sunlight
+    rnsoi, gsoi = means.rnsoi, means.gsoi
+    if sw_below is not None:
+        rnsoi, gsoi = rnsoi + sw_below, gsoi + sw_below
 
     new_state = State(
         canopy=CanopyState(
@@ -525,10 +548,10 @@ def step(
         tavegsun_canopy=totals.tavegsun,
         tavegsha_canopy=totals.tavegsha,
         fracminlwp_canopy=totals.fracminlwp,
-        rnsoi_soil=means.rnsoi,
+        rnsoi_soil=rnsoi,
         shsoi_soil=means.shsoi,
         lhsoi_soil=means.lhsoi,
-        gsoi_soil=means.gsoi,
+        gsoi_soil=gsoi,
         btran_soil=end.btran_soil,
         psis_soil=roots.psis,
         t_ref2m_bare=_fill(zero),

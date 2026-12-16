@@ -24,6 +24,7 @@ from jax.extend.core import Literal
 
 from clm_ml.processes.constants import grav, mmh2o, rgas
 from clm_ml.processes.layers import pad_with_top
+from clm_ml.processes.snow_albedo import surface_sunlight
 from clm_ml.processes.water_vapor import lat_vap, sat_vap
 from clm_ml.state import PatchLayers
 
@@ -264,6 +265,7 @@ def canopy_totals(
     sai: Array,
     *,
     flux_profile_type: int,
+    sw_below: Array | None = None,
 ) -> CanopyTotals:
     """Canopy totals from the step's averaged fluxes (``means``) and the end-of-step layers
     and leaves; ``lai``, ``sai`` the canopy's leaf and stem area (``sai`` with the per-layer
@@ -274,6 +276,9 @@ def canopy_totals(
     (``lhflx`` the sub-step average of the canopy-top latent heat flux, not in CLM-ml v2;
     Fortran ``etair(ncan) * LatVap(tref)`` with the averaged ``etair`` and the last sub-step's
     ``tref``); 0 or -1 the vegetation's plus the ground's.
+
+    ``sw_below`` (W m⁻²): the ground's sunlight absorbed below the top snow layer, which
+    bypasses the ground's surface energy balance (None: none).
 
     Fortran reference: MLCanopyFluxesMod.F90::CanopyFluxesDiagnostics.
     """
@@ -381,6 +386,8 @@ def canopy_totals(
     )
     err2 = rnet - (radin - radout)
     avail = radin - radout - means.gsoi
+    if sw_below is not None:
+        avail = avail - sw_below
     flux = shflx + lhflx + stflx_air + stflx_veg
     err3 = avail - flux
     swbeam_top = jnp.take(means.swbeam, layers.n_within, axis=0)
@@ -592,6 +599,11 @@ class SubstepInputs(NamedTuple):
     #: the ground is a snow layer (None: never), where vapour moving toward it meets no soil
     #: resistance (CLM's dew and frost)
     snow_ground: Array | None = None
+    #: the snowpack at the step's start for the sunlight it absorbs: (layers, the absorption
+    #: per unit direct and diffuse light of :func:`snow_albedo.ground_albedo`, snow depth);
+    #: the ground's surface energy balance takes only the top layer's share of the ground's
+    #: sunlight, as CLM (None: all of it, CLM-ml v2's)
+    snow_absorption: tuple | None = None
 
 
 #: Fields of :class:`Substep` by kind (their CLM-ml v2 ``mlcanopy_type`` names; the kind gives the
@@ -1016,6 +1028,19 @@ def _fluxes_stabilized_obukhov(opt: SubstepOptions, c3: bool):
     return fluxes
 
 
+def _surface_sunlight(c: Substep, x: SubstepInputs) -> Array:
+    """The ground's absorbed sunlight in its surface energy balance (W m⁻²): all of it, or
+    under snow layers the top layer's share, from the light reaching the ground in this
+    sub-step. Not in CLM-ml v2 (no snowpack)."""
+    sabg = c.swsoi_soil[0] + c.swsoi_soil[1]
+    if x.snow_absorption is None:
+        return sabg
+    n, flx_absd, flx_absi, depth = x.snow_absorption
+    return surface_sunlight(
+        n, flx_absd, flx_absi, c.swbeam_profile[0], c.swdwn_profile[0], sabg, depth
+    )
+
+
 def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3: bool, stage):
     """One Runge-Kutta stage (1-based ``stage``; the last one, after the method's stages,
     only computes the fluxes): the canopy processes, then the state update. ``tables``: the
@@ -1054,7 +1079,7 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
     # Net radiation — Fortran lines 301-307 (every slot)
     c = c._replace(
         rnleaf_leaf=c.swleaf_leaf[..., 0] + c.swleaf_leaf[..., 1] + c.lwleaf_leaf,
-        rnsoi_soil=c.swsoi_soil[0] + c.swsoi_soil[1] + c.lwsoi_soil,
+        rnsoi_soil=_surface_sunlight(c, x) + c.lwsoi_soil,
     )
 
     # Turbulence, leaf boundary layers, interception, wetted fraction, photosynthesis and the

@@ -2083,6 +2083,23 @@ outside the repository: `/glade/work/linnia/phase15_bare/`). Hourly means, 1 Aug
 Reason: decision 213; the translation is judged against CLM.
 Source: Phase 15.8 (plan section 12.4).
 
+**223. Under snow layers the canopy's ground balance takes only the top layer's sunlight**
+2026-12-16 · Phase 16 (O107) · maintainer · in force · Departure from CLM: no
+With snow layers at the step's start, the ground's surface energy balance in the canopy's
+flux-profile solution takes only the top snow layer's share of the ground's absorbed sunlight
+(CLM's `sabg_lyr(snl+1)` in `ComputeGroundHeatFluxAndDeriv`), found in each sub-step from the
+start pack's absorption profile (`snow_albedo.surface_sunlight`); the rest is absorbed in the
+layers below it and the soil in the heat solve, in that profile's proportions, scaled to what
+the surface left out. Before, all of the ground's sunlight entered the surface balance and the
+part absorbed below was taken back from the top layer's flux: energy was conserved but the
+light first warmed the surface, which lost part of it as longwave and sensible heat. A step
+whose snowfall starts the pack keeps all of the sunlight at the surface (the fluxes saw no
+layers). Reported: the ground's net radiation and heat flux count all of its sunlight; the
+canopy's energy check counts the part that bypasses the surface. Checked: the top layer's
+share equals CTSM 5.4's `sabg_lyr` in every case of the snow albedo golden data.
+Reason: O107; the maintainer chose CLM's rule ("copy CLM for both fault 1 and 2").
+Source: maintainer, 2026-12-16; probes `/glade/derecho/scratch/linnia/phase16/probe/`.
+
 ## B. Configuration and user interface
 
 **7. Names and platform**

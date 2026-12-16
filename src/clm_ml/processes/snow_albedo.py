@@ -493,6 +493,18 @@ def absorbed_by_layer(
     return jnp.where(n > 0, profile, jnp.where(soil, sabg, 0.0))
 
 
+def surface_sunlight(n, flx_absd, flx_absi, trd, tri, sabg, snow_depth) -> Array:
+    """The part of the ground's absorbed sunlight ``sabg`` (W m⁻²) that enters the surface
+    energy balance: with snow layers the top layer's (:func:`absorbed_by_layer`), the rest
+    being absorbed below it; without layers all of it.
+
+    Fortran reference: CTSM SoilTemperatureMod.F90::ComputeGroundHeatFluxAndDeriv
+    (``sabg_lyr(p, snl+1)`` in ``eflx_gnet_top``).
+    """
+    profile = absorbed_by_layer(n, flx_absd, flx_absi, trd, tri, sabg, snow_depth)
+    return jnp.where(n > 0, jnp.take(profile, jnp.maximum(n - 1, 0)), sabg)
+
+
 # ---------------------------------------------------------------------------
 # Grain growth
 # ---------------------------------------------------------------------------
