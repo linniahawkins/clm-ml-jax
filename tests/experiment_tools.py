@@ -64,6 +64,7 @@ def edit(folder, *, run=None, domain=None, model=None, params=None) -> Path:
             ["test parameters"],
             table.hydrology,
             table.snow,
+            table.bare_ground,
         )
     if any(c is not None for c in (run, domain, model)):
         upgrade_experiment(folder)

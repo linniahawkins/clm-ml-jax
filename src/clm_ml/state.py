@@ -218,6 +218,9 @@ class Diagnostics(NamedTuple):
     ice_snow_snow: Array  # (snow_level,) snow layer ice, kg m-2
     liq_snow_snow: Array  # (snow_level,) snow layer liquid water, kg m-2
     rds_snow_snow: Array  # (snow_level,) snow layer effective grain radius, um
+    # Bare ground (bare-ground patches; spval for vegetated ones)
+    t_ref2m_bare: Array  # () 2-m air temperature, K
+    q_ref2m_bare: Array  # () 2-m specific humidity, kg kg-1
     # Profiles
     wind_profile: Array  # (layer,) wind speed, m s-1
     shair_profile: Array  # (layer,) air sensible heat flux, W m-2

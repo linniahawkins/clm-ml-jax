@@ -1,10 +1,11 @@
 """
-Grid domains: gridcells and vegetated patches from a CLM surface dataset.
+Grid domains: gridcells and their patches (vegetation and bare ground) from a CLM surface
+dataset.
 
 ``domain.yaml``::
 
     type: grid
-    min_patch_weight: 0.01        # of the gridcell's vegetated area (then renormalized)
+    min_patch_weight: 0.01        # of the gridcell's soil and crop land (then renormalized)
     grid:
       surface_data: .../surfdata_0.9x1.25_hist_2000_16pfts_c251022.nc
       land_mask: .../<case>.clm2.h0a.2000-01.nc   # CLM history file: landmask == 1
@@ -13,13 +14,14 @@ Grid domains: gridcells and vegetated patches from a CLM surface dataset.
 What the loader takes from the surface data:
 
 - **Gridcells**: the surface-data cells with ``landmask == 1`` in the CLM history file (the
-  CLM run whose soil moisture is prescribed) and some vegetation; their latitude and
+  CLM run whose soil moisture is prescribed) and some soil or crop land; their latitude and
   longitude (``LATIXY``, ``LONGXY``).
-- **Patches**: one per PFT 1-16 with a non-zero area: natural PFTs 1-14 from
-  ``PCT_NATVEG * PCT_NAT_PFT`` and the crop types 15-16 from ``PCT_CROP * PCT_CFT``. Bare
-  ground (PFT 0) and the other land units are left out: the weights are the
-  patches' fractions of the gridcell's vegetated area. Patches below ``min_patch_weight``
-  are dropped and the rest renormalized (as for towers).
+- **Patches**: one per PFT 0-16 with a non-zero area: bare ground (PFT 0) and the natural
+  PFTs 1-14 from ``PCT_NATVEG * PCT_NAT_PFT``, the crop types 15-16 from ``PCT_CROP *
+  PCT_CFT``. The other land units (glacier, lake, urban, wetland) are left out: the weights
+  are the patches' fractions of the gridcell's soil and crop land units (CLM's ``istsoil``
+  and ``istcrop``). Patches below ``min_patch_weight`` are dropped and the rest renormalized
+  (as for towers).
 - **Canopy top and bottom** (``MONTHLY_HEIGHT_TOP/BOT``): CLM's satellite-phenology values
   at the run's first step (:func:`clm_monthly_weights`); the layer structure is fixed at
   setup. (In the 2000 surface data the heights do not vary by month.) The bottom is kept in
@@ -29,7 +31,8 @@ What the loader takes from the surface data:
   ``z0m = z0mr * htop`` and ``displa = displar * htop`` (CLM's ``ZengWang2007`` roughness;
   ``forc_hgt_u_patch = forc_hgt_u + z0m + displa``, ``Sa_z = 30 m`` in CLM's data
   atmosphere), with ``z0mr`` and ``displar`` the PFT's ``z0m_to_height_ratio`` and
-  ``displacement_to_height_ratio`` in params.yaml (e.g. the built-in ``clm6``).
+  ``displacement_to_height_ratio`` in params.yaml (e.g. the built-in ``clm6``). Bare
+  ground: the forcing height itself (its step adds the ground's roughness, CLM's rule).
 - **Soil column** (one per patch, ``soil.columns: per_patch``): ``PCT_SAND``, ``PCT_CLAY``,
   ``ORGANIC`` of every surface-data layer, mapped to the soil levels as CLM maps them
   (``grid.soil_texture: layers``, the default; :func:`clm_ml.setup.soil.texture_profile`),
@@ -236,16 +239,17 @@ def load_grid_domain(
                 f"{surf}: expected {N_NATPFT} natural PFTs and {len(CFT_PFTS)} crop types "
                 f"(a 16-PFT surface dataset); got {nat_pft.shape[0]} and {cft.shape[0]}"
             )
-        # area of each PFT 1-16 in percent of the gridcell, (16, lat, lon)
-        area = np.concatenate([natveg[None] * nat_pft[1:] / 100.0, crop[None] * cft / 100.0])
+        # area of each PFT 0-16 in percent of the gridcell, (17, lat, lon)
+        area = np.concatenate([natveg[None] * nat_pft / 100.0, crop[None] * cft / 100.0])
         area = np.where(np.isfinite(area), area, 0.0)
-        vegetated = area.sum(axis=0)
-        cells = landmask & (vegetated > 0.0) & _in_region(lat2, lon2, section.region)
+        vegetated = area[1:].sum(axis=0)
+        soil_land = area.sum(axis=0)  # the soil and crop land units
+        cells = landmask & (soil_land > 0.0) & _in_region(lat2, lon2, section.region)
         rows, cols = np.nonzero(cells)
         if section.max_gridcells is not None:
             rows, cols = rows[: section.max_gridcells], cols[: section.max_gridcells]
         if rows.size == 0:
-            raise ConfigError("domain.yaml: grid: no vegetated land gridcell in the domain")
+            raise ConfigError("domain.yaml: grid: no gridcell with soil or crop land in the domain")
 
         # CLM's satellite-phenology heights at the first step
         when = satellite_phenology_date(start, step_seconds)
@@ -254,10 +258,10 @@ def load_grid_domain(
         def at_cells(name, level):  # one level of a (level, lat, lon) field
             return np.ma.filled(ds.variables[name][level], np.nan)[rows, cols].astype(float)
 
-        def monthly(name):  # (16, cells): PFTs 1-16 at the first step
+        def monthly(name):  # (17, cells): PFTs 0-16 at the first step
             v = ds.variables[name]
-            a = np.ma.filled(v[m1 - 1], np.nan)[1:17][:, rows, cols].astype(float)
-            b = np.ma.filled(v[m2 - 1], np.nan)[1:17][:, rows, cols].astype(float)
+            a = np.ma.filled(v[m1 - 1], np.nan)[0:17][:, rows, cols].astype(float)
+            b = np.ma.filled(v[m2 - 1], np.nan)[0:17][:, rows, cols].astype(float)
             return w1 * a + w2 * b
 
         htop, hbot = monthly("MONTHLY_HEIGHT_TOP"), monthly("MONTHLY_HEIGHT_BOT")
@@ -280,7 +284,7 @@ def load_grid_domain(
         fmax, slope = surface("FMAX"), surface("SLOPE")
         std_elev = surface("STD_ELEV")
 
-    cell_area = area[:, rows, cols]  # (16, ng)
+    cell_area = area[:, rows, cols]  # (17, ng)
     frac = cell_area / cell_area.sum(axis=0, keepdims=True)
     keep = frac > 0.0
     if min_patch_weight > 0.0:
@@ -291,11 +295,13 @@ def load_grid_domain(
     weight = np.where(keep, frac, 0.0)
     weight = weight / weight.sum(axis=0, keepdims=True)
     g_of, k_pft = np.nonzero(keep.T)  # gridcell-major order, then PFT
-    pft = k_pft + 1
+    pft = k_pft
     n_p = pft.size
+    bare = pft == 0
+    vegetated_pfts = sorted(set(pft.tolist()) - {0})  # bare ground has no canopy parameters
 
     ratios = ("z0m_to_height_ratio", "displacement_to_height_ratio")
-    missing = params.missing_for(sorted(set(pft.tolist())), ratios)
+    missing = params.missing_for(vegetated_pfts, ratios)
     if missing:
         raise ConfigError(
             f"params ({params.source}): no value for {missing[:4]}: grid runs need each PFT's "
@@ -303,11 +309,11 @@ def load_grid_domain(
         )
     z0mr = np.asarray(params.values[ratios[0]], dtype=float)[pft]
     displar = np.asarray(params.values[ratios[1]], dtype=float)[pft]
-    top = htop[k_pft, g_of]
-    if not np.all(np.isfinite(top)) or np.any(top <= 0.0):
-        bad = int(np.sum(~(top > 0.0)))
+    top = np.where(bare, np.nan, htop[k_pft, g_of])  # bare: the setup's placeholder grid
+    if not np.all(np.isfinite(top[~bare])) or np.any(top[~bare] <= 0.0):
+        bad = int(np.sum(~(top[~bare] > 0.0)))
         raise ConfigError(f"{surf}: {bad} patches have no canopy height (MONTHLY_HEIGHT_TOP)")
-    zref = section.forcing_height + (z0mr + displar) * top
+    zref = np.where(bare, section.forcing_height, section.forcing_height + (z0mr + displar) * top)
 
     lat, lon = lat2[rows, cols], lon2[rows, cols]
     names = tuple(f"{la:.2f}N_{lo:.2f}E" for la, lo in zip(lat, lon))
@@ -321,6 +327,7 @@ def load_grid_domain(
         area=cell_km2[rows, cols],
         land_fraction=landfrac[rows, cols],
         vegetated_fraction=vegetated[rows, cols] / 100.0,  # PCT_* are percent of the land
+        bare_fraction=area[0][rows, cols] / 100.0,
     )
     patches = Patches(
         gridcell_index=g_of.astype(int),
@@ -333,7 +340,7 @@ def load_grid_domain(
         stem_area_profile_beta=np.full((n_p, 2), np.nan),
         n_layers_within=np.zeros(n_p, dtype=int),
         n_layers_above=np.zeros(n_p, dtype=int),
-        canopy_bottom=hbot[k_pft, g_of],
+        canopy_bottom=np.where(bare, np.nan, hbot[k_pft, g_of]),
         measurement_height=zref,
     )
     columns = SoilColumns(
@@ -351,7 +358,7 @@ def load_grid_domain(
         organic_matter_layers=None if layers is None else layers[2][g_of],
     )
     domain = Domain(gridcells, patches, columns, towers={})
-    missing = params.missing_for(sorted(set(pft.tolist())))
+    missing = params.missing_for(vegetated_pfts)
     if missing:
         raise ConfigError(f"params: no value for {missing[:5]} (used by the domain)")
     bad_soil = (sand + clay <= 0.0) | ~np.isfinite(sand + clay + organic + zbed)

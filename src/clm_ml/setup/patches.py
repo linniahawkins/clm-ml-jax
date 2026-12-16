@@ -29,6 +29,7 @@ class PatchSetup(NamedTuple):
     c3: np.ndarray  # (P,) bool: C3 photosynthesis (static per group of patches)
     pft: np.ndarray  # (P,) int: the PFT (row of the parameter table)
     soil_depth: np.ndarray  # (P, nlevgrnd) soil node depths, m (output metadata)
+    bare: np.ndarray = None  # (P,) bool: bare ground (PFT 0; static per group of patches)
 
 
 def empty_snow_state(n_p: int):
@@ -63,17 +64,23 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
     ``qref`` (kg/kg), ``pref`` (Pa), ``pco2`` (Pa) of the forcing; ``tsoi`` (P, nlevgrnd) the
     initial soil temperature (K); ``tacclim`` (P,) the initial acclimation temperature (K).
     ``acclimation_steps``: the steps the initial acclimation temperature counts for (0: the
-    first step's update sets it to that step's air temperature, which it already is)."""
+    first step's update sets it to that step's air temperature, which it already is).
+
+    A bare-ground patch (PFT 0) gets the arrays of every patch: a placeholder layer grid (two
+    layers about :data:`clm_ml.setup.tables.BARE_GROUND_GRID_HEIGHT`) with no layer
+    in use (``n_layers`` 0, which marks the patch as bare in the outputs), no roots, and the
+    canopy state of that grid, which its step carries unchanged."""
     pt, cols = domain.patches, domain.columns
     pft = np.asarray(pt.pft_index, dtype=int)
     gi, ci = np.asarray(pt.gridcell_index, dtype=int), np.asarray(pt.column_index, dtype=int)
     n_p = len(pft)
+    bare = pft == 0
     layers_cfg = config.canopy_layers
     max_layers = int(layers_cfg.max_layers)
 
     # vegetation (TowerVeg, getPADparameters)
     htop = canopy.canopy_heights(pt.canopy_height, pft)
-    root = np.asarray(pt.root_biomass, dtype=float)
+    root = np.where(bare, 1.0, np.asarray(pt.root_biomass, dtype=float))  # bare: unused
     if not (root > 0.0).all():  # NaN: missing
         bad = [int(i) for i in np.flatnonzero(~(root > 0.0))]
         raise ValueError(f"patches {bad}: root biomass must be given and positive (TowerVeg)")
@@ -85,6 +92,8 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
     model_within, model_above = (0, 0) if isinstance(counts, str) else (counts.within, counts.above)
     within = np.where(own, pt.n_layers_within, model_within).astype(int)
     above = np.where(own, pt.n_layers_above, model_above).astype(int)
+    # bare ground's placeholder grid: one layer below and one above its height
+    within, above = np.where(bare, 1, within), np.where(bare, 1, above)
     zref = patch_heights(domain)
     grid = canopy.vertical_structure(
         zref, htop, lai_b, sai_b, within, above, max_layers, float(layers_cfg.dz_tall),
@@ -110,7 +119,8 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
     albsat, albdry = soil.soil_albedos(cols.color_class)
     beta = np.asarray(params.values["root_profile_beta"], dtype=float)[pft]
     nbed = nbed_col[ci]
-    rootfr = soil.root_fractions(beta, zi, nbed, nlevsoi)
+    rootfr = soil.root_fractions(np.where(bare, 0.9, beta), zi, nbed, nlevsoi)
+    rootfr = np.where(bare[:, None], 0.0, rootfr)  # bare ground: no roots
 
     def per_patch(a):
         return np.broadcast_to(a, (n_p,) + np.shape(a)).copy()
@@ -132,9 +142,9 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
     g = domain.gridcells
     constants = PatchConstants(
         layers=PatchLayers(
-            n_layers=grid["n_layers"],
-            n_within=grid["n_within"],
-            first_leafy=grid["first_leafy"],
+            n_layers=np.where(bare, 0, grid["n_layers"]).astype(grid["n_layers"].dtype),
+            n_within=np.where(bare, 0, grid["n_within"]).astype(grid["n_within"].dtype),
+            first_leafy=np.where(bare, 0, grid["first_leafy"]).astype(grid["first_leafy"].dtype),
             dz=grid["dz"],
             zs=grid["zs"],
             zw=grid["zw"],
@@ -195,4 +205,4 @@ def build_patches(domain, params, config, first: dict, acclimation_steps: float 
         snow=empty_snow_state(n_p),
     )
     c3 = np.round(np.asarray(params.values["c3_photosynthesis"], dtype=float)[pft]) == 1
-    return PatchSetup(constants, state, c3, pft, per_patch(z))
+    return PatchSetup(constants, state, c3 & ~bare, pft, per_patch(z), bare)

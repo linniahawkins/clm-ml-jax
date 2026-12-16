@@ -292,8 +292,9 @@ class OutputStreamSection:
         "Patch values, gridcell means (over the patches, by area), or both. A grid run's "
         "gridcell file is on the latitude-longitude grid of the surface data (the region's "
         "box), NaN where no "
-        "gridcell was run; its values are per m2 of vegetated land, and it holds area, landfrac "
-        "and vegetated_fraction (a total is value * area * landfrac * vegetated_fraction).",
+        "gridcell was run; its values are per m2 of the soil and crop land (vegetation and bare "
+        "ground), and it holds area, landfrac, vegetated_fraction and bare_fraction (a total is "
+        "value * area * landfrac * (vegetated_fraction + bare_fraction)).",
     )
     file_per: Literal["run", "year", "month"] = option("run", "One file per run, year or month.")
 

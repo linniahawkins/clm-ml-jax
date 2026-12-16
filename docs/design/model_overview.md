@@ -24,7 +24,7 @@ holds the compsets written out. `src/clm_ml/data/psihat.nc` is the only file the
 from the package.
 
 Three kinds of "value" (the JAX distinction):
-- **static** (code path, array sizes): model.yaml options, `max_layers`, C3/C4 (per group),
+- **static** (code path, array sizes): model.yaml options, `max_layers`, C3/C4/bare ground (per group),
   step/sub-step lengths, number of steps in a chunk, output stream definitions.
 - **data** (any value, same compiled program): forcing, land data, `PatchConstants`, weights,
   psihat tables, initial state.
@@ -184,7 +184,7 @@ from the configuration).
    `driver.Simulation` (`driver.simulation`, `driver.py`): every patch's constants and
    initial state (`setup/`), the PFT table, C3/C4 flags, gridcell index and weights, the
    psihat tables, the forcing reader; `.laid_out(devices, patch_count, gridcell_count)` pads and
-   orders patches into C3/C4 groups and device blocks.
+   orders patches into C3, C4 and bare-ground groups and device blocks.
 2. **`driver.run_streams`** (`driver.py`), on the host: fixed-length chunks (default 10
    days; short last chunk padded with inactive steps → one compiled program); the
    next chunk's forcing read and placed on the devices on a background thread
@@ -195,30 +195,34 @@ from the configuration).
 3. **The compiled chunk** (`driver.make_runner`, `driver.py`): `jax.jit` of one
    `jax.lax.scan` over the chunk's steps (each step `jax.checkpoint`ed); per step: gather the
    gridcell meteorology to patches; (grid) form land data; `batched_step` = `jax.vmap` of the
-   one-patch step over each C3/C4 group (contiguous slices, joined by concatenation); accumulate
+   one-patch step over each C3/C4/bare group (contiguous slices, joined by concatenation;
+   bare ground: `bare_step.step`); accumulate
    every output stream into its record slot (host decides which slot each step belongs to);
    area-weighted gridcell sums (`segment_sum`, NaN-safe, renormalized for excluded patches);
    max of the conservation errors. With `devices > 1`: `jax.shard_map` over patch blocks
    (`driver._sharded`).
 4. **One step of one patch** (`driver.patch_step` → `step.step`, `step.py`), in order:
    1. acclimation running mean advanced with this step's `tref` (`driver.advance_acclimation`);
-   2. soil water from the prescribed record (capped at porosity above bedrock;
-      `processes/soil.soil_water_from_history`);
-   3. soil albedo, evaporative resistance, thermal and hydraulic properties (`processes/soil`);
-   4. the canopy's forcing for the step (`processes/atm_forcing.clm_forcing_to_ml`), solar zenith
+   2. the canopy's forcing for the step (`processes/atm_forcing.clm_forcing_to_ml`), solar zenith
       angle;
-   5. plant area per layer for this step's LAI/SAI, with the per-layer minimum
+   3. the ground column at the start of the step (`ground_column.column_start`): soil water
+      from the prescribed record (capped at porosity above bedrock;
+      `processes/soil.soil_water_from_history`) or the state; soil albedo, evaporative
+      resistance, thermal and hydraulic properties, surface humidity (`processes/soil`); with
+      the snowpack, its start of step;
+   4. plant area per layer for this step's LAI/SAI, with the per-layer minimum
       (`canopy.plant_area`);
-   6. soil and plant resistance, leaf-specific conductance, leaf heat capacity, soil-surface
-      humidity (`processes/plant_hydraulics`, `leaf_heat_capacity`);
-   7. **six 5-min sub-steps** (`lax.scan` over `canopy.substep`, `processes/canopy.py`), see
+   5. soil and plant resistance, leaf-specific conductance, leaf heat capacity
+      (`processes/plant_hydraulics`, `leaf_heat_capacity`);
+   6. **six 5-min sub-steps** (`lax.scan` over `canopy.substep`, `processes/canopy.py`), see
       below;
-   8. averages over the sub-steps (`canopy.average`), canopy totals and energy-balance checks
+   7. averages over the sub-steps (`canopy.average`), canopy totals and energy-balance checks
       (`canopy.canopy_totals`), sunlit/shaded leaves merged to the layer mean
       (`canopy.merge_sun_shade`);
-   9. soil temperature (heat diffusion, ground heat flux from the canopy solution;
+   8. the ground column after the step (`ground_column.column_end`, items 8-9): soil
+      temperature (heat diffusion, ground heat flux from the canopy solution;
       `processes/soil.soil_temperature`, `processes/soil.py`);
-   10. with `soil.water: predicted`, the soil hydrology (`processes/hydrology.soil_hydrology`,
+   9. with `soil.water: predicted`, the soil hydrology (`processes/hydrology.soil_hydrology`,
       CLM's order: ponded fraction, runoff from the saturated fraction and infiltration
       (`surface_runoff`), the Richards equation with CLM's adaptive sub-steps as a loop of
       a fixed number of trials (`soil_water.soil_water_movement`), water table, dew,
@@ -282,7 +286,8 @@ from the configuration).
 - **Gridcell level:** area-weighted sum of patches, formed at every step in the chunk. A grid
   run writes it on the surface data's latitude-longitude grid (`domain.LatLonMap`, built by
   `grid.latlon_map`; `Outputs._latlon_xarray`), with `area`, `landfrac` and
-  `vegetated_fraction` (values are per m2 of vegetated land); tower runs per gridcell.
+  `vegetated_fraction` and `bare_fraction` (values are per m2 of the soil and crop land:
+  vegetation and bare ground); tower runs per gridcell.
 - **Legacy `.out`** (`output.legacy_ascii`, one patch only, validation vs Fortran): an extra
   internal per-step stream in the *same* run, written by `io/legacy.py`.
 - **Checks:** 14 conservation checks (the 14th: the soil water balance, CLM's threshold of

@@ -94,6 +94,14 @@ class _Raw:
         self.ncan = raw["layers.n_layers"].astype(int)  # (nt, np)
         self.ntop = raw["layers.n_within"].astype(int)
         self.first_leafy = raw["layers.first_leafy"].astype(int)
+        # bare ground: no layer in use (clm_ml.setup.patches.build_patches)
+        self.bare = self.ncan == 0
+
+    def vegetation_only(self, value) -> np.ndarray:
+        """``value`` (nt, np, ...) with NaN for bare-ground patches: a property of the canopy,
+        which bare ground does not have (gridcell means then average it over the vegetation)."""
+        bare = self.bare.reshape(self.bare.shape + (1,) * (value.ndim - 2))
+        return self.xp.where(bare, self.xp.nan, value)
 
     def __getitem__(self, name: str) -> np.ndarray:
         value = self.raw[_ALIASES.get(name, f"diagnostics.{name}")]
@@ -400,6 +408,11 @@ VARIABLES: tuple[VariableSpec, ...] = (
       ("snow_layer",), "", lambda r: r.snow_layer("liq_snow_snow")),
     V("snow_layer_grain_radius", "um", "Effective grain radius of each snow layer (snowpack)",
       ("snow_layer",), "", lambda r: r.snow_layer("rds_snow_snow")),
+    # --- bare ground (bare-ground patches; NaN for vegetated ones) ---------------------------
+    V("air_temperature_2m", "K", "Air temperature at 2 m above bare ground (CLM's TSA; "
+      "bare-ground patches)", (), "", lambda r: r.hydrology("t_ref2m_bare")),
+    V("specific_humidity_2m", "kg kg-1", "Specific humidity at 2 m above bare ground (CLM's "
+      "Q2M; bare-ground patches)", (), "", lambda r: r.hydrology("q_ref2m_bare")),
     # --- vertical profiles (profile.out, fluxprofile.out) -------------------------------
     V("layer_height", "m", "Height of layer center", ("layer",), "profile.out col 2",
       lambda r: r.layer(r["zs_profile"])),
@@ -463,19 +476,44 @@ VARIABLES: tuple[VariableSpec, ...] = (
       "profile.out cols 23-24", lambda r: r.leaf(r["vcmax25_leaf"])),
 )  # fmt: skip
 
+#: Canopy properties, NaN for bare-ground patches (not zero: gridcell means average them over
+#: the vegetation). The other variables are the bare ground's own (its fluxes, soil and snow)
+#: or quantities of vegetation that bare ground has none of (zero: GPP, transpiration, leaf
+#: area), which gridcell means per m2 of land include.
+CANOPY_PROPERTIES = frozenset({
+    "canopy_top_air_temperature", "rsl_beta", "canopy_vcmax25", "canopy_stomatal_conductance",
+    "leaf_wind_speed", "mean_leaf_temperature", "leaf_air_temperature", "soil_water_stress",
+    "top_leaf_specific_conductance", "soil_water_potential", "top_leaf_water_potential",
+    "mid_leaf_water_potential", "fraction_at_minimum_leaf_water_potential",
+} | {v.name for v in VARIABLES if "layer" in v.dims})  # fmt: skip
+
+
+def _vegetation_only(v: VariableSpec) -> VariableSpec:
+    if v.name not in CANOPY_PROPERTIES:
+        return v
+    return dataclasses.replace(v, compute=lambda r, f=v.compute: r.vegetation_only(f(r)))
+
+
+VARIABLES = tuple(_vegetation_only(v) for v in VARIABLES)
 VARIABLES_BY_NAME: Mapping[str, VariableSpec] = {v.name: v for v in VARIABLES}
 # Variables that cannot be averaged across patches with different layer grids.
 _PATCH_ONLY_DIMS = {"layer"}
 
-#: Gridcell fields written with a grid run's gridcell output: the file name,
-#: units and long name of clm_ml.domain.Gridcells' area, land_fraction, vegetated_fraction
+#: Gridcell fields written with a grid run's gridcell output: the file name, units and long
+#: name of clm_ml.domain.Gridcells' area, land_fraction, vegetated_fraction, bare_fraction
 GRIDCELL_AREA = {
     "area": ("area", "km2", "Gridcell area (CLM history area)"),
     "land_fraction": ("landfrac", "1", "Land fraction of the gridcell (CLM history landfrac)"),
     "vegetated_fraction": (
         "vegetated_fraction", "1",
-        "Fraction of the land covered by PFTs 1-16 (the patches run; surface data). A total: "
-        "value * area * landfrac * vegetated_fraction",
+        "Fraction of the land covered by PFTs 1-16 (surface data). The patches run are these "
+        "and bare ground: a total is value * area * landfrac * (vegetated_fraction + "
+        "bare_fraction)",
+    ),
+    "bare_fraction": (
+        "bare_fraction", "1",
+        "Fraction of the land that is bare ground (PFT 0 of the natural vegetated land unit; "
+        "surface data)",
     ),
 }  # fmt: skip
 

@@ -11,6 +11,7 @@ are all in the one file it names::
     units: {vcmax25: umol m-2 s-1, ...}
     hydrology: {e_ice: 6.0, fff: 0.5, ...}   # soil hydrology: the same for every PFT
     snow: {wimp: 0.05, ssi: 0.033, ...}      # the snowpack: the same for every PFT
+    bare_ground: {zlnd: 0.00085, ...}        # bare ground (PFT 0): not per PFT
     pft:
       needleleaf_evergreen_temperate_tree:
         vcmax25: 62.5
@@ -20,7 +21,8 @@ are all in the one file it names::
 The ``hydrology`` section holds CLM's soil hydrology parameters (:data:`HYDROLOGY_SPECS`),
 which do not depend on the PFT; only runs with predicted soil water use them. The ``snow``
 section holds CLM's snowpack parameters (:data:`SNOW_SPECS`); only runs with
-``snow.pack: layers`` use them.
+``snow.pack: layers`` use them. The ``bare_ground`` section holds CLM's parameters of the
+bare-soil patch's fluxes (:data:`BARE_GROUND_SPECS`).
 
 Only the canopy roughness ratios (``z0m_to_height_ratio``, ``displacement_to_height_ratio``),
 which only grid runs use, may be left out; a grid run then refuses the file. To make a new
@@ -89,6 +91,8 @@ class CanopyParams(NamedTuple):
     hydrology: object
     # The snowpack (``clm_ml.processes.snow.SnowParameters``): the same
     snow: object = None
+    # Bare ground (``clm_ml.processes.bare_ground.BareGroundParameters``): the same
+    bare_ground: object = None
 
 
 #: CLM PFT names, in CLM index order (index 0 = not_vegetated). Only PFTs 1-16 have
@@ -287,6 +291,28 @@ SNOW_SPECS: tuple[HydrologySpec, ...] = (
 SNOW_NAMES: tuple[str, ...] = tuple(s.name for s in SNOW_SPECS)
 SNOW_DEFAULTS: Mapping[str, float] = {s.name: s.default for s in SNOW_SPECS}
 
+#: CLM's parameters of the bare-soil patch's fluxes (``clm6_0``: ctsm60_params.c251211.nc,
+#: the namelist and ``clm_varcon``), in the order of
+#: ``clm_ml.processes.bare_ground.BareGroundParameters``
+BARE_GROUND_SPECS: tuple[HydrologySpec, ...] = (
+    HydrologySpec("zlnd", "m", "Roughness length of bare soil for momentum", 0.00085),
+    HydrologySpec("zetamaxstable", "-", "Largest stability parameter (z - d)/L of the air over "
+                  "bare ground when stable", 2.0, "namelist"),
+    HydrologySpec("wind_min", "m s-1", "Smallest wind speed at the forcing height over bare "
+                  "ground", 1.0),
+    HydrologySpec("a_coef", "-", "Roughness for heat of Zeng and Wang (2007): coefficient",
+                  0.13),
+    HydrologySpec("a_exp", "-", "Roughness for heat of Zeng and Wang (2007): exponent", 0.45),
+    HydrologySpec("meier_beta", "-", "Roughness for heat of Meier et al. (2022): coefficient "
+                  "of u*^0.5 |T*|^0.25", 7.2, "clm_varcon"),
+    HydrologySpec("nu", "m2 s-1", "Kinematic viscosity of air in the roughness for heat", 1.5e-5,
+                  "clm_varcon"),
+    HydrologySpec("meier_c", "-", "Roughness for heat of Meier et al. (2022): coefficient of "
+                  "nu/u*", 70.0, "clm_varcon"),
+)  # fmt: skip
+BARE_GROUND_NAMES: tuple[str, ...] = tuple(s.name for s in BARE_GROUND_SPECS)
+BARE_GROUND_DEFAULTS: Mapping[str, float] = {s.name: s.default for s in BARE_GROUND_SPECS}
+
 #: ``zeta_max_stable`` of a PFT without a limit (CLM-ml v2)
 NO_ZETA_LIMIT = 1.0e30
 #: ``zeta_max_stable`` given by ``clm-ml upgrade`` to a params file that lacks it, by PFT:
@@ -323,8 +349,8 @@ CLM_ROOT_DEFAULTS: Mapping[str, Mapping[str, float]] = {
 
 def add_new_parameters(data: dict, report: list[str]) -> dict:
     """A params file's contents with the parameters added since it was written
-    (``zeta_max_stable``, CLM's root parameters, the ``hydrology`` and ``snow`` sections) at their
-    defaults (``clm-ml upgrade``)."""
+    (``zeta_max_stable``, CLM's root parameters, the ``hydrology``, ``snow`` and
+    ``bare_ground`` sections) at their defaults (``clm-ml upgrade``)."""
     pfts = data.get("pft")
     if not isinstance(pfts, dict):
         return data
@@ -346,6 +372,17 @@ def add_new_parameters(data: dict, report: list[str]) -> dict:
             data["snow"] = {n: (snow or {}).get(n, SNOW_DEFAULTS[n]) for n in SNOW_NAMES}
             report.append(
                 "params.yaml: added the snowpack parameters at CLM's values: " + ", ".join(absent)
+            )
+    bare = data.get("bare_ground")
+    if bare is None or isinstance(bare, dict):
+        absent = [n for n in BARE_GROUND_NAMES if n not in (bare or {})]
+        if absent:
+            data["bare_ground"] = {
+                n: (bare or {}).get(n, BARE_GROUND_DEFAULTS[n]) for n in BARE_GROUND_NAMES
+            }
+            report.append(
+                "params.yaml: added the bare-ground parameters at CLM's values: "
+                + ", ".join(absent)
             )
     added = False
     for pft, entries in pfts.items():
@@ -393,6 +430,10 @@ class Params:
     )
     #: the snowpack parameters (:data:`SNOW_SPECS`; not per PFT)
     snow: Mapping[str, float] = dataclasses.field(default_factory=lambda: dict(SNOW_DEFAULTS))
+    #: the bare-ground parameters (:data:`BARE_GROUND_SPECS`; not per PFT)
+    bare_ground: Mapping[str, float] = dataclasses.field(
+        default_factory=lambda: dict(BARE_GROUND_DEFAULTS)
+    )
 
     def __getattr__(self, name: str) -> np.ndarray:
         if name in SPECS_BY_NAME:
@@ -424,6 +465,9 @@ class Params:
             hydrology=_check_section(data, source, "hydrology", HYDROLOGY_NAMES, "soil hydrology"),
             snow=_check_snow_layers(
                 _check_section(data, source, "snow", SNOW_NAMES, "snowpack"), source
+            ),
+            bare_ground=_check_section(
+                data, source, "bare_ground", BARE_GROUND_NAMES, "bare-ground"
             ),
         )
 
@@ -474,11 +518,20 @@ class Params:
         snow = {**self.snow, **{k: float(v) for k, v in changes.items()}}
         return dataclasses.replace(self, snow=_check_snow_layers(snow, "set_snow()"))
 
+    def set_bare_ground(self, **changes) -> "Params":
+        """Return a copy with bare-ground parameters changed."""
+        unknown = sorted(set(changes) - set(BARE_GROUND_NAMES))
+        if unknown:
+            raise ConfigError(f"set_bare_ground(): unknown parameter(s) {unknown}")
+        bare = {**self.bare_ground, **{k: float(v) for k, v in changes.items()}}
+        return dataclasses.replace(self, bare_ground=bare)
+
     def canopy_params(self, pft: str):
         """The parameters of one PFT as the processes take them
         (:class:`CanopyParams`, JAX scalars; spectral ``[vis, nir]``)."""
         import jax.numpy as jnp
 
+        from clm_ml.processes.bare_ground import BareGroundParameters
         from clm_ml.processes.hydrology import HydrologyParameters
         from clm_ml.processes.snow import SnowParameters
 
@@ -490,9 +543,14 @@ class Params:
         snow = SnowParameters(**{
             name: jnp.asarray(self.snow[name], dtype=jnp.float64) for name in SNOW_NAMES
         })  # fmt: skip
-        return CanopyParams(hydrology=hydrology, snow=snow, **{
+        bare = BareGroundParameters(**{
+            name: jnp.asarray(self.bare_ground[name], dtype=jnp.float64)
+            for name in BARE_GROUND_NAMES
+        })  # fmt: skip
+        sections = ("hydrology", "snow", "bare_ground")
+        return CanopyParams(hydrology=hydrology, snow=snow, bare_ground=bare, **{
             name: jnp.asarray(self.values[name][row], dtype=jnp.float64)
-            for name in CanopyParams._fields if name not in ("hydrology", "snow")
+            for name in CanopyParams._fields if name not in sections
         })  # fmt: skip
 
     def missing_for(self, pft_rows: list[int], names=None) -> list[str]:
@@ -521,6 +579,9 @@ class Params:
         lines.append("snowpack")
         for spec in SNOW_SPECS:
             lines.append(f"  {spec.name:22s} {self.snow[spec.name]:>16g}  {spec.units}")
+        lines.append("bare ground")
+        for spec in BARE_GROUND_SPECS:
+            lines.append(f"  {spec.name:22s} {self.bare_ground[spec.name]:>16g}  {spec.units}")
         return "\n".join(lines)
 
 
@@ -598,8 +659,8 @@ def _check_snow_layers(snow: dict, source: str) -> dict:
 
 
 def _check_section(data: dict, name: str, key: str, names: tuple, what: str) -> dict:
-    """A column-level section of a params file's contents (``hydrology``, ``snow``): every
-    parameter, no other."""
+    """A column-level section of a params file's contents (``hydrology``, ``snow``,
+    ``bare_ground``): every parameter, no other."""
     section = data.get(key)
     if not isinstance(section, dict):
         raise ConfigError(
@@ -636,7 +697,9 @@ def _check_data(data: dict, name: str) -> dict:
             f"every PFT itself. Write a complete copy to edit with "
             f"`clm-ml params {data['extends']} -o {Path(name).name}`"
         )
-    unknown = sorted(set(data) - {"pft", "units", "description", "hydrology", "snow"})
+    unknown = sorted(
+        set(data) - {"pft", "units", "description", "hydrology", "snow", "bare_ground"}
+    )
     if unknown:
         hint = (
             "; a CLM parameter file is converted with `clm-ml params FILE.nc -o FILE.yaml`"
@@ -644,7 +707,8 @@ def _check_data(data: dict, name: str) -> dict:
             else ""
         )
         raise ConfigError(
-            f"{name}: unknown key(s) {unknown}; allowed: pft, units, hydrology, snow{hint}"
+            f"{name}: unknown key(s) {unknown}; allowed: pft, units, hydrology, snow, "
+            f"bare_ground{hint}"
         )
     pfts = data.get("pft") or {}
     if not isinstance(pfts, dict):

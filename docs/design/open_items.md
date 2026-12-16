@@ -9,7 +9,9 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
 #8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM. The snowpack's
-plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192).
+plan is `snow_plan.md`, its choices settled on 2026-12-04 (decisions 182-192). Bare ground
+(Phase 15, the bare-soil patch): `bare_ground_plan.md`, closed 2026-12-08 (decisions
+208-222; open: O54, O112).
 
 **Status (2026-11-24): Phase 9 closed** (a clean-up and a small documentation site:
 decisions 128, 129); the scope document was deleted at its close (git history).
@@ -64,6 +66,9 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O107 | Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt | science issue | after Phase 14 | M |
 | O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
 | O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
+| O110 | ~~Under a canopy, frost or dew decided by the start-of-step ground temperature~~ (closed 2026-12-07: CLM's rule, decision 220) | science issue (fidelity) | closed | M |
+| O111 | ~~A bare patch's step that starts a snowpack: fluxes about the soil's temperature, the heat solve's top row the new layer~~ (closed 2026-12-07: the snowfall before the fluxes, decision 219) | science issue (energy) | closed | M |
+| O112 | On bare Arctic ground the snowpack holds 10-20 % less water than CLM's by late April and melts out about 5 days earlier: CLM's summer remnants and its fractional snow surface (`use_subgrid_fluxes`) | science issue | evaluation | M |
 | **2. Other maintainer decisions pending** |||||
 | O17 | ~~Repository organization: where the real configuration files live~~ (closed: decisions 89, 90) | maintainer decision | closed | M |
 | O18 | Norman and well-mixed code in git history only (D8 said "kept") | maintainer decision | after 8 (maintainer 2026-11-01) | M |
@@ -132,7 +137,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O52 | Release 1.0.0: version, CHANGELOG, CITATION.cff, tag (not in Phase 9: decision 129) | documentation | 9 | M |
 | **6. Deferred to after Phase 8** |||||
 | O53 | Round-off amplification in real 1° patches (issue 10) | science issue | after 8 | M |
-| O54 | Bare-ground patches (issue 13) | deferred feature | after 8 | M |
+| O54 | Sparse and buried vegetated canopies as bare ground (issue 13; PFT 0 in Phase 15) | deferred feature | after 8 | M |
 | O55 | GPU performance | performance | after 8 | M |
 | O56 | Unsupported variants: well-mixed, dataset profiles, Norman, Brent | deferred feature | after 8 | M |
 | O57 | Option B: shared soil columns | deferred feature | after 8 | M |
@@ -587,6 +592,49 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   `ground_albedo_*` hold the albedo of a sun 0.01 above the horizon at night (CLM: 0). No
   effect on energy (no sunlight); time means of these outputs include the night values.
 - **Source:** the phase's code review (2026-12-05).
+
+### O110. Frost or dew under a canopy: the start-of-step temperature
+- **Closed 2026-12-07:** decision 220 (CLM's rule for every patch; no effect at US-UMB, January to April 2008).
+- **Kind:** science issue (fidelity) · **Target:** after Phase 15 · **Decides:** M
+- **What:** with freeze and thaw, the ground's vapour flux is divided into frost or dew by
+  the canopy's ground temperature of the start of the step. Decision 164's text says CLM
+  decides by the temperature the fluxes were computed with; in CTSM 5.4 `SoilTemperature`
+  sets `t_grnd` after the heat solve and `SoilFluxes` (which divides the flux) runs after it
+  (`clm_driver.F90`), so CLM uses the temperature at the end of the solve. The bare patch
+  (Phase 15) follows CLM; the vegetated patches are unchanged. Changing them changes the
+  results of runs whose ground freezes (references regenerated).
+- **Source:** Phase 15.5 (reading CTSM's driver for the bare step), 2026-12-07.
+
+### O111. A bare patch's step that starts a snowpack
+- **Closed 2026-12-07:** decision 219 (CLM's order for bare patches; the ground heat flux checked).
+- **Kind:** science issue (energy) · **Target:** Phase 15 · **Decides:** M
+- **What:** in CLM a step's snowfall and the first snow layer are formed before the fluxes
+  (`HandleNewSnow` before `BiogeophysPreFluxCalcs`), so the surface temperature, the fluxes
+  and the heat solve all refer to the new layer. Here the ground column forms them in its end
+  of step (as under a canopy, where the snow reaching the ground is known only after the
+  canopy's sub-steps): the bare patch's fluxes are linearized about the top soil level's
+  temperature, while the heat solve's top row is the new layer, so on that one step the
+  reported ground heat flux differs from the heat the column receives by
+  ``dhsdT (T_new layer - T_soil)``. For a bare patch CLM's order is possible (no
+  interception): form the new snow before the fluxes. Not done in 15.5; to be decided.
+- **Source:** Phase 15.5, 2026-12-07.
+
+### O112. Bare Arctic ground: a lighter snowpack than CLM's
+- **Kind:** science issue · **Target:** the evaluation · **Decides:** M
+- **What:** at the all-bare gridcell 80.58° N, 88.75° W (decision 222), 2000-2014, CLM-ML's
+  peak snow water is 0-16 mm (10-20 %) below CLM's in 12 of 14 seasons, the last snow day
+  0-9 days earlier, and July's sensible heat 7 W m-2 higher (the ground bare sooner). The
+  season's budget (September-April; probe
+  `/glade/derecho/scratch/linnia/phase15/probes/scripts/arctic_snow_budget.py`): the same
+  snowfall; CLM keeps thin snow through some summers (up to 11 mm on 1 September), which
+  CLM-ML's one surface melts; in some seasons CLM-ML sublimates 2-4 mm more (or gains less
+  frost), its snow taking the vapour flux of the whole surface where CLM's covers part of
+  it; a little more melt in CLM-ML. Both are the one ground surface (decision 184, CLM's
+  `use_subgrid_fluxes = .false.`) against CLM's default; the same side of CLM as under a
+  leafless canopy (decision 201) but smaller.
+- **Next:** a CLM case with `use_subgrid_fluxes = .false.` at the same point would separate
+  the surface treatment from the rest; observations at a bare Arctic site in the evaluation.
+- **Source:** Phase 15.8, 2026-12-07/08.
 
 ## 2. Other maintainer decisions pending
 
@@ -1512,10 +1560,13 @@ A 1e-15 change of LAI moves latent heat by up to ~8 W m⁻² after sunrise in so
 tests to the night; will matter for gradients. Locate it routine by routine. **Source:**
 `global_input.md` issue 10; plan "After Phase 8: science issues".
 
-### O54. Bare-ground patches
-No bare-ground path; the minimum plant area keeps such patches as sparse canopies (small
-bias). Options written up (preferred: a canopy that behaves correctly as plant area → 0).
-New code. **Source:** `global_input.md` issue 13; decision 29; plan "After Phase 8".
+### O54. Sparse and buried vegetated canopies as bare ground
+The bare-soil patch (PFT 0) is Phase 15 (`bare_ground_plan.md`, decisions 208-215). What
+stays open: a vegetated patch that CLM treats as bare for a step (exposed leaf and stem area
+below 0.05, or buried by snow) keeps the minimum plant area here, a sparse canopy (small
+bias); CLM's per-step switch is not translated (decision 208). Options written up (preferred:
+a canopy that behaves correctly as plant area → 0). New code. **Source:** `global_input.md`
+issue 13; decisions 29, 208; plan "After Phase 8".
 
 ### O55. GPU performance
 Kernel count per step (Phase 6 step 1c), C3/C4 groups traced twice in mixed batches

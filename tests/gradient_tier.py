@@ -32,6 +32,7 @@ GRADIENT_FILES = [
     "tests/test_gradient_accuracy_soil_water.py",
     "tests/test_gradient_accuracy_frozen_soil.py",
     "tests/test_gradient_accuracy_snow.py",
+    "tests/test_gradient_accuracy_bare.py",
 ]
 
 

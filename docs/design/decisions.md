@@ -1030,7 +1030,7 @@ repository's rule for such cases is a stated derivative-only approximation (deci
 Source: probes of 2026-11-26 (`test_golden_frozen_sequences.py` reproduces them).
 
 **164. Freeze and thaw in the model: the state, the order of a step, the start of a run**
-2026-11-26 · Phase 12 (12.6) · implementation · in force · Departure from CLM: in the points named
+2026-11-26 · Phase 12 (12.6) · implementation · in force; frost or dew revised by 220 · Departure from CLM: in the points named
 With `soil.freeze_thaw: true` (decision 152):
 - *State:* `SoilState` gains `ice` (the 20 hydrologically active levels, kg m⁻²), `snow`
   (the store of decision 153, kg m⁻²), `frost_table_depth` and `perched_water_table_depth`
@@ -1049,8 +1049,8 @@ With `soil.freeze_thaw: true` (decision 152):
   snow reaching the ground is known only after the canopy's sub-steps (the interception is
   inside them), so it joins the store before the phase change but its heat capacity counts
   from the next step.
-- *Frost or dew:* CLM decides by the ground temperature the step's fluxes were computed
-  with; here by the canopy's ground (surface) temperature at the start of the step.
+- *Frost or dew:* by the canopy's ground (surface) temperature at the start of the step
+  (revised by decision 220: by the surface temperature after the heat solve, CLM's rule).
 - *Soil energy check* (W m⁻², 1e-6 as before): ground heat flux − change of the levels' heat
   − latent heat of the phase change.
 - *Start of a run:* decision 154; the history's ice is taken as its share of the water's
@@ -1869,6 +1869,220 @@ snow values are CTSM 5.4's (`clm6_0`) physics.
 Reason: the phase's code review (plumbing).
 Source: maintainer, 2026-12-05.
 
+**208. Phase 15 translates CLM's bare ground for the bare-soil patch (PFT 0) only**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: yes (versus CTSM 5.4, for sparse and buried canopies)
+Phase 15 (`bare_ground_plan.md`) translates CTSM 5.4's `BareGroundFluxes` (with
+`MoninObukIni` and `FrictionVelocity`) and the parts of `SurfaceRadiation`, `SoilTemperature`
+and `SoilFluxes` a column without a canopy uses, judged as Phases 10, 12 and 14 were (decision
+136). It applies to PFT 0 only. A vegetated patch whose exposed leaf and stem area falls below
+0.05, or that snow buries, keeps the minimum plant area (decisions 30-31); CLM's per-step
+switch to `BareGroundFluxes` is not translated. Where a routine of the colleague's port
+(CLM5.0) equals 5.4's, it may be adapted as in decision 182, after the comparison of step 15.1.
+Reason: the per-step switch would leave the layers' canopy state (canopy air, leaf
+temperature and water potential, intercepted water) orphaned at each switch, with jumps in
+the fluxes and no gradient (the reason layers are not switched on and off); sparse canopies
+stay open as O54.
+Source: maintainer, 2026-12-07 (choice B1 of the plan).
+
+**209. The bare patch's heat solve: CLM-ml's, with CLM's linearized surface energy balance**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from CLM: yes (as decision 185)
+A bare patch uses CLM-ml's fully implicit heat solve of the snow layers and soil levels
+(decision 185) with CLM's surface energy balance in the top row: the surface flux `hs` and its
+slope `dhsdT = −cgrnd − 4 εσT³`, so the ground temperature and the fluxes are solved together;
+the fluxes are then corrected by the change of ground temperature as CLM's `SoilFluxes` does.
+Not CLM's `SoilTemperature` (Crank-Nicolson for the interior levels).
+Reason: one heat scheme in the model; the two differ only in the time scheme of the interior
+levels, small at 30 min.
+Source: maintainer, 2026-12-07 (choice B2).
+
+**210. The bare patch's fluxes: one solve per model step**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: no (CTSM 5.4)
+A bare patch computes its fluxes once per model step with the step's forcing, as CLM; no
+sub-steps and no forcing interpolation (the canopy keeps CLM-ml v2's six sub-steps).
+Reason: it is CLM's code, and there is no canopy state that needs the short steps.
+Source: maintainer, 2026-12-07 (choice B3).
+
+**211. Grid runs include the bare-soil patch, with no option to leave it out**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force when built (revises 28 and 108) · Departure from Fortran: no (CLM's soil and crop land units)
+Grid runs take PFT 0 of the natural vegetated land unit with its weight
+(`PCT_NATVEG × PCT_NAT_PFT[0]`); gridcells that are all bare are run; the patch weights and the
+gridcell outputs are per m² of CLM's soil and crop land units (no longer renormalized over the
+vegetated patches). There is no setting to leave bare ground out. Glacier, lake, urban and
+wetland land units stay out. The gridcell file keeps `vegetated_fraction` and gets the bare
+fraction. Grid regression references are regenerated when this is built.
+Reason: the gridcell then matches CLM's soil land unit, which the evaluation compares against;
+an option to return to the old basis was not wanted.
+Source: maintainer, 2026-12-07 (choice B4, without the plan's proposed `exclude` option).
+
+**212. A tower can be bare ground**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force when built · Departure from Fortran: no
+`domain.yaml` accepts `pft: not_vegetated` (CLM's name for PFT 0) for a tower patch.
+Reason: single-point tests and comparisons with CLM single-point bare cases.
+Source: maintainer, 2026-12-07 (choice B5).
+
+**213. Bare ground is judged against CLM single-point bare cases and the 1° globe**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: n/a
+Besides the routine-level golden tests, whole runs are compared with two CLM single-point
+cases at bare gridcells (a hot desert and a cold bare point with snow), with PFT-level
+history, and with the 1° globe beside CLM. An observed bare site waits for the evaluation
+phase.
+Reason: a translation is judged against CLM first; the two points test the dry and the snowy
+limits.
+Source: maintainer, 2026-12-07 (choice B6).
+
+**214. The bare-ground parameters are in params.yaml with CTSM 6.0 values**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force when built · Departure from Fortran: no
+`zlnd` (0.00085 m), `wind_min` (1 m/s), `a_coef` (0.13), `a_exp` (0.45), `zetamaxstable` (2.0
+with Meier's roughness) and Meier's constants are `params.yaml` entries (differentiable),
+with the values of the CTSM 6.0 parameter file and namelist defaults (`clm6_0`).
+Reason: every numeric tunable is differentiable; the values are those of the CLM runs
+compared against.
+Source: maintainer, 2026-12-07 (choice B7).
+
+**215. The ground under the canopy keeps CLM-ml's exchange**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: no (CLM-ml v2)
+Vegetated patches keep CLM-ml v2's ground exchange (decision 199); only bare patches get
+CLM's. A leafless deciduous patch and a bare patch on one gridcell therefore exchange heat
+with the air differently (decisions 199, 201).
+Reason: the canopy's ground exchange is CLM-ml's science, not changed while translating bare
+ground.
+Source: maintainer, 2026-12-07 (choice B8).
+
+**216. Bare ground's code: two new process files and one ground column shared by both steps**
+2026-12-07 · Phase 15 (scoping) · maintainer · in force · Departure from Fortran: no
+Bare ground adds `processes/friction_velocity.py` (CLM's Monin-Obukhov theory, kept apart from
+CLM-ml's canopy turbulence in `turbulence.py`) and `processes/bare_ground.py`; existing
+process functions are reused unchanged, or gain optional arguments that leave their
+arithmetic unchanged when not given (the surface-balance term of `soil_temperature`). Before
+the translation, the ground column before and after the fluxes is moved out of
+`step.py::step` into its own module (code only, bit for bit); the vegetated and the bare
+step both call it and differ only in their fluxes. A bare patch has the same `State` as a
+vegetated one (canopy fields held, unused); the driver's groups are C3, C4 and bare.
+Reason: one copy of the soil and snow code for both kinds of patch, physics kept by process,
+the driver's slice-and-join of groups and one restart format kept.
+Source: maintainer, 2026-12-07 (the plan's section 5.5).
+
+**217. Meier's thermal roughness takes no derivative with respect to T* at neutral air**
+2026-12-07 · Phase 15.4 · implementation · in force · Departure from Fortran: no (gradients only)
+In the bare ground's fluxes, Meier et al.'s (2022) roughness length for heat contains
+``|T*|^0.25``, whose slope is infinite at T* = 0 (the ground at the air's potential
+temperature). Its derivative with respect to T* is that of the power where ``|T*| > 1e-12`` K
+and zero at and below; the values are CLM's everywhere. The convective velocity
+``(-g u* θv* zi/θv)^0.333``, whose base is negative when the air is stable, is evaluated
+with a valid base there (the stable branch does not use it), as are the stability forms
+of the profile functions not selected.
+Reason: an infinite slope multiplied through the stability iteration gives NaN gradients;
+exactly neutral air occurs (dawn and dusk, the ground at the air's temperature), and the
+power's derivative is not a useful sensitivity there.
+Source: Phase 15.4 (plan section 6).
+
+**218. The bare patch's step: CLM's order around one ground surface**
+2026-12-07 · Phase 15.5 · implementation · in force · Departure from Fortran: yes (one surface, as decision 184)
+`clm_ml/bare_step.py`: the ground column's start (`ground_column.column_start`), CLM's
+bare-ground fluxes from the start-of-step surface temperature, the ground column's end with
+CLM's linearized surface energy balance in the heat solve (`soil_temperature`'s and the
+snowpack's `dhsdt`) and in the phase change, the fluxes corrected by the surface
+temperature's change (`SoilFluxes`). With one ground surface (decision 184): the surface is
+the top snow layer where there are layers, else the top soil level; the ponded water has no
+temperature of its own, so the surface feedback is the whole top layer's (CLM reduces it by
+the ponded fraction, whose own temperature it solves); the surface humidity is CLM's
+(`CalculateSurfaceHumidity`) without the pond's. Frost or dew is decided by the surface
+temperature after the heat solve (CLM's; vegetated patches: O110). The vapour flux the top
+snow layer cannot give returns to the sensible heat (CLM's). Potential temperature at the
+forcing height = air temperature (the forcing's pressure is the surface pressure); air
+density from the vapour pressure (CLM's `atm2lnd`). Meier's roughness for heat is used (no
+option for Zeng and Wang's, which `bare_ground_fluxes` also computes). The bare-ground
+parameters are a `bare_ground` section of `params.yaml` (decision 214), in this step rather
+than 15.6. Saturation humidity: CLM's `QSat` from CLM-ml's `sat_vap` (the same
+polynomials). Open: O111 (the step that starts a snowpack).
+Reason: CLM's arithmetic where the model's one-surface structure allows it.
+Source: Phase 15.5 (plan section 5.2).
+
+**219. A bare patch forms the step's snowfall before its fluxes (CLM's order); its ground heat flux is checked**
+2026-12-07 · Phase 15.5 (O111) · maintainer · in force · Departure from Fortran: no (CTSM 5.4's order)
+For a bare patch with the snowpack, the step's snowfall and a new pack's first layer are
+formed at the start of the step (`ground_column.column_start(snowfall_first=True)`,
+`snowpack.snowfall`; CLM's `HandleNewSnow` before `BiogeophysPreFluxCalcs`), so the surface
+temperature, humidity, roughness, emissivity, the fluxes, their linearization and the heat
+solve all refer to the pack after the snowfall. Vegetated patches keep forming it in the
+column's end of step (the snow reaching the ground is known only after the canopy's
+sub-steps). The bare patch's ground heat flux is checked against the heat the column took in
+at its top (the soil energy balance check, CLM's `errsoi`, 1e-3 W m-2). With the old order
+the US-UMB probe stopped on 2 January 2008 with an error of 93 W m-2; with CLM's order 2008
+passes. Fixed on the way: in 15.5 (ced1d0f) the snowpack's heat solve did not receive the
+bare patch's surface feedback, so with the snowpack the column took the flux as given while
+the reported fluxes were corrected (the probe values of ced1d0f's plan section 12.2 are
+replaced).
+Reason: O111; the maintainer chose CLM's order for bare patches.
+Source: maintainer, 2026-12-07 ("for 111 do (b) form new snow before the fluxes true to
+CLM").
+
+**220. Frost or dew by the surface temperature after the heat solve, under a canopy too (CLM's rule)**
+2026-12-07 · Phase 15 (O110) · maintainer · in force (revises 164) · Departure from Fortran: no (CTSM 5.4)
+With freeze and thaw, the ground's downward vapour flux is frost when the surface (the top
+snow layer, or the top soil level) is below freezing after the step's heat solve and phase
+change, dew otherwise, for vegetated patches as for bare ones: CTSM 5.4's `SoilTemperature`
+sets `t_grnd` before `SoilFluxes` divides the flux. Before, vegetated patches used the
+canopy's ground temperature of the start of the step (decision 164's text, which described
+CLM wrongly). Effect measured at US-UMB (Phase 14 experiment, January to April 2008): none,
+every daily output equal to the last digit (no step had condensation while the surface
+crossed freezing). No reference changed (the freezing regression tests check properties).
+Reason: CLM's rule; one rule for every patch.
+Source: maintainer, 2026-12-07 ("110: do b use CLMs rule").
+
+**221. Bare patches in runs: a third group, a placeholder layer grid, outputs by kind of quantity**
+2026-12-07 · Phase 15.6 · implementation · in force · Departure from Fortran: no
+- *Groups:* patches run in three groups, C3, C4 and bare ground (`driver.GROUPS`), each a
+  contiguous range of slots with its own compiled step (`step.step`, `bare_step.step`). The
+  device layout gets a bare-ground count only when the run has bare ground, so runs without
+  it keep their layout, restarts and results.
+- *Placeholder grid:* a bare patch has the arrays of every patch: a layer grid of two layers
+  about 0.5 m (`setup.tables.BARE_GROUND_GRID_HEIGHT`, the PFT defaults of PFT 0) with no
+  layer in use (`n_layers` 0, which marks it as bare in the outputs), no roots, and the
+  canopy state of that grid, carried unchanged. Its parameters row (PFT 0) holds NaN for
+  the PFT parameters, which its step does not read.
+- *Domain:* grid runs take PFT 0 with its area (decision 211); its forcing height is the
+  forcing height itself (the bare step adds the ground's roughness); towers accept
+  `pft: not_vegetated`, whose root biomass and canopy settings are not used (root biomass is
+  required for vegetated patches only).
+- *Outputs:* a bare patch's ground and whole-patch quantities are its own; amounts of
+  vegetation (GPP, leaf area, transpiration, canopy evaporation) are 0, so gridcell means
+  per m2 of land include the bare ground; properties of a canopy (leaf temperatures,
+  conductances, potentials, canopy-top air, profiles: `outputs.CANOPY_PROPERTIES`) are NaN,
+  so gridcell means are the vegetation's. New outputs `air_temperature_2m` and
+  `specific_humidity_2m` (CLM's TSA, Q2M) for bare patches (NaN for vegetated ones;
+  `Diagnostics.t_ref2m_bare`, `q_ref2m_bare`); the CHATS7 reference was regenerated to hold
+  the two new fields (spval there; every other field bit for bit).
+- *Grid output:* the gridcell file holds `bare_fraction` beside `vegetated_fraction`; a
+  total is value * area * landfrac * (vegetated_fraction + bare_fraction).
+Reason: one state layout and one program per group; outputs that average correctly.
+Source: Phase 15.6 (plan section 5).
+
+**222. Bare ground beside CLM: two single points and the 1° globe**
+2026-12-08 · Phase 15.8 · implementation · in force · Departure from Fortran: n/a
+CTSM 5.4 single-point cases (f09 single-column mode, clm6_0, SP, clean snow, CLM's defaults
+otherwise) at two all-bare gridcells, forced by TRENDY 2026's CRUJRA v4.10 as CLM-ML's grid
+forcing (the data atmosphere reads the same files, direct and diffuse sunlight as given), spun
+up 60 years (four cycles of 2000-2014), then 2000-2014 with hourly output; CLM-ML grid runs of
+the one gridcell from the CLM run's restart of 1 August 2000 to 2014 (scripts and analysis
+outside the repository: `/glade/work/linnia/phase15_bare/`). Hourly means, 1 August 2000 -
+2014:
+- *Sahara* (24.03° N, 17.5° E): daily means correlate at 1.000 for every energy flux; mean
+  biases under 0.5 W m-2 (sensible heat 47.9 against 48.3), 2-m air +0.07 K, soil within
+  0.07 K at every depth; the ground heat flux's diurnal cycle is a little larger in CLM-ML
+  (morning +15, afternoon -10 W m-2: its implicit heat solve against CLM's Crank-Nicolson,
+  decision 209).
+- *Arctic* (80.58° N, 88.75° W): 2-m air +0.05 K, soil within 0.1 K, winter fluxes equal;
+  the snowpack 10-20 % lighter and gone about 5 days earlier, July sensible heat +7 W m-2:
+  O112.
+- *1° globe*, 1 January - 1 May 2000 (86 605 patches, 14 030 bare), beside the CLM run that
+  gives the land mask and the initial state: no patch excluded or NaN; in 668 all-bare
+  gridcells CLM-ML's sensible heat is within 3 W m-2 of CLM's in January and February and
+  8 W m-2 above in April (2-m air +0.6 K); this comparison starts from the 1995 restart of
+  a BGC-crop run, unlike the single points, whose identical start shows no such bias.
+Reason: decision 213; the translation is judged against CLM.
+Source: Phase 15.8 (plan section 12.4).
+
 ## B. Configuration and user interface
 
 **7. Names and platform**
@@ -2146,7 +2360,7 @@ the canopy bottom would be a science change.
 Source: plan §0 28; input decision 7; G12; G13.
 
 **28. Non-vegetated land left out**
-2026-10-29 · Phase 6b · maintainer · in force (bare ground after Phase 8, issue 13) · Departure from Fortran: yes (versus CLM's gridcell)
+2026-10-29 · Phase 6b · maintainer · revised by 211 (bare ground included when built) · Departure from Fortran: yes (versus CLM's gridcell)
 Bare ground and other non-vegetated land units are skipped; each gridcell's vegetated patch
 weights are renormalized to sum to 1; gridcell output is the area-weighted mean over vegetated
 patches; gridcells without vegetation are left out.
@@ -2903,7 +3117,7 @@ Reason: replaces a comparison with a template state that no longer exists.
 Source: C28.
 
 **108. A grid run's gridcell output on the latitude-longitude grid**
-2026-11-05 · after Phase 8 · maintainer · in force · Departure from Fortran: no
+2026-11-05 · after Phase 8 · maintainer · in force; basis revised by 211 (per m² of soil and crop land when built) · Departure from Fortran: no
 For a grid run, the gridcell level (the `*_gridcell.nc` files) is written on the surface
 data's latitude-longitude grid, variables `(time, ..., lat, lon)`, instead of a flat
 `gridcell` dimension: the whole grid for `region: global`, the grid's rows and columns inside

@@ -36,6 +36,12 @@ ALBDRY = (
 )  # fmt: skip
 
 
+#: Not in CLM-ml v2: the height (m) of a bare-ground patch's layer grid, a placeholder that
+#: gives the patch the arrays of every patch (a short grass canopy's); the bare patch's step
+#: does not use it, and the grid has no layer in use
+BARE_GROUND_GRID_HEIGHT = 0.5
+
+
 def default_canopy_height(pft: int) -> float:
     """CLM's canopy top height of PFT ``pft`` (m): the canopy height of a patch without one.
 
@@ -46,7 +52,9 @@ def default_canopy_height(pft: int) -> float:
         return (35.0, 35.0, 18.0, 20.0, 20.0)[pft - 4]  # broadleaf trees
     if 9 <= pft <= 16:
         return 0.5  # shrubs, grasses, crops
-    return 0.0  # not vegetated, other crops
+    if pft == 0:
+        return BARE_GROUND_GRID_HEIGHT
+    return 0.0  # other crops
 
 
 def default_area_profile(pft: int) -> tuple:
@@ -58,6 +66,6 @@ def default_area_profile(pft: int) -> tuple:
         return (11.5, 3.5)
     if 2 <= pft <= 11:
         return (3.5, 2.0)
-    if 12 <= pft <= 16:
-        return (2.5, 2.5)
+    if 12 <= pft <= 16 or pft == 0:
+        return (2.5, 2.5)  # PFT 0: bare ground's placeholder layer grid
     return (-999.0, -999.0)

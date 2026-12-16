@@ -1,0 +1,117 @@
+module test_friction_velocity
+
+  ! Drivers of CLM's surface-layer similarity theory (FrictionVelocityMod): the first guess
+  ! of the Obukhov length (MoninObukIni, cases/monin_obukhov_ini.nml) and the friction
+  ! velocity with the profile functions of heat and water vapour (FrictionVelocity, one
+  ! patch, cases/friction_velocity.nml).
+
+  use funit
+  use shr_kind_mod, only : r8 => shr_kind_r8
+  use HarnessColumnMod, only : harness_column_type, harness_column_setup, &
+       harness_column_teardown, harness_nlevsoi
+  use HarnessIOMod, only : open_cases, open_output, begin_case, put
+  use unittestSubgridMod, only : bounds
+  use FrictionVelocityMod, only : frictionvel_type
+
+  implicit none
+
+  @TestCase
+  type, extends(TestCase) :: TestFrictionVelocity
+     type(harness_column_type) :: column
+     type(frictionvel_type) :: frictionvel_inst
+   contains
+     procedure :: setUp
+     procedure :: tearDown
+  end type TestFrictionVelocity
+
+contains
+
+  subroutine setUp(this)
+    class(TestFrictionVelocity), intent(inout) :: this
+    call harness_column_setup(this%column, dtime=1800, nbedrock=harness_nlevsoi)
+    call this%frictionvel_inst%InitForTesting(bounds)
+  end subroutine setUp
+
+  subroutine tearDown(this)
+    class(TestFrictionVelocity), intent(inout) :: this
+    call harness_column_teardown(this%column)
+  end subroutine tearDown
+
+  @Test
+  subroutine drive_monin_obukhov_ini(this)
+    class(TestFrictionVelocity), intent(inout) :: this
+    real(r8) :: ur, thv, dthv, zldis, z0m, zetamaxstable
+    real(r8) :: um, obu
+    integer :: nin, nout, ios, i
+    logical :: found
+    namelist /case/ ur, thv, dthv, zldis, z0m, zetamaxstable
+
+    call open_cases('monin_obukhov_ini', nin, found)
+    if (.not. found) return
+    call open_output('monin_obukhov_ini', nout)
+    i = 0
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       this%frictionvel_inst%zetamaxstable = zetamaxstable
+       call this%frictionvel_inst%MoninObukIni(ur, thv, dthv, zldis, z0m, um, obu)
+       call begin_case(nout, i)
+       call put(nout, 'um', um)
+       call put(nout, 'obu', obu)
+    end do
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_monin_obukhov_ini
+
+  @Test
+  subroutine drive_friction_velocity(this)
+    class(TestFrictionVelocity), intent(inout) :: this
+    real(r8) :: forc_hgt_u, forc_hgt_t, forc_hgt_q, displa, z0m, z0h, z0q, obu, ur, um
+    integer :: iter
+    integer :: nin, nout, ios, i, p, filter(1)
+    logical :: found
+    real(r8), allocatable :: a_displa(:), a_z0m(:), a_z0h(:), a_z0q(:), a_obu(:), a_ur(:), &
+         a_um(:), ustar(:), temp1(:), temp2(:), temp12m(:), temp22m(:), fm(:)
+    namelist /case/ forc_hgt_u, forc_hgt_t, forc_hgt_q, displa, z0m, z0h, z0q, obu, ur, um, &
+         iter
+
+    call open_cases('friction_velocity', nin, found)
+    if (.not. found) return
+    call open_output('friction_velocity', nout)
+    p = bounds%begp
+    filter(1) = p
+    allocate(a_displa(p:p), a_z0m(p:p), a_z0h(p:p), a_z0q(p:p), a_obu(p:p), a_ur(p:p), &
+         a_um(p:p), ustar(p:p), temp1(p:p), temp2(p:p), temp12m(p:p), temp22m(p:p), fm(p:p))
+    i = 0
+    do
+       read(nin, nml=case, iostat=ios)
+       if (ios /= 0) exit
+       i = i + 1
+       this%frictionvel_inst%forc_hgt_u_patch(p) = forc_hgt_u
+       this%frictionvel_inst%forc_hgt_t_patch(p) = forc_hgt_t
+       this%frictionvel_inst%forc_hgt_q_patch(p) = forc_hgt_q
+       a_displa(p) = displa
+       a_z0m(p) = z0m
+       a_z0h(p) = z0h
+       a_z0q(p) = z0q
+       a_obu(p) = obu
+       a_ur(p) = ur
+       a_um(p) = um
+       fm(p) = 0._r8
+       call this%frictionvel_inst%FrictionVelocity(p, p, 1, filter, a_displa, a_z0m, a_z0h, &
+            a_z0q, a_obu, iter, a_ur, a_um, ustar, temp1, temp2, temp12m, temp22m, fm)
+       call begin_case(nout, i)
+       call put(nout, 'ustar', ustar(p))
+       call put(nout, 'temp1', temp1(p))
+       call put(nout, 'temp2', temp2(p))
+       call put(nout, 'temp12m', temp12m(p))
+       call put(nout, 'temp22m', temp22m(p))
+    end do
+    close(nin)
+    close(nout)
+    @assertTrue(i > 0)
+  end subroutine drive_friction_velocity
+
+end module test_friction_velocity
