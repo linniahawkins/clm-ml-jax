@@ -6,6 +6,11 @@ One list of everything still open after Phase 7, gathered from the design docume
 CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs under
 "Source" so its history can be traced. Items appearing in several places are merged.
 
+**Status (2026-12-17): Phase 17, the release** (branch `phase17/release`; plan
+[`release_plan.md`](release_plan.md); decisions 225-228): version 1.0.0 with predicted soil
+water, after a check of the software's accuracy (no evaluation against observations). Blockers:
+O4, O90, O91, O113, O114, O115 (decision 227).
+
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
 #8-#14). Next: the snowpack and bare ground (O10, O54), then an evaluation beside CLM. The snowpack's
@@ -108,6 +113,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O96 | ~~CLM's excess ice melt counts the melt twice when a level's own ice runs out: the level melts more ice than the heat allows and ends below freezing (energy conserved)~~ (closed 2026-12-04: decision 180, kept as CLM) | science question | closed | M |
 | O97 | Which CLM restart starts the globe: CTSM's `initdata` 2000-01-01 file lacks 452 coastal gridcells of the grid's land mask; the matching restarts of the CLM run the grid uses are on scratch (decision 177; left on scratch for now, decision 180) | maintainer decision | deferred | M |
 | O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the forward model is kinked by the overflow of a level perched brim-full on the ice (a smoothed derivative, decision 179); some porosity derivatives still off (documented, to come back to: decision 180) | robustness, mostly addressed | deferred | M |
+| O113 | CI fails on every run since 2026-12-04, `main` included: JAX not pinned (Python 3.12 jobs get 0.12.1), GitHub's processors differ from Derecho's in the last bits, the coverage job cannot pass (`--no-cov` in `pytest.ini` with warnings as errors) | bug (testing) | Phase 17 (decision 228) | I |
+| O114 | The derivatives of soil water, frozen soil, snow and bare ground are tested in narrow windows: 10-step windows at CHATS7 (and a cold CHATS7); multi-day reverse mode checked against finite differences for soil water only; snow and bare tests with the exact rules, not the defaults | robustness (gradients) | Phase 17 | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -135,6 +142,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O50 | CONTRIBUTING: "add a process variant", testing tiers, regression policy (not in Phase 9: decision 129) | documentation | 9 | I |
 | O51 | ~~Output caveats for users (`soil_water_stress` = 1 with WUE; NaN above the top layer; `stem_area_added`)~~ (closed 2026-11-24: known limitations and output caveats in how_the_model_works.md; decision 129) | documentation | 9 | I |
 | O52 | Release 1.0.0: version, CHANGELOG, CITATION.cff, tag (not in Phase 9: decision 129) | documentation | 9 | M |
+| O115 | Documentation behind the model: README and front page without soil water, snow or bare ground; "No bare ground" still listed; gradient rules of the phase change and snow tables missing; no soil or snow example; CONTRIBUTING; citation of CTSM and acknowledgement of `gentine/cesm-jax`; CHANGELOG | documentation | Phase 17 | I |
 | **6. Deferred to after Phase 8** |||||
 | O53 | Round-off amplification in real 1° patches (issue 10) | science issue | after 8 | M |
 | O54 | Sparse and buried vegetated canopies as bare ground (issue 13; PFT 0 in Phase 15) | deferred feature | after 8 | M |
@@ -1385,6 +1393,27 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   compared (e.g. a thaw, or without excess ice outside a freezing night).
 - **Source:** probes `/glade/derecho/scratch/linnia/tmp/p13/graddef/probe*.py`, 2026-12-03.
 
+### O113. CI fails on every run
+- **Kind:** bug (testing) · **Target:** Phase 17 · **Decides:** I (the approach: decision 228)
+- **What:** no CI run has passed since 2026-12-04 (`main`, every phase branch); the weekly
+  suite fails too. From the job results (the logs need the maintainer's login): `jax>=0.10.2`
+  gives Python 3.12 jobs JAX 0.12.1 (0.10.2 is the last JAX for Python 3.11); the Fortran
+  validation and the regression fail at random on Python 3.11 too (GitHub's processors are not
+  Derecho's); the coverage job fails on every run: `pytest.ini` adds `--no-cov`, pytest-cov
+  warns that coverage is disabled and `filterwarnings = error` turns the warning into a failure
+  (reproduced on Derecho, 2026-12-17).
+- **Next:** decision 228; read the logs to confirm which tests fail and by how much.
+
+### O114. Derivatives of the new physics tested in narrow windows
+- **Kind:** robustness (gradients) · **Target:** Phase 17 · **Decides:** M
+- **What:** `tests/test_gradient_accuracy_{soil_water,frozen_soil,snow,bare}.py`: forward
+  mode over 10 steps against central finite differences, at CHATS7 or CHATS7 18 K colder;
+  reverse mode over days checked against finite differences for soil water only (snow and bare
+  ground: finite and non-zero); the snow and bare tests take the exact table and phase-change
+  rules, not the defaults; a subset of the parameters; routine-level derivative tests not
+  known for every routine.
+- **Next:** `release_plan.md` step 17.4.
+
 ## 4. Housekeeping and repository organization (8a)
 
 ### O34. `.gitignore` ignores `docs/`
@@ -1560,6 +1589,14 @@ gotchas; G20.
 
 ### O52. Release 1.0.0
 Version, CHANGELOG, `CITATION.cff` (O23), tag (O24). **Source:** plan Phase 8.
+
+### O115. Documentation behind the model
+Found 2026-12-17: `README.md` and `docs/index.md` do not mention predicted soil water, frozen
+soil, snow or bare ground; `how_the_model_works.md` section 7 still says "No bare ground",
+section 6 lacks the phase-change and snow-table derivative rules; `docs/examples.md` has no
+soil or snow example; `CONTRIBUTING.md` (O50); `numerics_and_regression.md` says nothing of
+the snowpack or bare ground; `CITATION.cff` cites CLM-ml v2 only (CTSM 5.4, `gentine/cesm-jax`);
+no CHANGELOG (O52). **Next:** `release_plan.md` step 17.5.
 
 ## 6. Deferred to after Phase 8
 

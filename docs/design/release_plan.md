@@ -1,0 +1,132 @@
+# Phase 17 plan: release 1.0.0 with predicted soil water
+
+Agreed with the maintainer on 2026-12-17 (decisions 225-228). Open items: O113 (CI), O114
+(derivatives), O115 (documentation), and the blockers of decision 227.
+
+## Goal
+
+Tag version 1.0.0 of CLM-ML-JAX, with predicted soil water, frozen soil, CLM's snowpack and
+bare ground, once the **software is shown to be accurate**:
+
+1. every translated routine equals its Fortran (CLM-ml v2 or CTSM 5.4);
+2. a whole run equals CLM-ml v2's Fortran where CLM-ml v2 applies (prescribed soil water);
+3. derivatives equal finite differences wherever the model is smooth, and are documented
+   where they are not;
+4. a run gives the same answer however it is divided (chunks, restarts, padding, devices);
+5. the tests pass on CI and on Derecho, and the documentation describes the model as it is.
+
+**Not in this phase:** evaluation against observations (maintainer, 2026-12-17). The release
+notes say plainly that the new physics was checked against CLM's code, not observations.
+
+## 1. Decisions (settled 2026-12-17)
+
+| # | Question | Options | Decided |
+|---|---|---|---|
+| D1 | Default `soil.water` in 1.0.0 | keep `prescribed` (CLM-ml v2, bit for bit with the papers) / `predicted` | `prescribed` stays the default, `predicted` a fully supported option (decision 226) |
+| D2 | Version number | 1.0.0 / 0.2.0 | 1.0.0 (decision 225) |
+| D3 | Open items: blockers or documented? | each item below | O91, O90, O4: blockers (accuracy of the software); O103 (grid runs start without snow): a blocker if 1.0 offers global snow runs, otherwise documented; O28, O5, O6, O53, O54, O95, O104, O108, O109: documented as known limitations (decision 227) |
+| D4 | JAX in CI | pin 0.10.2 in CI / test the newest JAX too | pin 0.10.2 for the required jobs; the newest JAX in the weekly job only, as information (decision 228) |
+
+## 2. Steps
+
+### 17.1 CI back to green (implementation)
+CI has failed on every run since early December, `main` included. Causes, from the job
+results (the logs need the maintainer's login):
+- `jax>=0.10.2` is not pinned: Python 3.12 jobs get JAX 0.12.1 (0.10.2 is the last JAX for
+  Python 3.11), so bit-for-bit comparisons fail there;
+- GitHub's processors are not Derecho's: last-bit differences, failing at random;
+- the coverage job fails on every run: `pytest.ini` adds `--no-cov`, pytest-cov warns that
+  coverage is disabled, and `filterwarnings = error` makes the warning a failure (reproduced
+  on Derecho).
+
+Work: read the logs (the maintainer pastes them); a CI constraints file pinning JAX 0.10.2;
+on GitHub run the noise-twin and tolerance tests, keep bit for bit on Derecho (where the
+reference is recorded); fix the coverage job; the weekly suite green. Decision recorded.
+
+### 17.2 Agreement with CLM-ml v2's Fortran (O91; blocker)
+The May 2007 comparison fails in one column (top-layer leaf water potential, up to 0.17 MPa
+on dry afternoons), introduced in the modernization's Phases 1-5. Bisect over those commits
+with the comparison test (CPU batch jobs), find the change, diagnose with probes, bring the
+diagnosis to the maintainer before any code change.
+
+### 17.3 Accuracy of the software beyond single routines
+- **Golden-test inventory:** a table of every function in `processes/` translated from
+  Fortran, with its golden test (CLM-ml v2 JSON or the CTSM harness). Any routine without one
+  gets one, or the reason is recorded.
+- **O90, restarts (blocker):** a run continued from an end-of-run restart must equal the
+  uninterrupted run. Diagnose and fix; a test with predicted soil water, frozen soil and
+  snow layers (restart format 9 and later).
+- **O4, Fortran's checks of the flux-profile solution (blocker):** run the 15 energy and
+  water checks in every run (recorded in `balance_error`, checked on the host).
+- **Conservation with the new physics:** confirm that water (soil, snow, pond, aquifer) and
+  energy balances are checked every step for canopy and bare patches, and that the checks
+  are tight enough to catch a real error (a deliberately broken probe must fail them).
+- **Invariance:** the same answer (bit for bit, or within the noise twin where O95 applies)
+  for different chunk lengths, padded and unpadded batches, one and four devices, with the
+  new physics on. Some of these tests exist for prescribed soil water only: extend them.
+- **GPU (O104):** the shortwave balance of a buried canopy on the GPU; diagnose, then fix
+  or document.
+
+### 17.4 Derivatives of soil water, frozen soil, snow and bare ground
+**What exists now** (`tests/test_gradient_accuracy_{soil_water,frozen_soil,snow,bare}.py`):
+forward-mode derivatives over 10-step windows against central finite differences, all at
+CHATS7 or an 18 K colder CHATS7; a two-day reverse-mode gradient checked against finite
+differences for soil water only; for snow and bare ground the multi-day reverse-mode tests
+check only that the gradient is finite and non-zero; the snow and bare tests use the exact
+table and phase-change rules, not the defaults users get; a subset of parameters; some
+routines (runoff, drainage, snow cover, the snowpack's assembly) may have no routine-level
+derivative test (to be checked in the inventory).
+
+**Work:**
+1. *Inventory:* every differentiable input that soil, snow and bare ground read (each
+   `params.yaml` entry, each state field, the forcing) against the test that checks its
+   derivative. Gaps listed.
+2. *Routine level:* for every process function, forward-mode derivatives against central
+   finite differences in each regime: saturated, dry, near the wilting point, a perched
+   table, freezing, thawing, one and many snow layers, layers merging and dividing,
+   melt-out, bare soil wet and dry, stable and unstable. Tolerances fixed before running.
+3. *Chunk level, with the default settings:* windows of 1-5 days through each regime
+   above, reverse mode checked against finite differences of several sizes (a step-size
+   sweep tells a kink from a wrong derivative).
+4. *More than one tower:* US-UMB (snow under a deciduous forest), US-MMS (drought),
+   a Sahara and an Arctic bare gridcell. These are gradient checks only, not evaluation.
+5. *GPU:* the same derivatives on an A100 (`jobs/grad_gpu.pbs`) equal the CPU's.
+6. *Where the derivative is not exact:* a table for users of every derivative-only rule
+   (water stress, Obukhov length, phase change, snow tables) and every known unbounded or
+   kinked derivative (O94, O98, O108), with what the user should do.
+
+Each discrepancy is diagnosed with probes and brought to the maintainer before any change.
+New tests go into the gradient tier; its run time on the CPU is reported (now ~30 min).
+
+### 17.5 Documentation
+Found 2026-12-17:
+- `README.md` and `docs/index.md` do not mention predicted soil water, frozen soil, snow
+  or bare ground;
+- `how_the_model_works.md` section 7 still says "No bare ground"; section 6 (gradients)
+  describes two derivative rules, not the phase-change and snow-table rules; section 1
+  describes only the canopy;
+- `docs/examples.md` has no example with predicted soil water or snow;
+- `CONTRIBUTING.md` unchanged since 2026-11-24 (O50: the testing tiers, the CTSM harness);
+- `numerics_and_regression.md` has nothing on the snowpack or bare ground;
+- `CITATION.cff` and the README cite CLM-ml v2 only: add CTSM 5.4 (the soil, snow and
+  bare-ground physics) and acknowledge `gentine/cesm-jax` (functions adapted, permission
+  given), with the reference the colleague prefers;
+- no CHANGELOG (O52).
+
+Work: correct and complete each of these; a page "What 1.0 contains and how it was
+checked" (the golden tests, the Fortran comparisons, the gradient tests, the CLM
+comparisons of Phases 10-16, and that no observations were used); the API reference (O49)
+only if the maintainer wants it; the docs build with warnings as errors.
+
+### 17.6 Closing and the release
+All of `tests/regression`, the slow tests, the Fortran comparisons (CLM-ml v2 and the CTSM
+harness), the CPU and GPU gradient tiers, the timing test, the documentation build; CI
+green; version 1.0.0 in `pyproject.toml` and `CITATION.cff`; CHANGELOG; tag and GitHub
+release notes (no PyPI, decision 98); merged to `main` by the maintainer's PR.
+
+## 3. Order and cost
+
+17.1 first (every later step needs a trustworthy CI). 17.2 and 17.3 then, as they may change
+results and the references. 17.4 after them, on the corrected code. 17.5 last, so that it
+describes the final model. Compute: CPU batch jobs on P93300041 (bisection, gradient
+checks, regression), a few GPU jobs on UCLB0069; every job shown before it is submitted.

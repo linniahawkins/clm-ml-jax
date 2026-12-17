@@ -2331,7 +2331,7 @@ Reason: the maintainer's decision.
 Source: open_items O23, O37.
 
 **98. Release: `main` at the end of 8a, 1.0.0 at the end of 8b, GitHub only**
-2026-11-01 · Phase 8a · maintainer · in force, revised by 103 (`main` moved at the end of 8a, 2026-11-01; 1.0.0 at the end of Phase 9) · Departure from Fortran: n/a
+2026-11-01 · Phase 8a · maintainer · in force, revised by 103 (`main` moved at the end of 8a, 2026-11-01; 1.0.0 at the end of Phase 9) and 225 (1.0.0 at the end of Phase 17) · Departure from Fortran: n/a
 `main` is fast-forwarded to the phase branch when 8a closes (no pull request; it holds nothing
 of its own); version 1.0.0 is tagged at the end of 8b as a GitHub release; no PyPI for now
 (install with pip from git).
@@ -2355,6 +2355,38 @@ box in `domain.yaml grid.region` runs a region. The named word for the whole glo
 old null as `global`.
 Reason: a global compset should run the globe; `global` is the plainer word (maintainer).
 Source: maintainer, 2026-11-04.
+
+**225. Release 1.0.0 with predicted soil water, after a check of the software's accuracy**
+2026-12-17 · Phase 17 · maintainer · in force (revises 98 and 103: 1.0.0 at the end of Phase 17) · Departure from Fortran: n/a
+Version 1.0.0 contains predicted soil water, frozen soil, CLM's snowpack and bare ground. It is
+tagged when the software is shown to be accurate: every translated routine equal to its
+Fortran, whole runs equal to CLM-ml v2's Fortran, derivatives equal to finite differences where
+the model is smooth (and documented where not), runs independent of how they are divided, the
+tests passing on CI and Derecho, the documentation current (plan `release_plan.md`). No
+evaluation against observations before the release; the release notes say the new physics was
+checked against CLM's code, not observations. A GitHub release, no PyPI (as decision 98).
+Reason: the maintainer's decision; accuracy of the software first, evaluation after.
+Source: maintainer, 2026-12-17.
+
+**226. In 1.0.0 the soil water stays prescribed by default; predicted soil water is a supported option**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: no
+`model.yaml` `soil.water` keeps the default `prescribed` (CLM-ml v2's configuration, the one
+compared with CLM-ml v2's Fortran end to end); `predicted`, with its defaults (CLM's roots,
+freeze and thaw, the snowpack: decisions 169, 176, 203), is documented and tested as a fully
+supported option.
+Reason: the default stays the configuration checked against the Fortran of the papers.
+Source: maintainer, 2026-12-17.
+
+**227. Open items that block 1.0.0**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+Blockers (accuracy of the software): O91 (agreement with CLM-ml v2's Fortran), O90 (a run
+continued from a restart equals the uninterrupted run), O4 (Fortran's checks of the
+flux-profile solution run every step), O113 (CI), O114 (derivatives of the new physics), O115
+(documentation); O103 (grid runs start without snow) blocks only if 1.0.0 offers global runs
+with snow, otherwise it is documented. Documented as known limitations instead: O5, O6, O28,
+O53, O54, O95, O104, O108, O109.
+Reason: the maintainer's decision.
+Source: maintainer, 2026-12-17.
 
 ## C. Spatial structure: gridcells, patches, layers, soil
 
@@ -3117,6 +3149,17 @@ but the flag stays on import as a cheap precaution. The scatter rule of decision
 Reason: the maintainer's choice (2026-11-02) over pinning 0.9.2; the bit-for-bit test needs a
 reference from the JAX version in use.
 Source: O72; maintainer, 2026-11-02.
+
+**228. CI pins JAX 0.10.2; bit for bit is a Derecho test**
+2026-12-17 · Phase 17 (O113) · maintainer · in force · Departure from Fortran: no
+The required CI jobs install JAX 0.10.2 (the version of decision 105); the newest JAX runs
+only in the weekly job, for information. On GitHub's machines the tests compare within the
+noise twin and the golden tolerances; the bit-for-bit comparison with the committed reference
+runs on Derecho, where the reference is recorded.
+Reason: `jax>=0.10.2` gave Python 3.12 jobs JAX 0.12.1 (0.10.2 is the last JAX for Python
+3.11), and GitHub's processors differ from Derecho's in the last bits: CI failed on every run
+from 2026-12-04, at random, whatever the change.
+Source: maintainer, 2026-12-17; O113.
 
 ## H. Outputs, restarts and runs
 
