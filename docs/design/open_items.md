@@ -1152,6 +1152,13 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   commits had finished (aux column 3 against Fortran, steps over 0.01 MPa): `f0907cc`
   0.999807 (30), `73de42e` 0.999726 (177), `76bd620` 0.999694 (181). Scripts and runs in
   `/glade/derecho/scratch/linnia/phase17/o91/`.
+- **2026-12-17, the Fortran against itself:** CLM-ml v2's Fortran (gbonan/CLM-ml_v2.CHATS at
+  `8d1cc40`, built on Derecho with nvfortran 25.9 and the repository's Makefile flags) run for
+  May 2007 differs from the Fortran output the comparison uses (`tests/fortran_output_files`,
+  identical to the output files in the Fortran repository) in the same column: 11 values of
+  `aux.out`, up to 0.199 MPa in the top-layer leaf water potential, correlation 0.99992; every
+  other `aux` column within 0.001. So that column is sensitive to the compiler and round-off in
+  the Fortran itself, by as much as the JAX translation differs from it.
 - **Left:** `tests/test_fortran_python_comparison.py` still fails this column; the
   maintainer decides how the test records it (see Phase 17).
 - **Source:** Phase 10 step 10.8, 2026-11-25.
