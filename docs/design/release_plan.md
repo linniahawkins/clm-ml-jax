@@ -1,6 +1,6 @@
 # Phase 17 plan: release 1.0.0 with predicted soil water
 
-Agreed with the maintainer on 2026-12-17 (decisions 225-231). Open items: O113 (CI), O114
+Agreed with the maintainer on 2026-12-17 (decisions 225-232). Open items: O113 (CI), O114
 (derivatives), O115 (documentation), O116 (CLM-ml v2 golden tests), and the blockers of
 decisions 227 and 230.
 
@@ -72,9 +72,9 @@ are not in the repository.
    on Derecho (a compile job, shown first), small drivers that set a routine's inputs, call
    it and write its outputs as golden JSON. The build and generation scripts in the
    repository so that anyone can regenerate the data.
-2. *Inputs:* states taken from a CHATS7 run (day and night, wet and dry soil, stable and
-   unstable air, sunlit and shaded leaves), plus edge cases (dew, the leaf boundary-layer
-   minimum, the RSL bounds on L_c/L, low wind).
+2. *Inputs* (decision 232): captured from the Fortran's own CHATS run, April-May 2007: the
+   canopy state just before and after each routine on chosen steps (day and night, stable
+   and unstable air, dew, rain, dry afternoons, low sun). No hand-set edge cases.
 3. *Golden tests* at rtol 1e-9, as for the CTSM routines, for every routine listed above;
    the inventory as a table (routine, golden test or the reason it has none), kept in
    `tests/fortran_validation/` and rerun at the end of the phase.

@@ -2410,6 +2410,22 @@ Reason: one column, differing in the fourth decimal of its correlation; the cano
 are checked against the Fortran routine by routine instead (decision 230).
 Source: maintainer, 2026-12-17.
 
+**232. The CLM-ml v2 golden data are captured from a Fortran run**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+The CLM-ml v2 harness runs a copy of the Fortran (gbonan/CLM-ml_v2.CHATS, commit `8d1cc40`,
+nvfortran with the repository's Makefile flags) over CHATS April-May 2007 with write
+statements added around each routine call (no other change, checked line by line). On chosen
+steps it records the whole canopy state for the patch just before and just after the routine;
+the golden test gives the JAX routine the state before and requires the state after (rtol
+1e-9). The steps are chosen to cover the regimes (day and night, stable and unstable air, dew,
+rain, dry afternoons, low sun). Edge cases beyond what the two months contain are not
+included. Which fields a golden file keeps follows the routine's `associate` block (inputs and
+outputs).
+Reason: real, mutually consistent inputs for routines that read most of the canopy state;
+hand-set inputs for a 46-layer canopy would be laborious and could be physically inconsistent.
+Source: maintainer, 2026-12-17 (option chosen among: capture, hand-set cases, capture with
+edits).
+
 ## C. Spatial structure: gridcells, patches, layers, soil
 
 **21. One tower up to global**
