@@ -5,6 +5,7 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main]
+  workflow_dispatch:  # a "Run workflow" button on the Actions page, for any branch
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,7 +51,7 @@ jobs:
           cache: pip
 
       - name: Install package + dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: Run fortran validation tests (not slow)
         run: |
@@ -88,7 +89,7 @@ jobs:
           cache: pip
 
       - name: Install package + dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: Run regression test against committed reference
         run: |
@@ -113,7 +114,7 @@ jobs:
           cache: pip
 
       - name: Install package + dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: run_tower.py (a few hours of 1 May 2007)
         run: python examples/run_tower.py --folder "$RUNNER_TEMP/tower" --length "12 steps"
@@ -135,11 +136,12 @@ jobs:
           cache: pip
 
       - name: Install package + dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: Run tests with coverage
         run: |
           pytest tests/fortran_validation/ -m "not slow" -q \
+            -o addopts="--strict-markers --strict-config -ra" \
             --cov=src \
             --cov-report=xml \
             --cov-report=term-missing:skip-covered \

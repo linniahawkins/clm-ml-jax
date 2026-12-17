@@ -32,7 +32,7 @@ jobs:
           cache: pip
 
       - name: Install package + dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: Build (warnings are errors)
         env:

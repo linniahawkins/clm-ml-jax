@@ -1,0 +1,4 @@
+# The JAX version the model is developed and tested with (decisions 105, 228). The required
+# CI jobs install with `-c .github/ci-constraints.txt`; pyproject.toml keeps `jax>=0.10.2`.
+jax==0.10.2
+jaxlib==0.10.2
