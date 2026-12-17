@@ -9,7 +9,8 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 **Status (2026-12-17): Phase 17, the release** (branch `phase17/release`; plan
 [`release_plan.md`](release_plan.md); decisions 225-228): version 1.0.0 with predicted soil
 water, after a check of the software's accuracy (no evaluation against observations). Blockers:
-O4, O90, O91, O113, O114, O115 (decision 227), O116 (decision 230).
+O4, O90, O113, O114, O115 (decision 227), O116 (decision 230); O91 documented instead
+(decision 231).
 
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
@@ -105,7 +106,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
 | O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | behaviour to decide | after Phase 10 | M |
-| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | bug, not diagnosed | to bisect Phases 1-5 | M |
+| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | known limitation | documented (decision 231) | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | ~~US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots; with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less~~ (closed 2026-12-04: decision 180, the GPP difference is expected) | science question | closed | M |
 | O94 | ~~CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (found in Phase 12.5)~~ (closed 2026-12-04: decision 180, CLM's scheme and the stabilized derivative kept) | science question | closed | M |
@@ -1146,8 +1147,13 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   0.999979 in this column and at least 0.999979 in every flux column. So the drop came in
   the modernization's Phases 1-5 (2026-10). A rerun of the original code (commit `92f85ba`)
   takes 10 s per step (4 hours for May) and was stopped at 88 % with its output unwritten.
-- **Next:** bisect Phases 1-5 (the runner interface changes several times in that range;
-  each run is 15 min to 4 hours), then decide whether it is a defect.
+- **2026-12-17 (Phase 17, decision 231):** not pursued; documented as a known limitation, no
+  longer a blocker of 1.0.0. A bisection was started and stopped by the maintainer; three
+  commits had finished (aux column 3 against Fortran, steps over 0.01 MPa): `f0907cc`
+  0.999807 (30), `73de42e` 0.999726 (177), `76bd620` 0.999694 (181). Scripts and runs in
+  `/glade/derecho/scratch/linnia/phase17/o91/`.
+- **Left:** `tests/test_fortran_python_comparison.py` still fails this column; the
+  maintainer decides how the test records it (see Phase 17).
 - **Source:** Phase 10 step 10.8, 2026-11-25.
 
 ### O92. A run stops at the first 31 December

@@ -2378,7 +2378,7 @@ Reason: the default stays the configuration checked against the Fortran of the p
 Source: maintainer, 2026-12-17.
 
 **227. Open items that block 1.0.0**
-2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+2026-12-17 · Phase 17 · maintainer · in force (O91 removed by 231) · Departure from Fortran: n/a
 Blockers (accuracy of the software): O91 (agreement with CLM-ml v2's Fortran), O90 (a run
 continued from a restart equals the uninterrupted run), O4 (Fortran's checks of the
 flux-profile solution run every step), O113 (CI), O114 (derivatives of the new physics), O115
@@ -2397,6 +2397,17 @@ flux-profile solution, the Obukhov length, wind profile and conductances, interc
 temperature). O116 is a blocker of 1.0.0, beside those of decision 227. Plan step 17.3.
 Reason: the release requires every translated routine to equal its Fortran (decision 225);
 these routines were compared only end to end, and that comparison fails (O91).
+Source: maintainer, 2026-12-17.
+
+**231. O91 (one column of the May 2007 comparison) is not pursued; documented**
+2026-12-17 · Phase 17 · maintainer · in force (revises 227) · Departure from Fortran: n/a
+The top-layer leaf water potential of the May 2007 comparison with CLM-ml v2's Fortran
+correlates at 0.99985 (required 0.9999; up to 0.17 MPa on a few dry afternoons) while every
+other column passes. It is no longer a blocker of 1.0.0 and is not bisected further; it is
+documented as a known limitation. The bisection job was stopped after three of its seven
+commits had finished.
+Reason: one column, differing in the fourth decimal of its correlation; the canopy routines
+are checked against the Fortran routine by routine instead (decision 230).
 Source: maintainer, 2026-12-17.
 
 ## C. Spatial structure: gridcells, patches, layers, soil

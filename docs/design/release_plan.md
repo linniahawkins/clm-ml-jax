@@ -1,6 +1,6 @@
 # Phase 17 plan: release 1.0.0 with predicted soil water
 
-Agreed with the maintainer on 2026-12-17 (decisions 225-230). Open items: O113 (CI), O114
+Agreed with the maintainer on 2026-12-17 (decisions 225-231). Open items: O113 (CI), O114
 (derivatives), O115 (documentation), O116 (CLM-ml v2 golden tests), and the blockers of
 decisions 227 and 230.
 
@@ -25,7 +25,7 @@ notes say plainly that the new physics was checked against CLM's code, not obser
 |---|---|---|---|
 | D1 | Default `soil.water` in 1.0.0 | keep `prescribed` (CLM-ml v2, bit for bit with the papers) / `predicted` | `prescribed` stays the default, `predicted` a fully supported option (decision 226) |
 | D2 | Version number | 1.0.0 / 0.2.0 | 1.0.0 (decision 225) |
-| D3 | Open items: blockers or documented? | each item below | O91, O90, O4: blockers (accuracy of the software); O103 (grid runs start without snow): a blocker if 1.0 offers global snow runs, otherwise documented; O28, O5, O6, O53, O54, O95, O104, O108, O109: documented as known limitations (decision 227) |
+| D3 | Open items: blockers or documented? | each item below | O90, O4: blockers (accuracy of the software; O91 at first, documented since decision 231); O103 (grid runs start without snow): a blocker if 1.0 offers global snow runs, otherwise documented; O28, O5, O6, O53, O54, O95, O104, O108, O109: documented as known limitations (decision 227) |
 | D4 | JAX in CI | pin 0.10.2 in CI / test the newest JAX too | pin 0.10.2 for the required jobs; the newest JAX in the weekly job only, as information (decision 228) |
 
 ## 2. Steps
@@ -44,7 +44,9 @@ Work: read the logs (the maintainer pastes them); a CI constraints file pinning 
 on GitHub run the noise-twin and tolerance tests, keep bit for bit on Derecho (where the
 reference is recorded); fix the coverage job; the weekly suite green. Decision recorded.
 
-### 17.2 Agreement with CLM-ml v2's Fortran (O91; blocker)
+### 17.2 Agreement with CLM-ml v2's Fortran (O91): dropped
+Not pursued (maintainer, 2026-12-17, decision 231): one column, in the fourth decimal of
+its correlation; documented as a known limitation. The original description:
 The May 2007 comparison fails in one column (top-layer leaf water potential, up to 0.17 MPa
 on dry afternoons), introduced in the modernization's Phases 1-5. Bisect over those commits
 with the comparison test (CPU batch jobs), find the change, diagnose with probes, bring the
@@ -76,8 +78,6 @@ are not in the repository.
 3. *Golden tests* at rtol 1e-9, as for the CTSM routines, for every routine listed above;
    the inventory as a table (routine, golden test or the reason it has none), kept in
    `tests/fortran_validation/` and rerun at the end of the phase.
-4. *For O91:* the same drivers fed the inputs of the step where the May 2007 comparison
-   departs show which routine differs, if the bisection (17.2) does not.
 
 Where a routine differs from its Fortran, the difference is diagnosed with probes and
 brought to the maintainer before any change (a departure kept on purpose, such as the 25
@@ -159,7 +159,6 @@ release notes (no PyPI, decision 98); merged to `main` by the maintainer's PR.
 ## 3. Order and cost
 
 17.1 first (every later step needs a trustworthy CI). 17.2, 17.3 and 17.4 then, as they may
-change results and the references; 17.3 also serves 17.2 (it compares routines on identical
-inputs). 17.5 after them, on the corrected code. 17.6 last, so that it describes the final
+change results and the references. 17.5 after them, on the corrected code. 17.6 last, so that it describes the final
 model. Compute: CPU batch jobs on P93300041 (bisection, gradient
 checks, regression), a few GPU jobs on UCLB0069; every job shown before it is submitted.
