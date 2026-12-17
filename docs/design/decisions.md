@@ -1768,6 +1768,9 @@ surface is the top layer), and the sunlight absorbed below the top layer first w
 surface; both slow the melt (O107).
 *Revised 2026-12-16 (Phase 16):* O107 is corrected as CLM (decisions 223, 224): in 2008-09 the
 snow is gone on 20 April instead of 2 May (CLM: 8 April); the rest is the ground's exchange.
+Over 2000-2014 the snow now lasts on average 2.6 days longer than CLM's (11.6 before; range
+−11 to +12 days), the largest snow water 18 mm more (31 before); spring latent heat stays
+about half of CLM's (decision 224).
 Source: maintainer, 2026-12-05; probes in `/glade/derecho/scratch/linnia/phase14/umb_diag/`.
 
 **202. The checkpointed chunk gradient is compared within reverse mode's round-off**
@@ -2128,7 +2131,15 @@ or with 223, 20 April (188); with 223 the snow differs by under 0.001 mm (the su
 the top layer melts the same snow), the soil under it by up to 0.5 K. The corrections after
 the heat solve: mean 1.9, 99th percentile 10, at most 36 W m⁻² (hourly); the top layer's
 hourly change at most 1.8 K (3.6 before). The 12 days left are the ground's weak exchange with
-the air under a leafless canopy (decisions 199, 201; O102).
+the air under a leafless canopy (decisions 199, 201; O102). Coupled runs (with decision 223;
+the Phase 14 setups upgraded, `/glade/work/linnia/phase16_snow/`, `analysis/compare.py`):
+at US-UMB, 2000-2014, the last day with snow is on average 2.6 days after CLM's (−11 to +12;
+before 11.6, −4 to +21), earlier than before in 12 of 14 winters; the largest snow water
+exceeds CLM's by 18 mm on average (31 before); the pack drains 39 mm October-January (33
+before; CLM 77); soil at 10 cm in December-February −0.3 °C (0.0 before; CLM −2.5);
+March-April latent heat 19.7 W m⁻² (18.4; CLM 38.9), sensible heat 57.0 (55.9; CLM 30.9);
+summer unchanged. At US-MMS, 2010-2014 (thin, short snow) the results are nearly unchanged.
+No conservation check failed.
 Reason: O107; the maintainer chose CLM's surface ("copy CLM for both fault 1 and 2").
 Source: maintainer, 2026-12-16; probes `/glade/derecho/scratch/linnia/phase16/probe/`.
 
