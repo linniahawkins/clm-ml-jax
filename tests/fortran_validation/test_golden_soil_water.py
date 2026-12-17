@@ -17,6 +17,10 @@ its own. The solver's sensitivity is measured with twins (the same case with the
 perturbed by 1e-15 of its value), and a difference from the Fortran is accepted up to
 ``TWIN_FACTOR`` times the twins' own difference. The share of cases that need this is
 bounded (``MAX_SENSITIVE``).
+
+A level's water is compared against the column's largest water, but never against less than
+``LIQ_FLOOR``: in a column with no water CLM's answer is round-off (1e-30 kg m-2 and less),
+whose last digits differ from one processor to another.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ REL_TOL = 1e-9
 TWIN_FACTOR = 20.0  # allowed difference, in units of the twins' difference
 N_TWINS = 4
 MAX_SENSITIVE = 0.06  # largest share of cases that may differ by more than REL_TOL
+LIQ_FLOOR = 1e-4  # kg m-2: water differences below REL_TOL * LIQ_FLOOR = 1e-13 always pass
 E_ICE = 6.0  # the harness's value (ctsm60_params.c251211.nc)
 NLEVSOI = 20
 PROPERTIES = ("watsat", "hksat", "sucsat", "bsw")
@@ -102,7 +107,8 @@ def _fields(result) -> dict:
 def _scales(golden: dict) -> dict:
     """The scale of each output, per level, that differences are relative to."""
     liq = np.abs(golden["h2osoi_liq"])
-    scales = {"h2osoi_liq": np.broadcast_to(liq.max(axis=-1, keepdims=True), liq.shape)}
+    largest = np.maximum(liq.max(axis=-1, keepdims=True), LIQ_FLOOR)
+    scales = {"h2osoi_liq": np.broadcast_to(largest, liq.shape)}
     if "qout" in golden:
         hk, smp = np.abs(golden["hk_l"]), np.abs(golden["smp_l"])
         below = np.concatenate([smp[:, 1:], smp[:, -1:]], axis=1)

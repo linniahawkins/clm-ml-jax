@@ -92,6 +92,8 @@ jobs:
         run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: Run regression test against committed reference
+        env:
+          CLM_ML_BIT_FOR_BIT: "0"  # bit for bit is a Derecho test (decision 228)
         run: |
           pytest tests/regression/ -m regression -q \
             --no-cov \

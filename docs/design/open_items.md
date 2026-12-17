@@ -1402,7 +1402,15 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   Derecho's); the coverage job fails on every run: `pytest.ini` adds `--no-cov`, pytest-cov
   warns that coverage is disabled and `filterwarnings = error` turns the warning into a failure
   (reproduced on Derecho, 2026-12-17).
-- **Next:** decision 228; read the logs to confirm which tests fail and by how much.
+- **The logs (2026-12-17, run of `main` fb0c41b):** Python 3.11 (JAX 0.10.2) and coverage:
+  the soil-water golden test, lane 158, a column with no water whose round-off differs
+  (decision 229). Python 3.12 (JAX 0.12.1): the free-running frozen sequence 1, 0.12 K at step
+  99, where starts 1e-12 apart spread by 0.075 K (CLM's phase change amplifying round-off, O94;
+  on Derecho with 0.10.2 the sequence equals the Fortran to 6e-14 K). Regression: 58 failures,
+  all `test_bit_identical_to_reference`, differences 1e-16 to 5e-10 relative (decision 228).
+- **Done:** JAX pinned in CI; the coverage commands fixed; `CLM_ML_BIT_FOR_BIT=0` on GitHub
+  skips the bit-for-bit test; the soil-water floor (decision 229).
+- **Next:** a CI run of the branch (a draft pull request) to confirm; close this item then.
 
 ### O114. Derivatives of the new physics tested in narrow windows
 - **Kind:** robustness (gradients) · **Target:** Phase 17 · **Decides:** M

@@ -3161,6 +3161,19 @@ Reason: `jax>=0.10.2` gave Python 3.12 jobs JAX 0.12.1 (0.10.2 is the last JAX f
 from 2026-12-04, at random, whatever the change.
 Source: maintainer, 2026-12-17; O113.
 
+**229. The soil-water golden test compares water against at least 1e-4 kg m⁻²**
+2026-12-17 · Phase 17 (O113) · maintainer · in force · Departure from Fortran: no
+`tests/fortran_validation/test_golden_soil_water.py` measures a level's water difference from
+CLM's Fortran relative to the column's largest water, but never relative to less than
+`LIQ_FLOOR` = 1e-4 kg m⁻²: a water difference below 1e-13 kg m⁻² (1e-16 mm) always passes.
+Every other comparison keeps its tolerance.
+Reason: in an idealized column with no water (lane 158 of the sweep) CLM's answer is round-off,
+3e-30 kg m⁻² and less; ours equals it on Derecho, and on GitHub's processors differs by 6e-34
+kg m⁻², which relative to 3e-30 counted as 1.9e-4 and failed the test (probe
+`/glade/derecho/scratch/linnia/phase17/probes/lane158_values.py`). The frozen-soil sequence
+test already has an absolute floor of 1e-13.
+Source: maintainer, 2026-12-17; O113.
+
 ## H. Outputs, restarts and runs
 
 **72. Configurable output streams, accumulated inside the compiled chunk**

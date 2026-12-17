@@ -22,6 +22,8 @@ jobs:
         run: pip install -e ".[dev]" -c .github/ci-constraints.txt
 
       - name: Run full test suite
+        env:
+          CLM_ML_BIT_FOR_BIT: "0"  # bit for bit is a Derecho test (decision 228)
         run: |
           pytest tests/ -v \
             -o addopts="--strict-markers --strict-config -ra" \

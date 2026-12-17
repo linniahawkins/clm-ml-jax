@@ -13,9 +13,15 @@ Two checks:
 A change that legitimately alters round-off (a traceable implementation, compilation, GPU)
 passes the noise test and fails the bit-for-bit test; regenerate the reference with
 ``python tests/regression/record_run.py --update-reference`` and say so in the commit.
+
+The reference is recorded on Derecho's CPUs; other processors give other last bits. Where the
+environment sets ``CLM_ML_BIT_FOR_BIT=0`` (GitHub's CI), the bit-for-bit check is skipped and
+the noise check decides.
 """
 
 from __future__ import annotations
+
+import os
 
 import numpy as np
 import pytest
@@ -26,6 +32,7 @@ pytestmark = pytest.mark.regression
 
 NOISE_FACTOR = 2.0
 FLOOR = 1e-12  # relative to the field's magnitude, for fields the twins leave unchanged
+BIT_FOR_BIT = os.environ.get("CLM_ML_BIT_FOR_BIT", "1") != "0"
 
 
 def _fields():
@@ -47,6 +54,7 @@ def test_reference_holds_every_step_field(current_fields):
     assert sorted(current_fields) == sorted(FIELDS)
 
 
+@pytest.mark.skipif(not BIT_FOR_BIT, reason="CLM_ML_BIT_FOR_BIT=0: not the reference's machine")
 @pytest.mark.parametrize("field", FIELDS)
 def test_bit_identical_to_reference(field, reference, current_fields):
     """Every real value is bit-identical. Fill values (|x| >= 1e30, e.g. spval sums in unused
