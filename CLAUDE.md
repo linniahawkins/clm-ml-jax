@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 223.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 225.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -140,6 +140,16 @@ Guidance for Claude (and other contributors) working in this repository.
   `/glade/work/linnia/phase15_bare/`, CLM cases `/glade/work/linnia/cases/*_ctsm54_bare.*`):
   Sahara equal to a fraction of a W m⁻², Arctic air and soil within 0.1 K but the snowpack
   10-20 % lighter (O112). Left open: O54 (sparse and buried canopies), O112.
+- **Phase 16, the ground surface over snow** (closed 2026-12-16 on branch
+  `phase16/snow_surface`, from `main` after Phases 14-15 were merged; decisions 223-224; O107
+  closed): over snow layers the canopy's ground surface is the top snow layer (CLM's
+  `t_grnd = t_soisno(snl+1)`, `flux_profile.Ground.on_layer`), the heat solve takes CLM's
+  linearized balance (`dhsdt`) and the ground's fluxes are corrected after it (CLM's
+  `SoilFluxes`; the canopy air is not re-solved); the surface balance takes only the top
+  layer's sunlight (`snow_albedo.surface_sunlight`, CLM's `sabg_lyr`). Runs without snow
+  layers bit for bit unchanged. US-UMB 2000-2014: snow ends 2.6 days after CLM's on average
+  (11.6 before); outputs `/glade/work/linnia/phase16_snow/`. Not run for this phase: the 1°
+  globe, the gradient tiers, the timing test.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.

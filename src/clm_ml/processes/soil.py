@@ -377,10 +377,10 @@ def soil_temperature(
     each level below the top one (sunlight absorbed inside the snow and by the soil under
     it). Not in CLM-ml v2: its solve has the soil levels alone.
 
-    With ``dhsdt`` (a surface without a canopy, bare ground) the flux into the top level is
-    linearized in its temperature, ``gsoi + dhsdt (T_new - T)``, and solved implicitly with
-    the levels, as CLM's surface energy balance at the top of its heat solve. Not in CLM-ml
-    v2.
+    With ``dhsdt`` (bare ground, or a canopy's ground over snow layers) the flux into the top
+    level is linearized in its temperature, ``gsoi + dhsdt (T_new - T)``, and solved
+    implicitly with the levels, as CLM's surface energy balance at the top of its heat
+    solve. Not in CLM-ml v2.
 
     Reads: ``temperature.t_soisno_col``, ``site.z_col``, ``mlcanopy.gsoi_soil``; ``tk`` and
     ``cv`` from :func:`soil_thermal_properties`.

@@ -106,10 +106,16 @@ def test_ground_albedo_with_snow_equals_the_fortran():
             "flx_absin": f[1],
             "sabg": sabg,
             "sabg_lyr": _clm_levels(lyr),
+            "sabg_top": snow_albedo.surface_sunlight(
+                n, out.flx_absd, out.flx_absi, i["trd"], i["tri"], sabg, i["snow_depth"]
+            ),
         }
 
     got = jax.jit(jax.vmap(case))(inputs)
     snl = np.asarray(inputs["snl"])
+    # the surface energy balance's sunlight is the top layer's (the soil's without layers)
+    top = np.asarray(golden["sabg_lyr"])[np.arange(snl.size), NSNO + snl]
+    np.testing.assert_allclose(np.asarray(got.pop("sabg_top")), top, rtol=1e-9, atol=1e-12)
     use = _in_use(np.where(snl == 0, -1, snl), NSNO + 1)
     for k in ("flx_absdv", "flx_absdn", "flx_absiv", "flx_absin"):
         got[k] = np.where(use, got[k], 0.0)

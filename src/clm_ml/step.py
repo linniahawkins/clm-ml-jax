@@ -32,7 +32,7 @@ from clm_ml.checks import BALANCE_CHECKS, CANOPY_ENERGY_1, PLANT_AREA  # check i
 from clm_ml.ground_column import _fill, _record  # noqa: F401 (_record: tests import it here)
 from clm_ml.processes import canopy
 from clm_ml.processes.atm_forcing import ForcingRecord, clm_forcing_to_ml
-from clm_ml.processes.constants import mmh2o
+from clm_ml.processes.constants import mmh2o, sb
 from clm_ml.processes.layers import keep
 from clm_ml.processes.leaf_heat_capacity import leaf_heat_capacity
 from clm_ml.processes.plant_hydraulics import (
@@ -361,6 +361,19 @@ def step(
     lsc = plant_resistance(dpai, roots.rsoil, params.plant_conductance)
     cpleaf = leaf_heat_capacity(dpai, params.sla_top)
 
+    # Under snow layers the ground's surface energy balance takes only the top layer's share
+    # of the ground's sunlight, from the pack at the step's start (CLM's sabg_lyr); the rest
+    # is absorbed below it in the heat solve
+    snow_absorption = None
+    if col.snow_start is not None:
+        albedo = col.snow_start.albedo
+        snow_absorption = (
+            col.snow_start.pack.n,
+            albedo.flx_absd,
+            albedo.flx_absi,
+            state.snow.depth,
+        )
+
     # The canopy sub-steps
     times = tuple(
         jnp.asarray(d, dtype=jnp.float64)
@@ -375,7 +388,7 @@ def step(
         qflx_rain=inputs.rain, qflx_snow=inputs.snow, rhg=col.rhg, soilres=col.soilresis,
         soil_t=col.surface_t, soil_dz=col.surface_dz, soil_tk=col.surface_tk, cpleaf=cpleaf,
         lsc=lsc, psis=roots.psis, lam_ground=col.lam_ground, emg_ground=col.emg,
-        z0mg_ground=col.z0mg, snow_ground=col.on_snow,
+        z0mg_ground=col.z0mg, snow_ground=col.on_snow, snow_absorption=snow_absorption,
     )  # fmt: skip
     c = state.canopy
     n_slots = lay.dz.shape[-1]
@@ -388,7 +401,11 @@ def step(
         tleaf_leaf=c.leaf_temperature,
         lwp_leaf=c.leaf_water_potential,
         h2ocan_profile=c.intercepted_water,
-        tg_soil=c.ground_temperature,
+        tg_soil=(
+            c.ground_temperature
+            if col.on_snow is None
+            else jnp.where(col.on_snow, col.surface_t, c.ground_temperature)
+        ),
         balance_error=errors,
     )
     sub_options = options.substep
@@ -409,6 +426,11 @@ def step(
     # Averages over the sub-steps (layers in use, levels up to the top layer in use; the
     # other slots keep the sub-step values) — MLTimeStepFluxIntegration
     means = canopy.average(sums, options.n_substeps)
+    sw_below = None
+    if snow_absorption is not None:
+        sw_below = jnp.where(
+            col.on_snow, means.swsoi[0] + means.swsoi[1] + means.lwsoi - means.rnsoi, 0.0
+        )
     up_to_top = jnp.arange(lay.dz.shape[0] + 1) <= lay.n_layers
 
     # Canopy totals (the averages through a barrier, as Fortran stores them first)
@@ -424,6 +446,7 @@ def step(
         area.lai,
         area.sai,
         flux_profile_type=options.flux_profile_type,
+        sw_below=sw_below,
     )
     errors = end.balance_error
     for i in range(4):
@@ -446,16 +469,41 @@ def step(
             roots.soil_et_loss, roots.redistribution * (1.0e-3 * mmh2o), transpiration,
             options.root_redistribution,
         )  # fmt: skip
+    # Over snow layers the surface is the top layer (CLM's): the heat into it is linearized
+    # in its temperature in the heat solve, dhsdt = -(cgrnds + latent heat x cgrndl) - 4 emg
+    # sb T^3 (CLM's ComputeGroundHeatFluxAndDeriv), and the ground's fluxes are corrected
+    # by the surface's change over the step (CLM's SoilFluxes). The canopy's air keeps the
+    # values of its solution. Not in CLM-ml v2.
+    dhsdt = cgrndl = None
+    if col.on_snow is not None:
+        dlw_emit = 4.0 * col.emg * sb * col.surface_t**3
+        dhsdt = jnp.where(
+            col.on_snow, -(means.cgrnds + col.lam_ground * means.cgrndl) - dlw_emit, 0.0
+        )
+        cgrndl = jnp.where(col.on_snow, means.cgrndl * mmh2o, 0.0)
     fluxes = ground_column.GroundFluxes(
         gsoi=means.gsoi, qflx_tflrain=means.qflx_tflrain, qflx_tflsnow=means.qflx_tflsnow,
         swsoi=means.swsoi, swbeam=means.swbeam[0], swdwn=means.swdwn[0],
         ground_evaporation=ground_evaporation, transpiration=transpiration,
-        root_uptake=root_uptake, t_grnd=None,
+        root_uptake=root_uptake, t_grnd=None, dhsdt=dhsdt, cgrndl=cgrndl, sw_below=sw_below,
     )  # fmt: skip
     after = ground_column.column_end(
         state, col, fluxes, inputs, k, params, snicar_tables, errors, options
     )
     errors = after.errors
+    # The reported fluxes: the canopy's, or over snow layers corrected by the surface's
+    # change, with the ground's net radiation and heat flux counting all of its sunlight
+    sh_ground, lh_ground, rnsoi, gsoi = means.shsoi, means.lhsoi, means.rnsoi, means.gsoi
+    shflx, lhflx, rnet, lwup = totals.shflx, totals.lhflx, totals.rnet, means.lwup
+    if dhsdt is not None:
+        tinc = jnp.where(col.on_snow, after.t_surface - col.surface_t, 0.0)
+        d_sh = means.cgrnds * tinc
+        d_lh = col.lam_ground * means.cgrndl * tinc
+        d_lw = dlw_emit * tinc
+        sh_ground, lh_ground, lwup = sh_ground + d_sh, lh_ground + d_lh, lwup + d_lw
+        shflx, lhflx, rnet = shflx + d_sh, lhflx + d_lh, rnet - d_lw
+        rnsoi = rnsoi + sw_below - d_lw
+        gsoi = after.heat_into_top + sw_below
 
     new_state = State(
         canopy=CanopyState(
@@ -490,10 +538,10 @@ def step(
         swveg_canopy=totals.swveg,
         swvegsun_canopy=totals.swvegsun,
         swvegsha_canopy=totals.swvegsha,
-        lwup_canopy=means.lwup,
-        rnet_canopy=totals.rnet,
-        shflx_canopy=totals.shflx,
-        lhflx_canopy=totals.lhflx,
+        lwup_canopy=lwup,
+        rnet_canopy=rnet,
+        shflx_canopy=shflx,
+        lhflx_canopy=lhflx,
         stflx_air_canopy=totals.stflx_air,
         stflx_veg_canopy=totals.stflx_veg,
         ustar_canopy=means.ustar,
@@ -525,10 +573,10 @@ def step(
         tavegsun_canopy=totals.tavegsun,
         tavegsha_canopy=totals.tavegsha,
         fracminlwp_canopy=totals.fracminlwp,
-        rnsoi_soil=means.rnsoi,
-        shsoi_soil=means.shsoi,
-        lhsoi_soil=means.lhsoi,
-        gsoi_soil=means.gsoi,
+        rnsoi_soil=rnsoi,
+        shsoi_soil=sh_ground,
+        lhsoi_soil=lh_ground,
+        gsoi_soil=gsoi,
         btran_soil=end.btran_soil,
         psis_soil=roots.psis,
         t_ref2m_bare=_fill(zero),

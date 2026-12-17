@@ -63,7 +63,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O104 | On the GPU the shortwave balance of a canopy almost all buried under bright snow can miss Fortran's limit (2.8e-5 against 1e-6 W m⁻²); the patch is excluded | bug (robustness) | after Phase 14 | M |
 | O105 | ~~Frozen-soil gradient tests against wide secants fail since decision 195~~ (closed 2026-12-05: compared with the trend, decision 204) | bug (tests) | closed | M |
 | O106 | ~~CPU: the checkpointed chunk gradient differs at 2.3e-8 since decision 195~~ (closed 2026-12-05: tolerance 1e-6, decision 202) | bug (tests) | closed | M |
-| O107 | Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt | science issue | after Phase 14 | M |
+| O107 | ~~Over melting snow the canopy's ground temperature runs up to 6 K above 0 °C, and the sunlight absorbed below the top snow layer first warms the surface: both slow the melt~~ (closed 2026-12-16: CLM's surface and sunlight share, decisions 223, 224) | science issue | closed | M |
 | O108 | The snow-covered fraction's exact derivatives grow without bound as the cover nears 1 and at melt-out | gradient | after Phase 14 | M |
 | O109 | The snow and ground albedo outputs at night are SNICAR's at a sun 0.01 above the horizon (CLM: 0) | output | after Phase 14 | M |
 | O110 | ~~Under a canopy, frost or dew decided by the start-of-step ground temperature~~ (closed 2026-12-07: CLM's rule, decision 220) | science issue (fidelity) | closed | M |
@@ -473,6 +473,11 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   equals CLM's (0.97 against 0.96 visible), and the net radiation at the ground in
   December-February is within about 3 W m⁻² of CLM's (decision 200).
 - **2026-12-05:** the finding is recorded and the snowpack left as is (decision 201).
+- **2026-12-16:** with the warm surface over snow corrected (O107, decisions 223, 224) the snow
+  ends on average 2.6 days after CLM's (−11 to +12 by winter; 11.6 before), the largest snow
+  water 18 mm above CLM's (31 before); the pack still drains about half of CLM's water before
+  February, and March-April latent heat is still about half of CLM's (19.7 against 38.9 W
+  m⁻²): what remains is the ground's exchange.
 - **Still to check:** observed snow at or near the tower (the University of Michigan
   Biological Station; Pellston's weather station), to tell whether CLM-ML or CLM is closer.
 - **Probes:** `/glade/derecho/scratch/linnia/phase14/umb_diag/` (budgets; 2008-09 with the
@@ -553,6 +558,10 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 14 step 14.9 (2026-12-05); first seen at step 14.7.
 
 ### O107. The ground surface over melting snow is warmer than the snow
+- **Closed 2026-12-16:** decisions 223 and 224 (Phase 16, branch `phase16/snow_surface`): the
+  surface over snow layers is the top layer, with CLM's linearized balance, and takes only the
+  top layer's share of the sunlight. At US-UMB, 2000-2014, the snow now ends on average 2.6
+  days after CLM's (11.6 before); the rest stays under O102.
 - **Kind:** science issue · **Target:** after Phase 14 · **Decides:** M
 - **What:** the canopy's ground temperature `tg` (CLM-ml v2's surface energy balance, the
   heat conducted across half the top layer) runs up to 279.4 K over a top snow layer held at
@@ -1660,6 +1669,9 @@ The point measurement is likely unrepresentative. **Source:** CLAUDE.md.
 ---
 
 ## Recently closed (for reference, not open)
+
+- The canopy's ground surface over snow layers: the top snow layer, with CLM's linearized
+  balance and the top layer's share of the sunlight (O107; decisions 223, 224; 2026-12-16).
 
 - JAX 0.10.2 kept, with its CUDA 12 plugin (O73, `environment.yml`): regression reference re-recorded; CPU gradients with LLVM optimization on
   (O25); compile crash not seen (O26) (O72; decision 105; 2026-11-02).

@@ -24,6 +24,7 @@ from jax.extend.core import Literal
 
 from clm_ml.processes.constants import grav, mmh2o, rgas
 from clm_ml.processes.layers import pad_with_top
+from clm_ml.processes.snow_albedo import surface_sunlight
 from clm_ml.processes.water_vapor import lat_vap, sat_vap
 from clm_ml.state import PatchLayers
 
@@ -109,6 +110,11 @@ class SubstepFluxes(NamedTuple):
     etsoi: Array  # () water vapor flux of the ground, mol H2O/m2/s (_soil)
     gsoi: Array  # () soil heat flux, W/m2 (_soil)
     gac0: Array  # () aerodynamic conductance of the ground, mol/m2/s (_soil)
+    #: () derivatives of the ground's sensible heat (W/m2/K) and water vapor flux
+    #: (mol H2O/m2/s/K) with its surface temperature (_soil; not in CLM-ml v2: CLM's cgrnds,
+    #: cgrndl, for a surface that is the top snow layer)
+    cgrnds: Array
+    cgrndl: Array
     qflx_intr: Array  # () intercepted precipitation, kg H2O/m2/s (_canopy)
     qflx_tflrain: Array  # () rain throughfall, kg H2O/m2/s (_canopy)
     qflx_tflsnow: Array  # () snow throughfall, kg H2O/m2/s (_canopy)
@@ -264,6 +270,7 @@ def canopy_totals(
     sai: Array,
     *,
     flux_profile_type: int,
+    sw_below: Array | None = None,
 ) -> CanopyTotals:
     """Canopy totals from the step's averaged fluxes (``means``) and the end-of-step layers
     and leaves; ``lai``, ``sai`` the canopy's leaf and stem area (``sai`` with the per-layer
@@ -274,6 +281,9 @@ def canopy_totals(
     (``lhflx`` the sub-step average of the canopy-top latent heat flux, not in CLM-ml v2;
     Fortran ``etair(ncan) * LatVap(tref)`` with the averaged ``etair`` and the last sub-step's
     ``tref``); 0 or -1 the vegetation's plus the ground's.
+
+    ``sw_below`` (W m⁻²): the ground's sunlight absorbed below the top snow layer, which
+    bypasses the ground's surface energy balance (None: none).
 
     Fortran reference: MLCanopyFluxesMod.F90::CanopyFluxesDiagnostics.
     """
@@ -381,6 +391,8 @@ def canopy_totals(
     )
     err2 = rnet - (radin - radout)
     avail = radin - radout - means.gsoi
+    if sw_below is not None:
+        avail = avail - sw_below
     flux = shflx + lhflx + stflx_air + stflx_veg
     err3 = avail - flux
     swbeam_top = jnp.take(means.swbeam, layers.n_within, axis=0)
@@ -589,9 +601,15 @@ class SubstepInputs(NamedTuple):
     emg_ground: Array | None = None
     #: roughness length of the ground, m (None: CLM-ml v2's 0.01)
     z0mg_ground: Array | None = None
-    #: the ground is a snow layer (None: never), where vapour moving toward it meets no soil
-    #: resistance (CLM's dew and frost)
+    #: the ground is a snow layer (None: never): the surface is that layer, at its
+    #: temperature (CLM's), and vapour moving toward it meets no soil resistance (CLM's dew
+    #: and frost)
     snow_ground: Array | None = None
+    #: the snowpack at the step's start for the sunlight it absorbs: (layers, the absorption
+    #: per unit direct and diffuse light of :func:`snow_albedo.ground_albedo`, snow depth);
+    #: the ground's surface energy balance takes only the top layer's share of the ground's
+    #: sunlight, as CLM (None: all of it, CLM-ml v2's)
+    snow_absorption: tuple | None = None
 
 
 #: Fields of :class:`Substep` by kind (their CLM-ml v2 ``mlcanopy_type`` names; the kind gives the
@@ -606,7 +624,7 @@ SUBSTEP_KINDS = {
                "qflx_tflsnow_canopy", "lwsoi_soil", "lwveg_canopy", "lwup_canopy",
                "rnsoi_soil", "obu_canopy", "beta_canopy", "zdisp_canopy", "ustar_canopy",
                "z0m_canopy", "gac0_soil", "btran_soil", "shsoi_soil", "lhsoi_soil",
-               "gsoi_soil", "etsoi_soil"),
+               "gsoi_soil", "etsoi_soil", "cgrnds_soil", "cgrndl_soil"),
     "band": ("swskyb_forcing", "swskyd_forcing", "swsoi_soil", "swveg_canopy",
              "swvegsun_canopy", "swvegsha_canopy", "albcan_canopy"),
     "layer": ("tair_profile", "eair_profile", "cair_profile", "h2ocan_profile",
@@ -875,7 +893,7 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         ),
         flux_profile.Ground(
             c.tg_bef_soil, x.rhg, c.rnsoi_soil, soilres, x.soil_t, x.soil_dz, x.soil_tk,
-            c.gac0_soil, x.lam_ground,
+            c.gac0_soil, x.lam_ground, x.snow_ground,
         ),
         flux_profile.Reference(
             c.pref_forcing, c.rhomol_forcing, c.cpair_forcing, c.tref_forcing,
@@ -902,6 +920,8 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         lhsoi_soil=fp.soil.lhsoi,
         gsoi_soil=fp.soil.gsoi,
         etsoi_soil=fp.soil.etsoi,
+        cgrnds_soil=fp.soil.cgrnds,
+        cgrndl_soil=fp.soil.cgrndl,
         tg_soil=fp.soil.tg,
         cair_profile=jnp.where(below_top, c.co2ref_forcing, c.cair_profile),
     )  # fmt: skip
@@ -1016,6 +1036,19 @@ def _fluxes_stabilized_obukhov(opt: SubstepOptions, c3: bool):
     return fluxes
 
 
+def _surface_sunlight(c: Substep, x: SubstepInputs) -> Array:
+    """The ground's absorbed sunlight in its surface energy balance (W m⁻²): all of it, or
+    under snow layers the top layer's share, from the light reaching the ground in this
+    sub-step. Not in CLM-ml v2 (no snowpack)."""
+    sabg = c.swsoi_soil[0] + c.swsoi_soil[1]
+    if x.snow_absorption is None:
+        return sabg
+    n, flx_absd, flx_absi, depth = x.snow_absorption
+    return surface_sunlight(
+        n, flx_absd, flx_absi, c.swbeam_profile[0], c.swdwn_profile[0], sabg, depth
+    )
+
+
 def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3: bool, stage):
     """One Runge-Kutta stage (1-based ``stage``; the last one, after the method's stages,
     only computes the fluxes): the canopy processes, then the state update. ``tables``: the
@@ -1054,7 +1087,7 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
     # Net radiation — Fortran lines 301-307 (every slot)
     c = c._replace(
         rnleaf_leaf=c.swleaf_leaf[..., 0] + c.swleaf_leaf[..., 1] + c.lwleaf_leaf,
-        rnsoi_soil=c.swsoi_soil[0] + c.swsoi_soil[1] + c.lwsoi_soil,
+        rnsoi_soil=_surface_sunlight(c, x) + c.lwsoi_soil,
     )
 
     # Turbulence, leaf boundary layers, interception, wetted fraction, photosynthesis and the
@@ -1122,7 +1155,8 @@ def substep_fluxes(c: Substep, layers: PatchLayers, lam_ground=None) -> SubstepF
         "z0m": "z0m_canopy", "zdisp": "zdisp_canopy", "lwup": "lwup_canopy",
         "swsoi": "swsoi_soil", "lwsoi": "lwsoi_soil", "rnsoi": "rnsoi_soil",
         "shsoi": "shsoi_soil", "lhsoi": "lhsoi_soil", "etsoi": "etsoi_soil",
-        "gsoi": "gsoi_soil", "gac0": "gac0_soil", "qflx_intr": "qflx_intr_canopy",
+        "gsoi": "gsoi_soil", "gac0": "gac0_soil", "cgrnds": "cgrnds_soil",
+        "cgrndl": "cgrndl_soil", "qflx_intr": "qflx_intr_canopy",
         "qflx_tflrain": "qflx_tflrain_canopy", "qflx_tflsnow": "qflx_tflsnow_canopy",
         "swskyb": "swskyb_forcing", "swskyd": "swskyd_forcing", "lwsky": "lwsky_forcing",
     }  # fmt: skip

@@ -172,7 +172,7 @@ class SnowHeat(NamedTuple):
 def heat(
     start: SnowStart, snow_state, qflx_snow, swsoi, swbeam, swdwn, gsoi, tref, uref, dtime,
     t_soil, liq, ice, dz_x, z_x, zi_x, k, excess, n_soil, frac_h2osfc, sp,
-    phase_change_derivative, dhsdt=None, fall=None,
+    phase_change_derivative, dhsdt=None, fall=None, sw_below=None,
 ) -> SnowHeat:  # fmt: skip
     """The snowpack's step up to its water (CLM's order): the step's snowfall on the ground
     and the first layer at 1 cm; the snow layers' and soil levels' temperature in one solve,
@@ -180,12 +180,17 @@ def heat(
     source in each level; melting and refreezing of the snow layers, then of the soil (with
     the snow without layers).
 
-    ``dhsdt`` (bare ground): the derivative of ``gsoi`` with respect to the temperature of the
-    top layer, which the heat solve and both phase changes then treat as CLM's surface energy
-    balance (the ponded water has no temperature of its own: the surface feedback is the
-    whole top layer's); ``None``: ``gsoi`` is given. ``fall``: the step's snowfall
+    ``dhsdt`` (bare ground; a canopy's ground over snow layers): the derivative of ``gsoi``
+    with respect to the temperature of the top layer, which the heat solve and both phase
+    changes then treat as CLM's surface energy balance (the ponded water has no temperature
+    of its own: the surface feedback is the whole top layer's); 0 or ``None``: ``gsoi`` is
+    given. ``fall``: the step's snowfall
     (:func:`snowfall`) when it was formed before the fluxes (bare ground, CLM's order);
-    ``None``: formed here, after the canopy's fluxes.
+    ``None``: formed here, after the canopy's fluxes. ``sw_below`` (W m⁻²): the sunlight the
+    surface energy balance left out (it took only the top layer's share, from the pack at
+    the step's start), absorbed in the layers below the top one in the proportions of that
+    pack's profile; ``None``: ``gsoi`` holds all of the ground's sunlight and the part
+    absorbed below the top layer is taken from it.
 
     Fortran reference: CTSM SnowHydrologyMod.F90::HandleNewSnow, InitializeExplicitSnowPack;
     SoilTemperatureMod.F90::SoilTemperature, Phasechange_beta; SurfaceRadiationMod.F90
@@ -207,14 +212,27 @@ def heat(
         new_snow.snow_depth,
     )  # fmt: skip
     rows = jnp.arange(column.t.shape[0])
-    sources = jnp.concatenate(
-        [
-            absorbed[: snow.NLEVSNO][::-1],
-            absorbed[snow.NLEVSNO :],
-            jnp.zeros(rows.size - (snow.NLEVSNO + 1)),
-        ]
-    )
+    sources = _as_rows(absorbed, rows.size)
     sources = jnp.where(rows > column.first, sources, 0.0)
+    if sw_below is not None:
+        # the start pack's profile below its top layer, scaled to the sunlight the surface
+        # left out; the layers are those of the start unless the step's snowfall started
+        # the pack (then nothing was left out)
+        n0 = start.pack.n
+        below = _as_rows(
+            snow_albedo.absorbed_by_layer(
+                n0, start.albedo.flx_absd, start.albedo.flx_absi, swbeam, swdwn, sabg,
+                snow_state.depth,
+            ),
+            rows.size,
+        )  # fmt: skip
+        below = jnp.where(rows > column.first, below, 0.0)
+        total = jnp.sum(below)
+        scaled = jnp.where(
+            total > 0.0, below * (sw_below / jnp.where(total > 0.0, total, 1.0)), 0.0
+        )
+        sources = jnp.where((n0 > 0) & (n0 == layers1.n), scaled, sources)
+        gsoi = gsoi + sw_below
     t_top_start = jnp.sum(jnp.where(rows == column.first, column.t, 0.0))
     t_column, error = soil.soil_temperature(
         column.t, column.tk, column.cv, column.z, gsoi - jnp.sum(sources), dtime,
@@ -232,7 +250,8 @@ def heat(
     change = soil.phase_change(
         t_soil_new[:n_soil], liq[:n_soil], ice[:n_soil], store1, new_snow.snow_depth,
         dtime / thermal.cv[:n_soil], zero if dhsdt is None else dhsdt,
-        frac_h2osfc if dhsdt is None else 0.0, k.watsat[:n_soil], k.sucsat[:n_soil],
+        frac_h2osfc if dhsdt is None else jnp.where(dhsdt != 0.0, 0.0, frac_h2osfc),
+        k.watsat[:n_soil], k.sucsat[:n_soil],
         k.bsw[:n_soil], dz_x[:n_soil], dtime,
         excess_ice=None if excess is None else excess[:n_soil],
         derivative=phase_change_derivative, snow_above=layers1.n > 0, frac_sno_eff=fse1,
@@ -256,6 +275,15 @@ def heat(
     return SnowHeat(
         new_snow, started, layers1, store1, fse1, frac_iceold, limits, snow_change, change,
         t_soil_new, error, t_surface, t_top_start,
+    )  # fmt: skip
+
+
+def _as_rows(absorbed: Array, n_rows: int) -> Array:
+    """A profile by snow slot (bottom first) and soil as the heat solve's rows: the snow
+    slots from the highest down, then the soil levels."""
+    return jnp.concatenate(
+        [absorbed[: snow.NLEVSNO][::-1], absorbed[snow.NLEVSNO :],
+         jnp.zeros(n_rows - (snow.NLEVSNO + 1))]
     )  # fmt: skip
 
 

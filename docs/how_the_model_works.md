@@ -355,7 +355,10 @@ What differs is mostly how the code is written. The few science departures are l
   (clean snow: no black carbon or dust) and grain growth. Where there is snow it is the
   ground surface of the canopy's fluxes: its temperature, conductivity and saturated air,
   the ground's emissivity (0.97 over snow) and roughness (Meier et al. 2022, smoother when
-  fresh). This is CLM's option without subgrid fluxes (one surface: CLM by default lets
+  fresh). Over snow layers the surface's temperature is the top layer's, which takes only its
+  own share of the sunlight (the rest is absorbed in the layers below and the soil), and the
+  heat solve uses CLM's linearized surface balance; the ground's fluxes are corrected after
+  the solve as CLM corrects them (the canopy air keeps its values). This is CLM's option without subgrid fluxes (one surface: CLM by default lets
   bare ground and snow have their own temperatures). The canopy is buried by the snow as
   CLM buries it (leaf and stem area times the fraction of its height above the snow); towers
   then read CLM's total leaf and stem area (`TLAI`, `TSAI`) from the history, which must

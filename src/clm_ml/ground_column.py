@@ -105,6 +105,10 @@ class GroundFluxes(NamedTuple):
     #: mm/s/K: the evaporation is corrected by the step's change of the surface temperature
     #: (bare ground; CLM's SoilFluxes); None: no correction
     cgrndl: Any = None
+    #: () the ground's sunlight its surface energy balance left out, W/m2: absorbed below the
+    #: top snow layer (the canopy's surface takes only the top layer's share); None: ``gsoi``
+    #: holds all of it
+    sw_below: Any = None
 
 
 class ColumnEnd(NamedTuple):
@@ -316,7 +320,7 @@ def column_end(
             snow_start, state.snow, f.qflx_tflsnow, f.swsoi, f.swbeam, f.swdwn,
             gsoi, inputs.tref, inputs.uref, dtime, t_soil, liq, ice, dz_x, z_x, zi_x, k,
             excess, n_soil, pond.frac_h2osfc, sp, options.phase_change_derivative,
-            dhsdt=f.dhsdt, fall=c.fall,
+            dhsdt=f.dhsdt, fall=c.fall, sw_below=f.sw_below,
         )  # fmt: skip
         new_snow, fse1, snow_change, change = sh.new_snow, sh.fse, sh.snow_change, sh.change
         t_soil_new, soil_error, t_surface = sh.t_soil, sh.error, sh.t_surface
