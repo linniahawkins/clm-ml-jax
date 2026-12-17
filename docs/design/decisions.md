@@ -2388,6 +2388,17 @@ O53, O54, O95, O104, O108, O109.
 Reason: the maintainer's decision.
 Source: maintainer, 2026-12-17.
 
+**230. CLM-ml v2's canopy routines get routine-level golden tests before 1.0.0**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+A Fortran harness for CLM-ml v2 (gbonan/CLM-ml_v2.CHATS built on Derecho, drivers that call
+one routine and write golden JSON) and golden tests at rtol 1e-9 for the canopy routines that
+have none (photosynthesis, stomatal optimization, plant hydraulics, radiation, the
+flux-profile solution, the Obukhov length, wind profile and conductances, interception, soil
+temperature). O116 is a blocker of 1.0.0, beside those of decision 227. Plan step 17.3.
+Reason: the release requires every translated routine to equal its Fortran (decision 225);
+these routines were compared only end to end, and that comparison fails (O91).
+Source: maintainer, 2026-12-17.
+
 ## C. Spatial structure: gridcells, patches, layers, soil
 
 **21. One tower up to global**

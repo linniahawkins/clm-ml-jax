@@ -1,7 +1,8 @@
 # Phase 17 plan: release 1.0.0 with predicted soil water
 
-Agreed with the maintainer on 2026-12-17 (decisions 225-228). Open items: O113 (CI), O114
-(derivatives), O115 (documentation), and the blockers of decision 227.
+Agreed with the maintainer on 2026-12-17 (decisions 225-230). Open items: O113 (CI), O114
+(derivatives), O115 (documentation), O116 (CLM-ml v2 golden tests), and the blockers of
+decisions 227 and 230.
 
 ## Goal
 
@@ -49,10 +50,41 @@ on dry afternoons), introduced in the modernization's Phases 1-5. Bisect over th
 with the comparison test (CPU batch jobs), find the change, diagnose with probes, bring the
 diagnosis to the maintainer before any code change.
 
-### 17.3 Accuracy of the software beyond single routines
-- **Golden-test inventory:** a table of every function in `processes/` translated from
-  Fortran, with its golden test (CLM-ml v2 JSON or the CTSM harness). Any routine without one
-  gets one, or the reason is recorded.
+### 17.3 Golden tests of CLM-ml v2's canopy routines (O116; blocker, decision 230)
+Found 2026-12-17 (inventory of the functions marked `Fortran reference:`): the CTSM physics
+(soil water, frozen soil, snow, bare ground) has routine-level golden tests, but of CLM-ml v2
+only the helpers do (temperature functions, beta distributions, the Prandtl number, the ψ̂
+lookup, leaf boundary layer and heat capacity, saturation vapour pressure, the tridiagonal
+solvers). Leaf photosynthesis, the stomatal optimization, leaf water potential and plant
+hydraulics, two-stream and Norman radiation, longwave, the flux-profile solution, the
+Obukhov length (`ObuFunc`, `GetObu`, `HF2008`), the wind profile and conductances,
+interception and CLM-ml's soil temperature are compared with the Fortran only end to end (the
+May 2007 comparison, O91). 121 of the 194 functions with a `Fortran reference:` line are not
+called by name in a golden test; some are thin wrappers reached through others. The
+CLM-ml v2 golden JSON files were made in May 2026 (`df6e299`) with Fortran test programs that
+are not in the repository.
+
+**Work:**
+1. *A CLM-ml v2 harness* beside the CTSM one (`tests/fortran_validation/clmml_harness/`):
+   the Fortran of [gbonan/CLM-ml_v2.CHATS](https://github.com/gbonan/CLM-ml_v2.CHATS) built
+   on Derecho (a compile job, shown first), small drivers that set a routine's inputs, call
+   it and write its outputs as golden JSON. The build and generation scripts in the
+   repository so that anyone can regenerate the data.
+2. *Inputs:* states taken from a CHATS7 run (day and night, wet and dry soil, stable and
+   unstable air, sunlit and shaded leaves), plus edge cases (dew, the leaf boundary-layer
+   minimum, the RSL bounds on L_c/L, low wind).
+3. *Golden tests* at rtol 1e-9, as for the CTSM routines, for every routine listed above;
+   the inventory as a table (routine, golden test or the reason it has none), kept in
+   `tests/fortran_validation/` and rerun at the end of the phase.
+4. *For O91:* the same drivers fed the inputs of the step where the May 2007 comparison
+   departs show which routine differs, if the bisection (17.2) does not.
+
+Where a routine differs from its Fortran, the difference is diagnosed with probes and
+brought to the maintainer before any change (a departure kept on purpose, such as the 25
+fixed secant steps of the Obukhov solver, is tested against the Fortran's own algorithm where
+possible, or recorded). Golden JSON files are never edited to make a test pass.
+
+### 17.4 Accuracy of the software beyond single routines
 - **O90, restarts (blocker):** a run continued from an end-of-run restart must equal the
   uninterrupted run. Diagnose and fix; a test with predicted soil water, frozen soil and
   snow layers (restart format 9 and later).
@@ -67,7 +99,7 @@ diagnosis to the maintainer before any code change.
 - **GPU (O104):** the shortwave balance of a buried canopy on the GPU; diagnose, then fix
   or document.
 
-### 17.4 Derivatives of soil water, frozen soil, snow and bare ground
+### 17.5 Derivatives of soil water, frozen soil, snow and bare ground
 **What exists now** (`tests/test_gradient_accuracy_{soil_water,frozen_soil,snow,bare}.py`):
 forward-mode derivatives over 10-step windows against central finite differences, all at
 CHATS7 or an 18 K colder CHATS7; a two-day reverse-mode gradient checked against finite
@@ -98,7 +130,7 @@ derivative test (to be checked in the inventory).
 Each discrepancy is diagnosed with probes and brought to the maintainer before any change.
 New tests go into the gradient tier; its run time on the CPU is reported (now ~30 min).
 
-### 17.5 Documentation
+### 17.6 Documentation
 Found 2026-12-17:
 - `README.md` and `docs/index.md` do not mention predicted soil water, frozen soil, snow
   or bare ground;
@@ -118,7 +150,7 @@ checked" (the golden tests, the Fortran comparisons, the gradient tests, the CLM
 comparisons of Phases 10-16, and that no observations were used); the API reference (O49)
 only if the maintainer wants it; the docs build with warnings as errors.
 
-### 17.6 Closing and the release
+### 17.7 Closing and the release
 All of `tests/regression`, the slow tests, the Fortran comparisons (CLM-ml v2 and the CTSM
 harness), the CPU and GPU gradient tiers, the timing test, the documentation build; CI
 green; version 1.0.0 in `pyproject.toml` and `CITATION.cff`; CHANGELOG; tag and GitHub
@@ -126,7 +158,8 @@ release notes (no PyPI, decision 98); merged to `main` by the maintainer's PR.
 
 ## 3. Order and cost
 
-17.1 first (every later step needs a trustworthy CI). 17.2 and 17.3 then, as they may change
-results and the references. 17.4 after them, on the corrected code. 17.5 last, so that it
-describes the final model. Compute: CPU batch jobs on P93300041 (bisection, gradient
+17.1 first (every later step needs a trustworthy CI). 17.2, 17.3 and 17.4 then, as they may
+change results and the references; 17.3 also serves 17.2 (it compares routines on identical
+inputs). 17.5 after them, on the corrected code. 17.6 last, so that it describes the final
+model. Compute: CPU batch jobs on P93300041 (bisection, gradient
 checks, regression), a few GPU jobs on UCLB0069; every job shown before it is submitted.

@@ -9,7 +9,7 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 **Status (2026-12-17): Phase 17, the release** (branch `phase17/release`; plan
 [`release_plan.md`](release_plan.md); decisions 225-228): version 1.0.0 with predicted soil
 water, after a check of the software's accuracy (no evaluation against observations). Blockers:
-O4, O90, O91, O113, O114, O115 (decision 227).
+O4, O90, O91, O113, O114, O115 (decision 227), O116 (decision 230).
 
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
@@ -115,6 +115,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O98 | Gradient windows with the defaults or excess ice disagree with finite differences: with CLM's roots on the freezing night O94; with excess ice the forward model is kinked by the overflow of a level perched brim-full on the ice (a smoothed derivative, decision 179); some porosity derivatives still off (documented, to come back to: decision 180) | robustness, mostly addressed | deferred | M |
 | O113 | CI fails on every run since 2026-12-04, `main` included: JAX not pinned (Python 3.12 jobs get 0.12.1), GitHub's processors differ from Derecho's in the last bits, the coverage job cannot pass (`--no-cov` in `pytest.ini` with warnings as errors) | bug (testing) | Phase 17 (decision 228) | I |
 | O114 | The derivatives of soil water, frozen soil, snow and bare ground are tested in narrow windows: 10-step windows at CHATS7 (and a cold CHATS7); multi-day reverse mode checked against finite differences for soil water only; snow and bare tests with the exact rules, not the defaults | robustness (gradients) | Phase 17 | M |
+| O116 | CLM-ml v2's canopy routines (photosynthesis, stomatal optimization, plant hydraulics, radiation, flux-profile solution, Obukhov length, conductances, interception, soil temperature) have no routine-level golden test: compared with the Fortran only end to end; the generator of the CLM-ml v2 golden JSON is not in the repository | robustness (testing) | Phase 17 (decision 230) | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1420,7 +1421,19 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   ground: finite and non-zero); the snow and bare tests take the exact table and phase-change
   rules, not the defaults; a subset of the parameters; routine-level derivative tests not
   known for every routine.
-- **Next:** `release_plan.md` step 17.4.
+- **Next:** `release_plan.md` step 17.5.
+
+### O116. CLM-ml v2's canopy routines without golden tests
+- **Kind:** robustness (testing) · **Target:** Phase 17 (decision 230) · **Decides:** M
+- **What:** found 2026-12-17: of CLM-ml v2 only the helpers have golden JSON (made in May 2026,
+  `df6e299`, with Fortran test programs not in the repository); leaf photosynthesis, the
+  stomatal optimization, leaf water potential, two-stream and Norman radiation, longwave, the
+  flux-profile solution, `ObuFunc`/`GetObu`/`HF2008`, the wind profile and conductances,
+  interception and CLM-ml's soil temperature are compared with the Fortran only end to end (the
+  May 2007 comparison, O91). 121 of 194 functions with a `Fortran reference:` line are not
+  called by name in a golden test.
+- **Next:** `release_plan.md` step 17.3: a CLM-ml v2 Fortran harness in the repository, golden
+  tests at rtol 1e-9, the inventory as a table.
 
 ## 4. Housekeeping and repository organization (8a)
 
@@ -1604,7 +1617,7 @@ soil, snow or bare ground; `how_the_model_works.md` section 7 still says "No bar
 section 6 lacks the phase-change and snow-table derivative rules; `docs/examples.md` has no
 soil or snow example; `CONTRIBUTING.md` (O50); `numerics_and_regression.md` says nothing of
 the snowpack or bare ground; `CITATION.cff` cites CLM-ml v2 only (CTSM 5.4, `gentine/cesm-jax`);
-no CHANGELOG (O52). **Next:** `release_plan.md` step 17.5.
+no CHANGELOG (O52). **Next:** `release_plan.md` step 17.6.
 
 ## 6. Deferred to after Phase 8
 
