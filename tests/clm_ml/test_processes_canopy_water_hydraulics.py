@@ -48,6 +48,24 @@ def test_interception_conserves_water():
     assert np.all(np.asarray(r.h2ocan)[np.asarray(dpai) == 0] == 0.0)
 
 
+def test_drip_without_precipitation_reaches_the_ground():
+    """No rain or snow, layers holding more than their capacity (dew or frost, or a capacity
+    shrunk by snow): the excess drips to the ground as rain above freezing and as snow
+    below, and the canopy's water is conserved. Without the air temperature, CLM-ml v2's
+    form, where that drip is lost."""
+    dpai = _dpai()
+    bef = jnp.where(dpai > 0, 1.5 * dewmx * dpai, 0.0)  # 50 % above capacity
+    excess = float(jnp.sum(bef - jnp.where(dpai > 0, dewmx * dpai, 0.0)))
+    for tref, liquid in ((280.0, True), (260.0, False)):
+        r = canopy_water.interception(0.0, 0.0, 1.4, 0.7, dpai, bef, DTIME, IN_USE, tref=tref)
+        rain, snow = float(r.qflx_tflrain) * DTIME, float(r.qflx_tflsnow) * DTIME
+        np.testing.assert_allclose(rain if liquid else snow, excess, rtol=1e-12)
+        assert (snow if liquid else rain) == 0.0
+        np.testing.assert_allclose(float(jnp.sum(bef - r.h2ocan)), excess, rtol=1e-12)
+    fortran = canopy_water.interception(0.0, 0.0, 1.4, 0.7, dpai, bef, DTIME, IN_USE)
+    assert float(fortran.qflx_tflrain) == float(fortran.qflx_tflsnow) == 0.0
+
+
 def _with_unused_slots(values, n_unused, fill=SPVAL):
     return jnp.concatenate([jnp.asarray(values), jnp.full(n_unused, fill)])
 

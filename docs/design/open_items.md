@@ -520,7 +520,12 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   bright snow.
 - **Next:** a GPU probe that writes the balance error of that patch per step, to find the
   operation that amplifies it.
-- **Probe:** `/glade/derecho/scratch/linnia/phase14/globe_snow/probe_cell/`.
+- **2026-12-18:** the gridcell alone on one A100, January-April 2000, with the drip fix
+  (decision 240) and the check ignored: no patch above the limit, none excluded. Not
+  reproduced; unknown whether the drip fix or the gridcell's smaller program removed it (the
+  globe was not rerun). Documented, not pursued for the release (maintainer).
+- **Probe:** `/glade/derecho/scratch/linnia/phase14/globe_snow/probe_cell/`;
+  `/glade/derecho/scratch/linnia/phase17/o104/`.
 - **Source:** Phase 14 step 14.8 (2026-12-05).
 
 ### O105. Frozen-soil gradient tests against wide secants fail since decision 195

@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 240.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 241.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -151,7 +151,7 @@ Guidance for Claude (and other contributors) working in this repository.
   (11.6 before); outputs `/glade/work/linnia/phase16_snow/`. Not run for this phase: the 1°
   globe, the gradient tiers, the timing test.
 - **Phase 17, the release** (started 2026-12-17 on branch `phase17/release`; decisions
-  225-239; plan `docs/design/release_plan.md`): version 1.0.0 with predicted soil water, after
+  225-240; plan `docs/design/release_plan.md`): version 1.0.0 with predicted soil water, after
   a check of the software's accuracy (no evaluation against observations). `soil.water`
   stays `prescribed` by default. Steps: 17.1 CI (O113; JAX pinned in CI, bit for bit on
   Derecho), 17.2 O91 (dropped, decision 231), 17.3 golden tests of CLM-ml v2's canopy routines with a Fortran harness

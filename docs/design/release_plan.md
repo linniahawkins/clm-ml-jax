@@ -53,8 +53,8 @@ with the comparison test (CPU batch jobs), find the change, diagnose with probes
 diagnosis to the maintainer before any code change.
 
 ### 17.3 Golden tests of CLM-ml v2's canopy routines (O116; blocker, decision 230)
-**Status 2026-12-17:** harness and 17 routines done (decisions 232-235); left: soil temperature,
-soil albedo, the sub-step averaging, initialization, the inventory table (O116).
+**Status 2026-12-18:** harness and 24 routines done (decisions 232-235, 239), with CLM-ml's soil
+column, the sub-step averaging and the layer setup; left: the inventory table (O116).
 
 Found 2026-12-17 (inventory of the functions marked `Fortran reference:`): the CTSM physics
 (soil water, frozen soil, snow, bare ground) has routine-level golden tests, but of CLM-ml v2
@@ -119,6 +119,12 @@ UCLB0069, shown first) writes the buried crop patch's shortwave balance error pe
 the amplifying operation; then fix or document.
 
 **4.6** O5 (solver stopping rules) closed by decision 233.
+
+**Status 2026-12-18:** 4.2 done (O4 closed); 4.3 done, each check shown to fire
+(`test_balance_checks_fire.py`), and the canopy-water check found the drip lost without
+precipitation (decision 240, fixed); 4.4 done for chunk length and four devices
+(`test_invariance_new_physics.py`); 4.5 not reproduced alone on the GPU, documented (O104).
+Cost of the new checks: 1.07x forward, 1.01x gradient (8 CPU steps).
 
 ### 17.5 Derivatives of soil water, frozen soil, snow and bare ground
 **What exists now** (`tests/test_gradient_accuracy_{soil_water,frozen_soil,snow,bare}.py`):

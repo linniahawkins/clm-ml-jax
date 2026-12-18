@@ -26,6 +26,7 @@ from clm_ml.processes.constants import (
     interception_fraction,
     maximum_leaf_wetted_fraction,
     mmh2o,
+    tfrz,
 )
 from clm_ml.processes.water_vapor import sat_vap
 
@@ -143,7 +144,7 @@ class Interception(NamedTuple):
 
 def interception(
     qflx_rain, qflx_snow, lai, sai, dpai: Array, h2ocan_bef: Array, dtime: float,
-    active: Array,
+    active: Array, tref=None,
 ) -> Interception:  # fmt: skip
     """Interception of rain and snow (CLM5 form, ``interception_fraction tanh(lai + sai)``),
     shared equally by the layers with plant area; water above a layer's capacity
@@ -151,6 +152,12 @@ def interception(
     (``active``) count and drip; the slots above them keep their value.
 
     Fortran reference: MLCanopyWaterMod.F90::CanopyInterception.
+
+    Differs from CLM-ml v2 with ``tref`` (the air temperature at the reference height, K):
+    on a step without precipitation the drip falls as rain if ``tref`` is above freezing,
+    as snow otherwise. Fortran divides it in the shares of the step's rain and snow, both 0
+    then, so that water was lost (dew or frost beyond a layer's capacity, or a capacity
+    shrunk by snow). Without ``tref``, Fortran's form.
     Reads: ``qflx_rain_forcing``, ``qflx_snow_forcing``, ``lai_canopy``, ``sai_canopy``,
     ``dpai_profile``, ``h2ocan_bef_profile``. Writes: ``h2ocan_profile``,
     ``qflx_intr_canopy``, ``qflx_tflrain_canopy``, ``qflx_tflsnow_canopy``.
@@ -161,6 +168,10 @@ def interception(
     total_safe = jnp.maximum(total_precip, 1.0e-30)
     fracrain = jnp.where(total_precip > 0.0, qflx_rain / total_safe, 0.0)
     fracsnow = jnp.where(total_precip > 0.0, qflx_snow / total_safe, 0.0)
+    if tref is not None:
+        warm = tref > tfrz
+        fracrain = jnp.where(total_precip > 0.0, fracrain, jnp.where(warm, 1.0, 0.0))
+        fracsnow = jnp.where(total_precip > 0.0, fracsnow, jnp.where(warm, 0.0, 1.0))
 
     # Intercepted fraction (CLM5 form), direct throughfall, intercepted precipitation
     fpi = interception_fraction * jnp.tanh(lai + sai)

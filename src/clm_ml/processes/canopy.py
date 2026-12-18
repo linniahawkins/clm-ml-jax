@@ -836,8 +836,9 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
 
     # Interception — Fortran CanopyInterception (layers in use)
     i = canopy_water.interception(
-        x.qflx_rain, x.qflx_snow, x.lai, x.sai, x.dpai, c.h2ocan_bef_profile, opt.dtime, use
-    )
+        x.qflx_rain, x.qflx_snow, x.lai, x.sai, x.dpai, c.h2ocan_bef_profile, opt.dtime, use,
+        tref=c.tref_forcing,
+    )  # fmt: skip
 
     # Wetted fraction from the water left at the end of the sub-step (every slot; differs
     # from CLM-ml v2, which uses the water at the start: almost dry leaves otherwise make the

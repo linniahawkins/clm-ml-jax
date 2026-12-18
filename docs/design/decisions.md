@@ -2506,6 +2506,20 @@ Reason: the maintainer's choice; the difference is far below the physics' uncert
 Source: maintainer, 2026-12-17 (option chosen among: fix, keep and document); found by the
 golden test of `calc_soilevap_resis` (decision 232).
 
+**240. Canopy drip without precipitation falls as rain or snow**
+2026-12-17 · Phase 17 · maintainer (bug fix) · in force · Departure from Fortran: yes (not in
+CLM-ml v2)
+`canopy_water.interception`: on a step without precipitation the water above a layer's
+capacity drips to the ground as rain if the reference air temperature is above freezing, as
+snow otherwise. CLM-ml v2 divides the drip in the shares of the step's rain and snow, both 0
+then, so that water was lost. Found by the canopy-water check (decision 238) at a winter
+gridcell of the 1° globe (51.4° N, 67.5° W, 1 March 2000): frost or dew beyond the capacity of a
+short canopy partly under snow, up to 9e-4 mm per stage; with the fix every check passes. No
+effect at CHATS in May (the canopy never holds more than its capacity without rain).
+Reason: water must be conserved; the canopy-water check would otherwise stop such runs.
+Source: maintainer, 2026-12-17 (option chosen among: fix, keep the leak and count it in the
+check).
+
 ## C. Spatial structure: gridcells, patches, layers, soil
 
 **21. One tower up to global**
