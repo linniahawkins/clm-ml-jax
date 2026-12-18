@@ -1446,8 +1446,10 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   reverse mode over days checked against finite differences for soil water only (snow and bare
   ground: finite and non-zero); the snow and bare tests take the exact table and phase-change
   rules, not the defaults; a subset of the parameters; routine-level derivative tests not
-  known for every routine.
-- **Next:** `release_plan.md` step 17.5.
+  known for every routine. Being right is not enough for calibration: a derivative can be
+  exact and zero across a threshold, unbounded, or growing with the window (2026-12-18).
+- **Next:** `release_plan.md` step 17.5, with its usefulness diagnosis (agreed 2026-12-18;
+  the lists of calibrated parameters and targets are drafts for the maintainer).
 
 ### O116. CLM-ml v2's canopy routines without golden tests
 - **Kind:** robustness (testing) · **Target:** Phase 17 (decision 230) · **Decides:** M

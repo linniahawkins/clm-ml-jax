@@ -157,6 +157,50 @@ derivative test (to be checked in the inventory).
 Each discrepancy is diagnosed with probes and brought to the maintainer before any change.
 New tests go into the gradient tier; its run time on the CPU is reported (now ~30 min).
 
+**Usefulness for calibration (agreed 2026-12-18; the core of 17.5; draft lists below for the
+maintainer to correct).** The work above shows a derivative is *right*; this shows where it
+is *useful*: an exact derivative misleads a calibration when it is zero while the response
+over a realistic change is not (thresholds, clamps, level and layer switches), much larger
+than that response (steep transitions, O94), growing with the window (feedbacks through snow,
+ice and the lagged rules), or rough (a local slope unlike the trend over the range, decision
+204). A zero where the process is inactive (snow parameters in July) is right.
+
+1. *Local slope against the response over the range.* For each calibrated parameter and
+   target: the reverse-mode derivative and secants over ±1, ±10 and ±25 % of the parameter's
+   range. Each pair is classed: useful (they agree), inactive (both zero), blind to a
+   threshold (slope about 0, response not), rough or exploding (slope much larger, or of the
+   other sign).
+2. *Window length:* 1 day, 1 week, 1 month, 1 season. Where the slope stops agreeing with
+   the ±10 % response gives each process's longest useful calibration window.
+3. *Switch census* for the cells that fail: how often each non-smooth point is crossed in
+   the window (snow layers merging and dividing, the water table's level, the phase change's
+   branches, frost and dew, the stability regime), to name the cause.
+4. *Twin calibrations:* synthetic observations from perturbed parameters, recovered with
+   gradients (as `chats_demos` step 7), for the soil and snow parameters.
+5. *Adjustments,* each a science choice of the maintainer, forward values unchanged: a
+   derivative-only rule (as the phase change, water stress, Obukhov length); leaving a
+   numerical parameter out of gradient calibration; calibrating another form of the
+   parameter (its logarithm, a scale); shorter windows, or the state as uncertain at each
+   window's start.
+
+*Places:* CHATS7 (control), US-UMB winter-spring (snow), US-MMS summer 2012 (drought), an
+Arctic bare gridcell (freeze and thaw). *Targets (draft):* latent and sensible heat, GPP, snow
+water and depth, soil water of the top 0.5 m, runoff; daily, monthly and seasonal means.
+
+*Parameters (draft):* calibrated (physical) or not (numerical choices, caps, constants):
+
+| Group | Calibrated | Not calibrated |
+|---|---|---|
+| hydrology | `e_ice`, `fff`, `baseflow_scalar`, `n_baseflow`, `perched_baseflow_scalar`, `pc`, `mu`, `aq_sp_yield_min`, `slopebeta`, `slopemax` | none |
+| snow | `wimp`, `ssi`, `eta0_vionnet`, `ceta`, `rho_max`, `drift_gs`, `tau_ref`, `wind_snowcompact_fact`, `upplim_destruct_metamorph`, `snw_rds_min`, `snw_rds_refrz`, `fresh_snw_rds_max`, `xdrdt`, `c2_liq_brun89`, `accum_factor`, `n_melt_coef`, `int_snow_max`, `b1_param`, `b4_param`, `meier_param1`, `meier_param2` | the six `snow_dzmin_*`/`snow_dzmax_*` (layer discretization), `h2osno_max` (a cap) |
+| bare ground | `zlnd`, `a_coef`, `a_exp`, `meier_beta`, `meier_c` | `zetamaxstable`, `wind_min` (limits), `nu` (a constant) |
+| PFT, roots | `root_radius`, `root_density`, `root_resistivity`, `root_profile_beta`, `root_to_leaf_ratio`, `root_conductance_max`, `root_psi50`, `root_ck` | `zeta_max_stable` (a limit) |
+
+Open for the maintainer: the soil's hydraulic and thermal properties (from sand, clay and
+organic matter of the surface data) are not in `params.yaml`, though they are often the most
+calibrated soil parameters; whether to make them calibratable (for example as scale factors)
+is a separate decision.
+
 ### 17.6 Documentation
 Found 2026-12-17:
 - `README.md` and `docs/index.md` do not mention predicted soil water, frozen soil, snow
