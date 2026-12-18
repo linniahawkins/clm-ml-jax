@@ -137,6 +137,42 @@ def test_grain_growth_derivatives():
     assert np.isfinite(float(g))
 
 
+def test_grain_growth_derivatives_match_finite_differences():
+    """With the exact table rule (the dry growth's table read at fixed entries), the new
+    radii's derivatives with respect to the layers' liquid water, ice, thickness and
+    temperature, the snowfall, the refreezing and the five growth parameters equal central
+    finite differences: a dry cold pack, a wet pack with refreezing, fresh snow on top."""
+    from .test_processes_frozen_soil import _matches_finite_differences
+
+    names = tuple(GROWTH)
+    packs = {
+        "dry": ([0.05, 0.08, 0.03], [12.0, 20.0, 5.0], [0.0, 0.0, 0.0], [265.0, 262.0, 258.0],
+                0.0, 0.0),
+        "wet, refreezing": ([0.05, 0.08, 0.03], [12.0, 20.0, 5.0], [0.5, 1.0, 0.2],
+                            [tfrz, tfrz, tfrz], 0.0, 1e-4),
+        "fresh snow": ([0.05, 0.08, 0.03], [12.0, 20.0, 5.0], [0.0, 1.0, 0.0],
+                       [265.0, tfrz, 258.0], 1e-3, 0.0),
+    }  # fmt: skip
+    for what, (dz, ice, liq, t, snowfall, refreeze) in packs.items():
+
+        def radii(q, dz=dz, ice=ice, liq=liq, t=t, snowfall=snowfall, refreeze=refreeze):
+            lay = snow.SnowLayers(
+                jnp.int32(3), _slots(dz, 3) * q[2], _slots(ice, 3) * q[1],
+                _slots(liq, 3) * q[0], _slots(t, 3) - 1.0 + q[3],
+                _slots([150.0, 300.0, 80.0], 3),
+            )  # fmt: skip
+            frz = jnp.where(SLOT < 3, refreeze * q[5], 0.0)
+            growth = {n: GROWTH[n] * q[6 + k] for k, n in enumerate(names)}
+            out = snow_albedo.snow_grain_growth(
+                lay, 271.0, 0.02, 1.0, snowfall * q[4], frz, 268.0, 0.0, 1800.0, TABLES,
+                derivative="exact", **growth,
+            )  # fmt: skip
+            return out[:3]
+
+        x = jnp.ones(6 + len(names))
+        _matches_finite_differences(radii, x, f"grain growth: {what}")
+
+
 def test_snow_without_layers_follows_the_grain_radius_rule():
     """Snow too thin for a layer takes ``snw_rds_min`` (rounded, as CLM) for its radius: with
     the interpolated rule its albedo responds to that parameter like the layers' to theirs."""
