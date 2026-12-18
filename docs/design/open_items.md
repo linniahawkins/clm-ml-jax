@@ -1448,8 +1448,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   rules, not the defaults; a subset of the parameters; routine-level derivative tests not
   known for every routine. Being right is not enough for calibration: a derivative can be
   exact and zero across a threshold, unbounded, or growing with the window (2026-12-18).
-- **Next:** `release_plan.md` step 17.5, with its usefulness diagnosis (agreed 2026-12-18;
-  the lists of calibrated parameters and targets are drafts for the maintainer).
+- **Next:** `release_plan.md` step 17.5, with its usefulness diagnosis (decision 241). First
+  probe: US-UMB snow, `/glade/derecho/scratch/linnia/phase17/usefulness/`.
 
 ### O116. CLM-ml v2's canopy routines without golden tests
 - **Kind:** robustness (testing) · **Target:** Phase 17 (decision 230) · **Decides:** M

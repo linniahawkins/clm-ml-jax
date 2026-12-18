@@ -157,8 +157,7 @@ derivative test (to be checked in the inventory).
 Each discrepancy is diagnosed with probes and brought to the maintainer before any change.
 New tests go into the gradient tier; its run time on the CPU is reported (now ~30 min).
 
-**Usefulness for calibration (agreed 2026-12-18; the core of 17.5; draft lists below for the
-maintainer to correct).** The work above shows a derivative is *right*; this shows where it
+**Usefulness for calibration (decision 241; the core of 17.5).** The work above shows a derivative is *right*; this shows where it
 is *useful*: an exact derivative misleads a calibration when it is zero while the response
 over a realistic change is not (thresholds, clamps, level and layer switches), much larger
 than that response (steep transitions, O94), growing with the window (feedbacks through snow,
@@ -184,10 +183,10 @@ ice and the lagged rules), or rough (a local slope unlike the trend over the ran
    window's start.
 
 *Places:* CHATS7 (control), US-UMB winter-spring (snow), US-MMS summer 2012 (drought), an
-Arctic bare gridcell (freeze and thaw). *Targets (draft):* latent and sensible heat, GPP, snow
+Arctic bare gridcell (freeze and thaw). *Targets:* latent and sensible heat, GPP, snow
 water and depth, soil water of the top 0.5 m, runoff; daily, monthly and seasonal means.
 
-*Parameters (draft):* calibrated (physical) or not (numerical choices, caps, constants):
+*Parameters:* calibrated (physical) or not (numerical choices, caps, constants):
 
 | Group | Calibrated | Not calibrated |
 |---|---|---|

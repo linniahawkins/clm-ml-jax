@@ -2520,6 +2520,24 @@ Reason: water must be conserved; the canopy-water check would otherwise stop suc
 Source: maintainer, 2026-12-17 (option chosen among: fix, keep the leak and count it in the
 check).
 
+**241. Derivatives judged by their use for calibration; the calibrated parameters**
+2026-12-18 · Phase 17 · maintainer · in force · Departure from Fortran: no
+Step 17.5 tests not only that each derivative is exact but where it is useful for a
+calibration: the exact slope of each output against its change over ±1, ±10 and ±25 % of
+the parameter, over windows of a day to a season, at CHATS7, US-UMB (snow), US-MMS (drought)
+and an Arctic bare gridcell; the pairs that fail are explained by the switches they cross and
+brought to the maintainer before any adjustment (forward values unchanged). Calibrated: all
+hydrology parameters, the snow parameters except the six layer thicknesses and
+`h2osno_max`, the bare-ground parameters except `zetamaxstable`, `wind_min` and `nu`, and the
+root parameters; `zeta_max_stable` is not (the table in `release_plan.md` 17.5). Targets:
+latent and sensible heat, GPP, snow water and depth, soil water of the top 0.5 m, runoff, as
+daily, monthly and seasonal means.
+Reason: an exact derivative can still mislead an optimizer (zero across a threshold,
+unbounded, growing with the window); numerical choices and limits are not fitted to
+observations.
+Source: maintainer, 2026-12-18 (lists proposed by Claude, accepted). Open: the soil's
+hydraulic and thermal properties are not parameters (from the surface data).
+
 ## C. Spatial structure: gridcells, patches, layers, soil
 
 **21. One tower up to global**
