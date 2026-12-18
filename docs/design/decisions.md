@@ -2378,7 +2378,7 @@ Reason: the default stays the configuration checked against the Fortran of the p
 Source: maintainer, 2026-12-17.
 
 **227. Open items that block 1.0.0**
-2026-12-17 · Phase 17 · maintainer · in force (O91 removed by 231) · Departure from Fortran: n/a
+2026-12-17 · Phase 17 · maintainer · in force (O91 removed by 231; O90 by 236) · Departure from Fortran: n/a
 Blockers (accuracy of the software): O91 (agreement with CLM-ml v2's Fortran), O90 (a run
 continued from a restart equals the uninterrupted run), O4 (Fortran's checks of the
 flux-profile solution run every step), O113 (CI), O114 (derivatives of the new physics), O115
@@ -2465,14 +2465,18 @@ Reason: round-off of a difference scales with its terms, not with the difference
 Source: maintainer, 2026-12-17.
 
 **236. A run's last step reads the next forcing record when the file has one**
-2026-12-17 · Phase 17 · maintainer · planned (17.4.1) · Departure from Fortran: yes (CLM-ml v2
-repeats the last step's forcing, `itim_next = min(itim+1, ntim)` with `ntim` the run's steps)
+2026-12-17 · Phase 17 · maintainer · withdrawn 2026-12-17 (not done; O90 documented as a known
+issue, not a blocker of 1.0.0) · Departure from Fortran: would be yes (CLM-ml v2 repeats the
+last step's forcing, `itim_next = min(itim+1, ntim)` with `ntim` the run's steps)
 The forcing of a run's last step is interpolated toward the next record of the forcing file
 when there is one; only at the file's end is the step's own forcing repeated. A run continued
 from its end-of-run restart then equals the uninterrupted run (O90).
 Reason: a run gives the same answer however it is divided (release goal 4); the difference was
 up to 4 W m⁻² of latent heat on the next day.
 Source: maintainer, 2026-12-17 (option chosen among: read the next record, keep Fortran's rule).
+Withdrawn the same day by the maintainer: the fix would also need the run's first step to read
+the previous record when it starts from a restart (the tower and grid readers, the CLM history
+indexing); not worth it now. O90 stays open as a documented issue.
 
 **237. Fortran's checks of the implicit flux-profile solution recorded every step, in two groups**
 2026-12-17 · Phase 17 · maintainer · planned (17.4.2) · Departure from Fortran: no (Fortran stops
@@ -2490,6 +2494,17 @@ Every sub-step: the intercepted water before, plus the precipitation intercepted
 drip, minus evaporation, plus dew, equals the water after (tolerance 1e-5 mm, as the snow's).
 Reason: the canopy's water was the one store without a balance check.
 Source: maintainer, 2026-12-17.
+
+**239. Soil evaporative resistance: Fortran's single-precision literals not copied**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: yes (≤ 1.8e-8 relative)
+`SurfaceResistanceMod.F90::calc_soil_resistance_sl14` (CLM-ml v2's copy; CTSM 5.4 has the same
+`d0`) writes 0.8, 2.12e-5 and 273.15 without `_r8`, so Fortran uses their single-precision
+values; `soil.py::soil_evaporative_resistance` uses the decimals. The dry surface layer and the
+resistance differ from the Fortran by up to 1.8e-8 relative (with the single-precision values,
+3e-16). Kept; the golden test compares these two at 2e-8.
+Reason: the maintainer's choice; the difference is far below the physics' uncertainty.
+Source: maintainer, 2026-12-17 (option chosen among: fix, keep and document); found by the
+golden test of `calc_soilevap_resis` (decision 232).
 
 ## C. Spatial structure: gridcells, patches, layers, soil
 

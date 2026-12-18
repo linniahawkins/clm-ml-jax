@@ -9,8 +9,8 @@ CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs un
 **Status (2026-12-17): Phase 17, the release** (branch `phase17/release`; plan
 [`release_plan.md`](release_plan.md); decisions 225-228): version 1.0.0 with predicted soil
 water, after a check of the software's accuracy (no evaluation against observations). Blockers:
-O4, O90, O113, O114, O115 (decision 227), O116 (decision 230); O91 documented instead
-(decision 231).
+O4, O113, O114, O115 (decision 227), O116 (decision 230); O91 and O90 documented instead
+(decisions 231, 236).
 
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
@@ -105,7 +105,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O78 | XLA aborts while writing the compilation cache when a second gradient test file compiles in one process | robustness (upstream JAX?) | after 8 | I |
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
-| O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | behaviour to decide | after Phase 10 | M |
+| O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | known issue (documented) | after 1.0.0 (decision 236 withdrawn) | M |
 | O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | known limitation | documented (decision 231) | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | ~~US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots; with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less~~ (closed 2026-12-04: decision 180, the GPP difference is expected) | science question | closed | M |
@@ -1122,6 +1122,11 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Options:** leave it (it is Fortran's rule, and a run meant to be continued can be
   one run with restarts); or read the next forcing record at a run's last step when the
   file has one, which changes the last step of every run (the regression reference too).
+- **2026-12-17 (Phase 17):** not fixed for 1.0.0; documented as a known issue (maintainer;
+  decision 236 withdrawn). A fix needs both ends: the last step reading the next record when
+  the file has one, and a run started from a restart reading the previous record (tower and
+  grid readers, the CLM history indexing). Workaround for users: one run with restarts
+  written during it (`execution.restart_every`), which resume bit for bit.
 - **Source:** Phase 10 step 10.6, the restart test of predicted soil water, 2026-11-25.
 
 ### O91. The comparison with Fortran over May 2007 fails in one column

@@ -91,12 +91,11 @@ possible, or recorded). Golden JSON files are never edited to make a test pass.
 Planned 2026-12-17 (decisions 236-238). Order: 4.3 and 4.4 first (no change of results), then
 4.2 and 4.1 (they change results and the reference), then 4.5.
 
-**4.1 Restarts (O90; blocker; decision 236).** Restarts written during a run already resume
-bit for bit (prescribed and predicted soil water, frozen soil, snow, bare ground). A run's last
-step reads the next forcing record when the file has one (repeat only at the file's end), so a
-run continued from its end-of-run restart equals the uninterrupted run. Test: a 1-day run
-continued for a second day equals the 2-day run, prescribed and with predicted soil water,
-snow and a bare patch. The reference is regenerated (its last step changes).
+**4.1 Restarts (O90): not done (maintainer, 2026-12-17; decision 236 withdrawn).** Restarts
+written during a run resume bit for bit (prescribed and predicted soil water, frozen soil,
+snow, bare ground). A run continued from its end-of-run restart differs from the
+uninterrupted run (the forcing at the two ends of a run repeats its edge record, as CLM-ml
+v2's Fortran): documented as a known issue for the release notes.
 
 **4.2 Fortran's checks of the flux-profile solution (O4; blocker; decision 237).** The 15
 checks of `ErrorCheck01` and `ErrorCheck02` (`flux_profile.implicit_errors`) recorded every
