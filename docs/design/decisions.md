@@ -2426,17 +2426,6 @@ hand-set inputs for a 46-layer canopy would be laborious and could be physically
 Source: maintainer, 2026-12-17 (option chosen among: capture, hand-set cases, capture with
 edits).
 
-**234. No free convection at the leaf unless the leaf is warmer than the air**
-2026-12-17 · Phase 17 · maintainer (bug fix) · in force · Departure from Fortran: no (corrects one)
-`leaf_boundary_layer.py`: the free-convection conductance is 0 where the Grashof number is 0
-(leaf not warmer than the air), as in Fortran. The Grashof number was floored at 1e-30 for
-finite gradients, which left a free-convection term of ~3e-10 mol m⁻² s⁻¹ (Gr^0.25 = 3e-8):
-conductances at their minimum (0.2) were 1.7e-9 too large. Found by the CLM-ml v2 golden test
-of `LeafBoundaryLayer` (decision 232). Results change at ~1e-9; the regression reference is
-regenerated.
-Reason: a translation defect; the routine now equals the Fortran.
-Source: maintainer, 2026-12-17.
-
 **233. Golden tests of iterative solvers: within the Fortran's stopping tolerance**
 2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: no (decision 53's
 deviations kept)
@@ -2452,6 +2441,17 @@ Reason: the two answers are equally valid roots at the Fortran's own accuracy; t
 checks every other line of the routines exactly.
 Source: maintainer, 2026-12-17 (option chosen among: test within the Fortran's tolerance,
 adopt the Fortran's stopping rules).
+
+**234. No free convection at the leaf unless the leaf is warmer than the air**
+2026-12-17 · Phase 17 · maintainer (bug fix) · in force · Departure from Fortran: no (corrects one)
+`leaf_boundary_layer.py`: the free-convection conductance is 0 where the Grashof number is 0
+(leaf not warmer than the air), as in Fortran. The Grashof number was floored at 1e-30 for
+finite gradients, which left a free-convection term of ~3e-10 mol m⁻² s⁻¹ (Gr^0.25 = 3e-8):
+conductances at their minimum (0.2) were 1.7e-9 too large. Found by the CLM-ml v2 golden test
+of `LeafBoundaryLayer` (decision 232). Results change at ~1e-9; the regression reference is
+regenerated.
+Reason: a translation defect; the routine now equals the Fortran.
+Source: maintainer, 2026-12-17.
 
 **235. Flux-profile fluxes that are differences compared against the size of their terms**
 2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
