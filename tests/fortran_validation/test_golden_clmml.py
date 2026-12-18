@@ -669,7 +669,16 @@ def test_soil_evaporative_resistance_equals_the_fortran():
         )  # fmt: skip
         return {"soilstate_inst%dsl_col": dsl, "soilstate_inst%soilresis_col": soilresis}
 
-    _run("calc_soilevap_resis", adapter)
+    def scales(c: Case):
+        """Differs from CLM-ml v2 (decision 239): Fortran writes 0.8, 2.12e-5 and 273.15
+        without ``_r8`` and so uses their single-precision values, ours the decimals: the two
+        values differ by up to 1.8e-8 relative, compared at 20 times ``REL_TOL``."""
+        return {
+            k: 20.0 * np.abs(c.after[k])
+            for k in ("soilstate_inst%dsl_col", "soilstate_inst%soilresis_col")
+        }
+
+    _run("calc_soilevap_resis", adapter, scales=scales)
 
 
 def test_soil_hydraulic_properties_equal_the_fortran():
@@ -711,7 +720,11 @@ def test_soil_temperature_equals_the_fortran():
         b = c.before
         props = _thermal_properties(c)
         t, _ = soil.soil_temperature(
-            b["temperature_inst%t_soisno_col"], props.tk, props.cv, b["col%z"], b["gsoi_soil"],
+            b["temperature_inst%t_soisno_col"],
+            props.tk,
+            props.cv,
+            b["col%z"],
+            b["gsoi_soil"],
             DTIME_CLM,
         )
         return {"temperature_inst%t_soisno_col": t}
@@ -784,7 +797,9 @@ def test_substep_averages_equal_the_fortran():
             )
             if name is not None and name in steps[1].before:
                 fields[field] = name
-        values = [{f: jnp.asarray(steps[s].before[n]) for f, n in fields.items()} for s in range(1, 7)]
+        values = [
+            {f: jnp.asarray(steps[s].before[n]) for f, n in fields.items()} for s in range(1, 7)
+        ]
         sums = canopy.zero_sums(values[0])
         for v in values:
             sums = canopy.accumulate(sums, v)

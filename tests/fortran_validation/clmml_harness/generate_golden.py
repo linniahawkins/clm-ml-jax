@@ -28,7 +28,15 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from build import DRIVER_CALLS, DEFAULT_FORTRAN, DEFAULT_WORK, FORTRAN_COMMIT, MODULES, MONTHS, build
+from build import (
+    DEFAULT_FORTRAN,
+    DEFAULT_WORK,
+    DRIVER_CALLS,
+    FORTRAN_COMMIT,
+    MODULES,
+    MONTHS,
+    build,
+)
 
 GOLDEN_DIR = Path(__file__).resolve().parent.parent / "golden_IO" / "clmml"
 
@@ -46,7 +54,7 @@ GRID_FIELDS = (
 )
 
 # Soil column fields that are recorded beside the canopy's, and the routines that read them.
-COLUMN_READERS = {"SoilResistance", *DRIVER_CALLS}
+COLUMN_READERS = {"SoilResistance", "initVerticalStructure", *DRIVER_CALLS}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -159,15 +167,23 @@ def check_outputs_unchanged(work: Path) -> None:
 
 
 def shared_values(records: list[dict]) -> dict:
-    """The parameters, constants and settings, checked to be the same in every record of a
-    run (some "constants" are set by the model at its start: the acclimation terms of
-    ``MLclm_varcon`` follow the run's mean air temperature)."""
-    first = {k: v for k, v in records[0]["values"].items() if k.startswith(SHARED_PREFIXES)}
-    for r in records[1:]:
-        for k, v in first.items():
-            if r["values"][k] != v:
+    """The parameters, constants and settings of a run: those of its last record, checked to
+    be the same in every record, except that a value may still be unset (``spval`` or
+    ``ispval``) in the records before the model sets it (the acclimation terms of
+    ``MLclm_varcon``, set by ``LeafPhotosynthesis`` from the run's mean air temperature). The
+    flag that the layers are set up (``ml_vert_init``) is left out."""
+    unset = (1.0e36, -9999)
+    last = {
+        k: v
+        for k, v in records[-1]["values"].items()
+        if k.startswith(SHARED_PREFIXES) and k != "MLclm_varctl%ml_vert_init"
+    }
+    for r in records:
+        for k, v in last.items():
+            got = r["values"][k]
+            if got != v and got["data"][0] not in unset:
                 raise SystemExit(f"{k} differs between records")
-    return first
+    return last
 
 
 def compiler_version() -> str:

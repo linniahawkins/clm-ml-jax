@@ -793,7 +793,7 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
 
     Fortran reference: MLCanopyFluxesMod.F90::MLCanopyFluxes.
     """
-    from clm_ml.checks import LEAF_ENERGY, SOIL_ENERGY
+    from clm_ml.checks import IMPLICIT_CONSERVATION, IMPLICIT_FLUXES, LEAF_ENERGY, SOIL_ENERGY
     from clm_ml.processes import (
         canopy_water,
         flux_profile,
@@ -885,16 +885,18 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
         soilres = jnp.where(x.snow_ground & toward_ground, 0.0, x.soilres)
 
     # Flux-profile solution — Fortran FluxProfileSolution (implicit; layers in use)
+    fp_canopy = flux_profile.Canopy(
+        x.dpai, c.fwet_profile, c.fdry_profile, c.fracsun_profile, x.cpleaf,
+        c.gac_profile, c.tair_bef_profile, c.eair_bef_profile, c.gbh_leaf, c.gbv_leaf,
+        c.gs_leaf, c.rnleaf_leaf, c.tleaf_bef_leaf,
+    )  # fmt: skip
+    fp_ground = flux_profile.Ground(
+        c.tg_bef_soil, x.rhg, c.rnsoi_soil, soilres, x.soil_t, x.soil_dz, x.soil_tk,
+        c.gac0_soil, x.lam_ground, x.snow_ground,
+    )  # fmt: skip
     fp = flux_profile.implicit(
-        flux_profile.Canopy(
-            x.dpai, c.fwet_profile, c.fdry_profile, c.fracsun_profile, x.cpleaf,
-            c.gac_profile, c.tair_bef_profile, c.eair_bef_profile, c.gbh_leaf, c.gbv_leaf,
-            c.gs_leaf, c.rnleaf_leaf, c.tleaf_bef_leaf,
-        ),
-        flux_profile.Ground(
-            c.tg_bef_soil, x.rhg, c.rnsoi_soil, soilres, x.soil_t, x.soil_dz, x.soil_tk,
-            c.gac0_soil, x.lam_ground, x.snow_ground,
-        ),
+        fp_canopy,
+        fp_ground,
         flux_profile.Reference(
             c.pref_forcing, c.rhomol_forcing, c.cpair_forcing, c.tref_forcing,
             c.thref_forcing, c.eref_forcing,
@@ -905,6 +907,12 @@ def _fluxes(c: Substep, x: SubstepInputs, params, errors, tables, opt, c3: bool,
     )  # fmt: skip
     errors = _record(errors, SOIL_ENERGY, fp.soil.error)
     errors = _record(errors, LEAF_ENERGY, fp.leaf.error)
+    # Fortran's checks of the implicit solution (ErrorCheck01, ErrorCheck02)
+    check01, check02 = flux_profile.implicit_error_groups(
+        flux_profile.implicit_errors(fp, fp_canopy, fp_ground, lay)
+    )
+    errors = _record(errors, IMPLICIT_FLUXES, check01)
+    errors = _record(errors, IMPLICIT_CONSERVATION, check02)
     # cair: the reference CO2 in layers 0..ncan-2 (differs from CLM-ml v2, which sets all
     # layers; no effect while cair is constant)
     below_top = lay.index < lay.n_layers - 1
@@ -1056,7 +1064,7 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
 
     Fortran reference: MLCanopyFluxesMod.F90::MLCanopyFluxes.
     """
-    from clm_ml.checks import LONGWAVE
+    from clm_ml.checks import CANOPY_WATER, LONGWAVE
     from clm_ml.processes import canopy_water, integrators, longwave, plant_hydraulics
 
     lay = x.layers
@@ -1120,8 +1128,18 @@ def _stage(c: Substep, x: SubstepInputs, params, tables, opt: SubstepOptions, c3
         qflx_intr_canopy=i.qflx_intr,
         qflx_tflrain_canopy=i.qflx_tflrain,
         qflx_tflsnow_canopy=i.qflx_tflsnow,
-        balance_error=errors,
     )
+    # The intercepted water balance of the stage (not in CLM-ml v2)
+    errors = _record(
+        errors,
+        CANOPY_WATER,
+        canopy_water.water_balance_error(
+            c.h2ocan_bef_profile, c.h2ocan_profile, x.qflx_rain, x.qflx_snow, i.qflx_tflrain,
+            i.qflx_tflsnow, x.dpai, c.fracsun_profile, c.evleaf_leaf, c.trleaf_leaf,
+            opt.dtime, lay.in_use,
+        ),
+    )  # fmt: skip
+    c = c._replace(balance_error=errors)
 
     # Runge-Kutta update — Fortran RungeKuttaUpdate (no update for Euler, nor after the
     # last stage)

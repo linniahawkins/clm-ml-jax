@@ -457,8 +457,8 @@ class ImplicitErrors(NamedTuple):
 
 
 def implicit_errors(f: FluxProfile, canopy: Canopy, ground: Ground, layers: PatchLayers):
-    """Fortran's checks of the implicit solution (:class:`ImplicitErrors`). The time step does
-    not run them; the tests do.
+    """Fortran's checks of the implicit solution (:class:`ImplicitErrors`); the time step
+    records them in two groups (:func:`implicit_error_groups`).
 
     Fortran reference: MLFluxProfileSolutionMod.F90::ErrorCheck01, ErrorCheck02.
     """
@@ -501,6 +501,26 @@ def implicit_errors(f: FluxProfile, canopy: Canopy, ground: Ground, layers: Patc
         canopy_lh=jnp.abs((canopy_et - f.etair[ntop]) * lam),
         ground_energy=jnp.abs(ground.rnsoi - imp.sh0 - lam_g * imp.et0 - imp.g0),
     )
+
+
+def implicit_error_groups(e: ImplicitErrors) -> tuple[Array, Array]:
+    """The largest error of ``ErrorCheck01`` (the solution against the leaf and soil fluxes)
+    and of ``ErrorCheck02`` (conservation), each over Fortran's limit (1e-3 W m-2 for fluxes,
+    1e-6 for temperatures, K, and vapor pressure, Pa): a value above 1 is a check Fortran
+    stops on.
+
+    Fortran reference: MLFluxProfileSolutionMod.F90::ErrorCheck01, ErrorCheck02.
+    """
+    flux, state = 1.0e-3, 1.0e-6
+    check01 = jnp.max(jnp.stack([
+        e.leaf_sh / flux, e.leaf_lh / flux, e.leaf_storage / flux, e.leaf_temperature / state,
+        e.soil_sh / flux, e.soil_lh / flux, e.soil_g / flux, e.soil_temperature / state,
+        e.soil_vapor_pressure / state,
+    ]))  # fmt: skip
+    check02 = jnp.max(jnp.stack([
+        e.leaf_energy, e.layer_sh, e.layer_lh, e.canopy_sh, e.canopy_lh, e.ground_energy,
+    ])) / flux  # fmt: skip
+    return check01, check02
 
 
 def well_mixed(*args, **kwargs):

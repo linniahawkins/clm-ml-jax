@@ -79,7 +79,13 @@ CAPTURED_CALLS = {
 }
 # The routine calls of the offline driver (clm_driver.F90, once per CLM step) recorded: the
 # soil column's processes around the canopy.
-DRIVER_CALLS = ("SoilAlbedo", "calc_soilevap_resis", "SoilThermProp", "SoilWater", "SoilTemperature")
+DRIVER_CALLS = (
+    "SoilAlbedo",
+    "calc_soilevap_resis",
+    "SoilThermProp",
+    "SoilWater",
+    "SoilTemperature",
+)
 # How many times each routine is called in MLCanopyFluxes (a check of the instrumentation).
 CALL_COUNT = {"LeafBoundaryLayer": 2, "LeafPhotosynthesis": 2, "LeafWaterPotential": 2}
 
@@ -325,8 +331,7 @@ def write_capture_module(src: Path) -> str:
         "    use PatchType, only : patch",
         "    use ColumnType, only : col",
         "    use clm_varpar, only : nlevsno, nlevsoi",
-        "    use clm_instMod, only : "
-        + ", ".join(i for _, i in COLUMN_TYPES if i != "col"),
+        "    use clm_instMod, only : " + ", ".join(i for _, i in COLUMN_TYPES if i != "col"),
         "    use pftconMod, only : pftcon",
         "    use MLpftconMod, only : MLpftcon",
         "    use clm_varpar, only : numrad, nlevgrnd",

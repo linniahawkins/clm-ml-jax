@@ -220,3 +220,24 @@ def evaporation(
     h2o = h2o - jnp.where(evleaf[:, 1] > 0.0, evleaf[:, 1] * fracsha * factor, 0.0)
 
     return jnp.where(has_pai, h2o, h2ocan)
+
+
+def water_balance_error(
+    h2ocan_bef: Array, h2ocan: Array, qflx_rain, qflx_snow, qflx_tflrain, qflx_tflsnow,
+    dpai: Array, fracsun: Array, evleaf: Array, trleaf: Array, dtime: float, active: Array,
+) -> Array:  # fmt: skip
+    """The error of the canopy's intercepted water balance over a stage, kg H2O/m2 (mm):
+    the change of the water held by the layers in use (``active``) minus the precipitation
+    that stays on the canopy (rain and snow minus their throughfall and drip), plus the
+    evaporation of the wet leaves, minus the dew (as :func:`evaporation` forms them).
+
+    Not in CLM-ml v2 (it has no such check).
+    """
+    held = jnp.sum(jnp.where(active, h2ocan - h2ocan_bef, 0.0))
+    kept = (qflx_rain + qflx_snow - qflx_tflrain - qflx_tflsnow) * dtime
+    factor = jnp.where(active & (dpai > 0.0), dpai, 0.0) * mmh2o * dtime
+    share = jnp.stack([fracsun, 1.0 - fracsun], axis=1)
+    evaporated = jnp.sum(jnp.where(evleaf > 0.0, evleaf, 0.0) * share * factor[:, None])
+    vapour = evleaf + trleaf
+    dew = -jnp.sum(jnp.where(vapour < 0.0, vapour, 0.0) * share * factor[:, None])
+    return held - (kept - evaporated + dew)

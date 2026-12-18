@@ -201,6 +201,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** `global_input.md` issue 19; C14; C21.
 
 ### O4. Fortran's checks of the implicit flux-profile solution are not run
+- **Closed 2026-12-18** (decision 237): every stage records them as two checks
+  (`IMPLICIT_FLUXES`, `IMPLICIT_CONSERVATION`); CHATS7 day at 2e-5 and 6e-6 of the limits.
 - **Kind:** science issue (checking) · **Target:** 8a · **Decides:** M
 - **What:** Fortran `ErrorCheck01/02` stop the run if the implicit solution disagrees with
   the leaf and soil fluxes or does not conserve energy and water vapor (15 checks). No JAX
@@ -1459,10 +1461,13 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   CanopyEvaporation, RungeKuttaUpdate, CanopyFluxesDiagnostics (the totals the JAX code
   computes). Found: a leaf boundary-layer defect (decision 234, fixed); the solver deviations of
   decision 53 within the Fortran's tolerance (decision 233).
-- **Next:** CLM-ml's soil temperature (`MLSoilTemperatureMod`, called from `clm_driver`) and
-  soil albedo, the sub-step's averaging (`MLTimeStepFluxIntegration`, which reads local
-  accumulators), the initialization (`initVerticalStructure`, profiles); then the inventory
-  table.
+- **2026-12-18, done:** the harness extended to the soil column routines called from
+  `clm_driver` and to every sub-step of two steps; golden data regenerated (26 files). Seven
+  more tests: SoilAlbedo, calc_soilevap_resis (at 2e-8, decision 239), SoilWater,
+  SoilThermProp, SoilTemperature, MLTimeStepFluxIntegration, initVerticalStructure.
+  `getPADparameters` and `initVerticalProfiles` have golden data but no test (no output of
+  their own; the forcing they read is not recorded).
+- **Next:** the inventory table.
 
 ## 4. Housekeeping and repository organization (8a)
 

@@ -4,8 +4,10 @@ chunk.
 
 Fortran reference: CLM-ml v2, the ``endrun`` checks of ``MLLeafFluxesMod``,
 ``MLLongwaveRadiationMod``, ``MLCanopyNitrogenProfileMod``, ``MLSoilFluxesMod``,
-``MLSolarRadiationMod``, ``MLCanopyFluxesMod`` and ``MLSoilTemperatureMod``; for predicted
-soil water, CTSM ``BalanceCheckMod`` (the soil water balance, CLM's stopping threshold).
+``MLSolarRadiationMod``, ``MLCanopyFluxesMod``, ``MLFluxProfileSolutionMod`` (``ErrorCheck01``,
+``ErrorCheck02``, two checks each the largest error over Fortran's limit) and
+``MLSoilTemperatureMod``; for predicted soil water, CTSM ``BalanceCheckMod`` (the soil water
+balance, CLM's stopping threshold). Not in CLM-ml v2: the canopy's intercepted water balance.
 """
 
 from __future__ import annotations
@@ -29,10 +31,22 @@ BALANCE_CHECKS = (
     ("sunlit and shaded fractions positive (SolarRadiation; 1 = violated)", 0.0),
     ("soil water balance (predicted soil water; CLM BalanceCheck), mm", 1.0e-5),
     ("snow water balance (snow.pack: layers), mm", 1.0e-5),
+    (
+        "implicit solution against the leaf and soil fluxes (ErrorCheck01; error / Fortran's "
+        "limit: 1e-3 W m-2, 1e-6 K and Pa)",
+        1.0,
+    ),
+    (
+        "implicit solution conserves energy and water vapour (ErrorCheck02; error / Fortran's "
+        "limit: 1e-3 W m-2)",
+        1.0,
+    ),
+    ("intercepted water balance of the canopy, mm", 1.0e-5),
 )
 (LEAF_ENERGY, LONGWAVE, NITROGEN, SOIL_ENERGY, SOLAR, NORMAN_SOLAR, PLANT_AREA,
  CANOPY_ENERGY_1, CANOPY_ENERGY_2, CANOPY_ENERGY_3, CANOPY_ENERGY_4, SOIL_TEMPERATURE,
- SUNLIT_FRACTION, SOIL_WATER, SNOW_WATER) = range(len(BALANCE_CHECKS))  # fmt: skip
+ SUNLIT_FRACTION, SOIL_WATER, SNOW_WATER, IMPLICIT_FLUXES, IMPLICIT_CONSERVATION,
+ CANOPY_WATER) = range(len(BALANCE_CHECKS))  # fmt: skip
 
 
 class ModelError(RuntimeError):

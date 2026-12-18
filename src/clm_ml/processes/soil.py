@@ -145,6 +145,9 @@ def soil_evaporative_resistance(
 
     Fortran reference: SurfaceResistanceMod.F90::calc_soil_resistance_sl14.
 
+    Differs from CLM-ml v2: Fortran writes 0.8, 2.12e-5 and 273.15 in single precision; here
+    the decimals (up to 1.8e-8 relative).
+
     Reads (top level): ``waterstatebulk.h2osoi_liq_col``, ``h2osoi_ice_col``,
     ``temperature.t_soisno_col``, ``site.dz_col``, ``soilstate.watsat_col``, ``sucsat_col``,
     ``bsw_col``.
