@@ -100,7 +100,7 @@ def leaf_boundary_layer(
 
     # Free convection
     nu_free = 0.54 * pr**0.25 * gr_safe**0.25
-    gbh_free = (dh * nu_free / dl) * rhomol
+    gbh_free = jnp.where(gr > 0.0, (dh * nu_free / dl) * rhomol, 0.0)
     gbv_free = gbh_free * dv_dh**0.75
     gbc_free = gbh_free * dc_dh**0.75
 
