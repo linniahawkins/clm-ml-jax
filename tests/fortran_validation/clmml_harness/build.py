@@ -55,6 +55,9 @@ MONTHS = {"2007-04": "nl.CHATS7.04.2007", "2007-05": "nl.CHATS7.05.2007"}
 # Runge-Kutta stage of a sub-step. A call with ``isun`` or ``isha`` among its arguments is
 # recorded as <routine>_sun or <routine>_sha.
 CAPTURED_CALLS = {
+    "getPADparameters": "step",
+    "initVerticalStructure": "step",
+    "initVerticalProfiles": "step",
     "SoilResistance": "step",
     "PlantResistance": "step",
     "LeafHeatCapacity": "step",
@@ -71,49 +74,42 @@ CAPTURED_CALLS = {
     "CanopyInterception": "stage",
     "CanopyEvaporation": "stage",
     "RungeKuttaUpdate": "stage",
+    "MLTimeStepFluxIntegration": "substep",
     "CanopyFluxesDiagnostics": "step",
 }
+# The routine calls of the offline driver (clm_driver.F90, once per CLM step) recorded: the
+# soil column's processes around the canopy.
+DRIVER_CALLS = ("SoilAlbedo", "calc_soilevap_resis", "SoilThermProp", "SoilWater", "SoilTemperature")
 # How many times each routine is called in MLCanopyFluxes (a check of the instrumentation).
 CALL_COUNT = {"LeafBoundaryLayer": 2, "LeafPhotosynthesis": 2, "LeafWaterPotential": 2}
 
 # The sub-steps (1-6) and Runge-Kutta stages (1-5) recorded on each chosen step.
 STAGES = [(1, 1), (4, 3)]
+# On these of the chosen steps (by their order) every sub-step is recorded (stage 0: the
+# routines called once per sub-step), for the averaging over the step's sub-steps.
+ALL_SUBSTEPS = (1, 4)
+SUBSTEPS = 6
 
-# Soil column fields recorded beside the canopy's (read by SoilResistance and the soil's
-# heat): (name in the record, kind, the Fortran expression, its bounds).
-COLUMN_FIELDS = [
-    ("col%dz", "real", "col%dz(c,1:nlevgrnd)", ["1:nlevgrnd"]),
-    ("col%nbedrock", "integer", "col%nbedrock(c)", []),
-    ("soilstate_inst%smp_l_col", "real", "soilstate_inst%smp_l_col(c,1:nlevgrnd)", ["1:nlevgrnd"]),
-    ("soilstate_inst%hk_l_col", "real", "soilstate_inst%hk_l_col(c,1:nlevgrnd)", ["1:nlevgrnd"]),
-    (
-        "soilstate_inst%rootfr_patch",
-        "real",
-        "soilstate_inst%rootfr_patch(p,1:nlevgrnd)",
-        ["1:nlevgrnd"],
-    ),
-    (
-        "waterstatebulk_inst%h2osoi_liq_col",
-        "real",
-        "waterstatebulk_inst%h2osoi_liq_col(c,1:nlevgrnd)",
-        ["1:nlevgrnd"],
-    ),
-    (
-        "waterstatebulk_inst%h2osoi_ice_col",
-        "real",
-        "waterstatebulk_inst%h2osoi_ice_col(c,1:nlevgrnd)",
-        ["1:nlevgrnd"],
-    ),
-    (
-        "temperature_inst%t_soisno_col",
-        "real",
-        "temperature_inst%t_soisno_col(c,1:nlevgrnd)",
-        ["1:nlevgrnd"],
-    ),
+# Soil column types recorded beside the canopy's, every field: (type file, instance as the
+# capture module reaches it).
+COLUMN_TYPES = [
+    ("clm_src_main/ColumnType.F90", "col"),
+    ("clm_src_biogeophys/SoilStateType.F90", "soilstate_inst"),
+    ("clm_src_biogeophys/WaterStateBulkType.F90", "waterstatebulk_inst"),
+    ("clm_src_biogeophys/WaterDiagnosticBulkType.F90", "waterdiagnosticbulk_inst"),
+    ("clm_src_biogeophys/WaterType.F90", "water_inst"),
+    ("clm_src_biogeophys/TemperatureType.F90", "temperature_inst"),
+    ("clm_src_biogeophys/SurfaceAlbedoType.F90", "surfalb_inst"),
+    ("clm_src_biogeophys/CanopyStateType.F90", "canopystate_inst"),
 ]
 
 USE_LINE = "  use MLCanopyFluxesType     , only : mlcanopy_type"
 CAPTURE_USE = "  use MLCaptureMod           , only : capture_state"
+DRIVER_USE_LINE = "  use clm_instMod"
+DRIVER_USES = [
+    "  use MLCaptureMod, only : capture_state",
+    "  use clm_time_manager, only : get_nstep",
+]
 STEP_ARGS = {"step": "0, 0", "substep": "nstep_ml, 0", "stage": "nstep_ml, irk"}
 
 
@@ -167,6 +163,26 @@ def canopy_fields(type_file: Path) -> list[tuple[str, str, list[str]]]:
     missing = set(kinds) - {f[0] for f in fields}
     assert not missing, f"fields without an allocate statement: {missing}"
     return fields
+
+
+def column_fields(src: Path) -> list[tuple[str, str, str, list[str]]]:
+    """Every field of the soil column types (``COLUMN_TYPES``): (name in the record, kind,
+    the Fortran expression for the patch ``p`` or its column ``c``, the bounds after the
+    first)."""
+    out = []
+    for rel, instance in COLUMN_TYPES:
+        text = (src / rel).read_text()
+        kinds = {}
+        for line in text.splitlines():
+            m = _POINTER.match(line)
+            if m:
+                kinds[m.group(2)] = "real" if m.group(1).startswith("real") else "integer"
+        for name, bounds in _ALLOCATE.findall(text):
+            dims = [b.strip() for b in bounds.split(",")]
+            index = {"begc:endc": "c", "begp:endp": "p"}[dims[0]]
+            expr = f"{instance}%{name}({index}" + "".join(f",{d}" for d in dims[1:]) + ")"
+            out.append((f"{instance}%{name}", kinds[name], expr, dims[1:]))
+    return out
 
 
 def parameter_fields(module_file: Path) -> list[tuple[str, int]]:
@@ -308,7 +324,9 @@ def write_capture_module(src: Path) -> str:
         "    use clm_time_manager, only : get_curr_calday",
         "    use PatchType, only : patch",
         "    use ColumnType, only : col",
-        "    use clm_instMod, only : soilstate_inst, waterstatebulk_inst, temperature_inst",
+        "    use clm_varpar, only : nlevsno, nlevsoi",
+        "    use clm_instMod, only : "
+        + ", ".join(i for _, i in COLUMN_TYPES if i != "col"),
         "    use pftconMod, only : pftcon",
         "    use MLpftconMod, only : MLpftcon",
         "    use clm_varpar, only : numrad, nlevgrnd",
@@ -358,7 +376,7 @@ def write_capture_module(src: Path) -> str:
         expr = f"mlc%{name}(p" + "".join(f",{s}" for s in sliced) + ")"
         written = [s.replace("nlevmlcan", "nc") for s in sliced]
         lines += put(kind, name, expr, written)
-    for name, kind, expr, bounds in COLUMN_FIELDS:
+    for name, kind, expr, bounds in column_fields(src):
         lines += put(kind, name, expr, bounds)
     for name, rank in ml_params:
         expr = f"MLpftcon%{name}(ivt" + (",:" * (rank - 1)) + ")"
@@ -437,6 +455,35 @@ def instrument_canopy_fluxes(path: Path) -> None:
     path.write_text("\n".join(out) + "\n")
 
 
+def instrument_driver(path: Path) -> None:
+    """Add the use lines and the capture calls around each routine of ``DRIVER_CALLS`` in
+    clm_drv (the filter of the vegetated patches is set before them)."""
+    lines = path.read_text().splitlines()
+    at = lines.index(DRIVER_USE_LINE) + 1
+    lines[at:at] = DRIVER_USES
+    out, i, found = [], 0, {name: 0 for name in DRIVER_CALLS}
+    while i < len(lines):
+        m = re.match(r"^(\s*)call (\w+)\s*\(", lines[i])
+        if m and m.group(2) in DRIVER_CALLS:
+            indent, name = m.group(1), m.group(2)
+            end = _statement_end(lines, i)
+            capture = (
+                f"{indent}call capture_state('{name}', '{{when}}', get_nstep(), 0, 0, "
+                "filter%num_exposedvegp, filter%exposedvegp, mlcanopy_inst)"
+            )
+            out.append(capture.format(when="before"))
+            out += lines[i : end + 1]
+            out.append(capture.format(when="after"))
+            found[name] += 1
+            i = end + 1
+        else:
+            out.append(lines[i])
+            i += 1
+    for name, n in found.items():
+        assert n == 1, f"{name}: {n} calls found in clm_driver, 1 expected"
+    path.write_text("\n".join(out) + "\n")
+
+
 def instrument_makefile(path: Path) -> None:
     """Add MLCaptureMod.o to the object list and its compile rule."""
     text = path.read_text()
@@ -448,7 +495,8 @@ def instrument_makefile(path: Path) -> None:
         "${O}/MLCaptureMod.o: ${can}/MLCaptureMod.F90 ${O}/shr_kind_mod.o ${O}/MLCanopyFluxesType.o "
         "${O}/PatchType.o ${O}/pftconMod.o ${O}/MLpftconMod.o ${O}/MLclm_varcon.o ${O}/MLclm_varctl.o "
         "${O}/MLclm_varpar.o ${O}/clm_varpar.o ${O}/clm_time_manager.o ${O}/ColumnType.o "
-        "${O}/clm_instMod.o\n"
+        "${O}/clm_instMod.o ${O}/WaterType.o ${O}/WaterDiagnosticBulkType.o "
+        "${O}/SurfaceAlbedoType.o ${O}/CanopyStateType.o\n"
         "\t$(cmplr) -c ${can}/MLCaptureMod.F90\n"
         "\tmv MLCaptureMod.o ${O}\n\n"
     )
@@ -457,6 +505,11 @@ def instrument_makefile(path: Path) -> None:
     text = text.replace(
         "${O}/MLCanopyFluxesMod.o: ${can}/MLCanopyFluxesMod.F90",
         "${O}/MLCanopyFluxesMod.o: ${can}/MLCanopyFluxesMod.F90 ${O}/MLCaptureMod.o",
+    )
+    assert text.count("${O}/clm_driver.o: ${main}/clm_driver.F90") == 1
+    text = text.replace(
+        "${O}/clm_driver.o: ${main}/clm_driver.F90",
+        "${O}/clm_driver.o: ${main}/clm_driver.F90 ${O}/MLCaptureMod.o",
     )
     path.write_text(text)
 
@@ -470,6 +523,7 @@ def prepare_sources(fortran: Path, work: Path) -> Path:
     (src / "offline_executable" / "obj").mkdir(exist_ok=True)
     (src / "multilayer_canopy" / "MLCaptureMod.F90").write_text(write_capture_module(src))
     instrument_canopy_fluxes(src / "multilayer_canopy" / "MLCanopyFluxesMod.F90")
+    instrument_driver(src / "clm_src_main" / "clm_driver.F90")
     instrument_makefile(src / "offline_executable" / "Makefile")
     return src
 
@@ -477,7 +531,11 @@ def prepare_sources(fortran: Path, work: Path) -> Path:
 def verify_sources(fortran: Path, src: Path) -> None:
     """Stop unless the copy differs from the checkout only by the harness's changes."""
     added = {"multilayer_canopy/MLCaptureMod.F90"}
-    changed = {"multilayer_canopy/MLCanopyFluxesMod.F90", "offline_executable/Makefile"}
+    changed = {
+        "multilayer_canopy/MLCanopyFluxesMod.F90",
+        "clm_src_main/clm_driver.F90",
+        "offline_executable/Makefile",
+    }
     for path in sorted(p for p in fortran.rglob("*") if p.is_file() and ".git" not in p.parts):
         rel = path.relative_to(fortran).as_posix()
         if rel.startswith("output_files/"):
@@ -489,16 +547,20 @@ def verify_sources(fortran: Path, src: Path) -> None:
             sys.exit(f"changed in the copy: {rel}")
     for rel in added:
         assert (src / rel).exists()
-    # MLCanopyFluxesMod.F90: only added lines, each a capture call or the use line.
-    old = (fortran / "multilayer_canopy/MLCanopyFluxesMod.F90").read_text().splitlines()
-    new = (src / "multilayer_canopy/MLCanopyFluxesMod.F90").read_text().splitlines()
-    for line in difflib.ndiff(old, new):
-        if line.startswith("- "):
-            sys.exit(f"MLCanopyFluxesMod.F90: a line removed or changed: {line}")
-        if line.startswith("+ ") and not (
-            line[2:].strip().startswith("call capture_state(") or line[2:] == CAPTURE_USE
-        ):
-            sys.exit(f"MLCanopyFluxesMod.F90: an unexpected line: {line}")
+    # The two instrumented sources: only added lines, each a capture call or a use line.
+    for rel, uses in (
+        ("multilayer_canopy/MLCanopyFluxesMod.F90", [CAPTURE_USE]),
+        ("clm_src_main/clm_driver.F90", DRIVER_USES),
+    ):
+        old = (fortran / rel).read_text().splitlines()
+        new = (src / rel).read_text().splitlines()
+        for line in difflib.ndiff(old, new):
+            if line.startswith("- "):
+                sys.exit(f"{rel}: a line removed or changed: {line}")
+            if line.startswith("+ ") and not (
+                line[2:].strip().startswith("call capture_state(") or line[2:] in uses
+            ):
+                sys.exit(f"{rel}: an unexpected line: {line}")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -605,7 +667,10 @@ def prepare_runs(src: Path, work: Path) -> None:
 def write_steps(work: Path, month: str) -> None:
     """``capture_steps.txt`` of a month's capture run, from its plain run's outputs."""
     steps = choose_steps(work / "runs" / f"{month}_plain" / "out", month)
+    steps = sorted(set(steps) | {1})  # step 1: the initialization of the layers
     lines = [f"{n} {s} {k}" for n in steps for s, k in STAGES]
+    for i in ALL_SUBSTEPS:
+        lines += [f"{steps[i]} {s} 0" for s in range(1, SUBSTEPS + 1)]
     (work / "runs" / f"{month}_capture" / "capture_steps.txt").write_text("\n".join(lines) + "\n")
 
 

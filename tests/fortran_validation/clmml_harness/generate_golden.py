@@ -28,7 +28,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from build import DEFAULT_FORTRAN, DEFAULT_WORK, FORTRAN_COMMIT, MODULES, MONTHS, build
+from build import DRIVER_CALLS, DEFAULT_FORTRAN, DEFAULT_WORK, FORTRAN_COMMIT, MODULES, MONTHS, build
 
 GOLDEN_DIR = Path(__file__).resolve().parent.parent / "golden_IO" / "clmml"
 
@@ -46,7 +46,7 @@ GRID_FIELDS = (
 )
 
 # Soil column fields that are recorded beside the canopy's, and the routines that read them.
-COLUMN_READERS = {"SoilResistance"}
+COLUMN_READERS = {"SoilResistance", *DRIVER_CALLS}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -125,8 +125,7 @@ def routine_texts(src: Path) -> dict[tuple[str, str], str]:
 def fields_of(routine: str, texts: dict[tuple[str, str], str]) -> set[str]:
     """Every canopy field that ``routine`` or a routine it names refers to. A name is looked
     for first in the routine's own module, then in every module."""
-    (start,) = [key for key in texts if key[1] == routine]
-    seen, todo, fields = set(), [start], set()
+    seen, todo, fields = set(), [key for key in texts if key[1] == routine], set()
     while todo:
         key = todo.pop()
         if key in seen:

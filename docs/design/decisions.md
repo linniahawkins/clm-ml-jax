@@ -2464,6 +2464,33 @@ the size of the terms they are differences of (`gac eair / pref`, `cpair gac tai
 Reason: round-off of a difference scales with its terms, not with the difference.
 Source: maintainer, 2026-12-17.
 
+**236. A run's last step reads the next forcing record when the file has one**
+2026-12-17 · Phase 17 · maintainer · planned (17.4.1) · Departure from Fortran: yes (CLM-ml v2
+repeats the last step's forcing, `itim_next = min(itim+1, ntim)` with `ntim` the run's steps)
+The forcing of a run's last step is interpolated toward the next record of the forcing file
+when there is one; only at the file's end is the step's own forcing repeated. A run continued
+from its end-of-run restart then equals the uninterrupted run (O90).
+Reason: a run gives the same answer however it is divided (release goal 4); the difference was
+up to 4 W m⁻² of latent heat on the next day.
+Source: maintainer, 2026-12-17 (option chosen among: read the next record, keep Fortran's rule).
+
+**237. Fortran's checks of the implicit flux-profile solution recorded every step, in two groups**
+2026-12-17 · Phase 17 · maintainer · planned (17.4.2) · Departure from Fortran: no (Fortran stops
+on them)
+The 15 checks of `ErrorCheck01` (the leaf and soil fluxes agree with the implicit solution) and
+`ErrorCheck02` (energy and water vapour conserved) become two entries of `balance_error`, each
+the largest error relative to the Fortran's limit (1 = at the limit); the host message names
+the check. Closes O4 when done.
+Reason: no JAX run had ever checked them.
+Source: maintainer, 2026-12-17 (option chosen among: two groups, 15 entries).
+
+**238. A balance check of the canopy's intercepted water**
+2026-12-17 · Phase 17 · maintainer · planned (17.4.3) · Departure from Fortran: not in CLM-ml v2
+Every sub-step: the intercepted water before, plus the precipitation intercepted, minus the
+drip, minus evaporation, plus dew, equals the water after (tolerance 1e-5 mm, as the snow's).
+Reason: the canopy's water was the one store without a balance check.
+Source: maintainer, 2026-12-17.
+
 ## C. Spatial structure: gridcells, patches, layers, soil
 
 **21. One tower up to global**

@@ -40,6 +40,7 @@ from clm_ml.processes import (  # noqa: E402
     nitrogen_profile,
     photosynthesis,
     plant_hydraulics,
+    soil,
     solar_radiation,
     turbulence,
 )
@@ -74,12 +75,18 @@ def _load(routine: str) -> dict:
         return json.load(f)
 
 
-def _array(value: dict):
-    """A recorded variable as a number or a numpy array (Fortran order)."""
+def _array(value: dict, soil: bool = False):
+    """A recorded variable as a number or a numpy array (Fortran order). With ``soil`` (the
+    soil column's fields) the levels start at Fortran's level 1: CLM's snow levels
+    (``-nlevsno+1:0``) and the surface interface (``zi(0)``) are cut, as CLM-ml v2 has no
+    snow layers."""
     data = np.asarray(value["data"])
     if not value["shape"]:
         return data[0]
-    return data.reshape(value["shape"], order="F")
+    array = data.reshape(value["shape"], order="F")
+    if soil and value["lower"][0] < 1:
+        array = array[1 - value["lower"][0] :]
+    return array
 
 
 class Case:
@@ -87,8 +94,8 @@ class Case:
     constants and settings, e.g. ``MLpftcon%capac_SPA``), ``leaf`` (0, 1 or None)."""
 
     def __init__(self, case: dict, shared: dict):
-        self.before = {k: _array(v) for k, v in case["before"].items()}
-        self.after = {k: _array(v) for k, v in case["after"].items()}
+        self.before = {k: _array(v, "%" in k) for k, v in case["before"].items()}
+        self.after = {k: _array(v, "%" in k) for k, v in case["after"].items()}
         self.shared = {k: _array(v) for k, v in shared.items()}
         self.leaf = case["leaf"]
         self.calday = case["calday"]
@@ -627,3 +634,161 @@ def test_canopy_totals_equal_the_fortran():
         return out
 
     _run("CanopyFluxesDiagnostics", adapter)
+
+
+# ---------------------------------------------------------------------------------------------
+# The soil column (the offline driver's routines around the canopy)
+# ---------------------------------------------------------------------------------------------
+
+CHATS_SOIL_COLOR = 15  # CHATS7's soil colour class (the Fortran's isoicol, not recorded)
+DTIME_CLM = 1800.0  # the CLM step of the CHATS runs, s
+
+
+def test_soil_albedo_equals_the_fortran():
+    from clm_ml.setup.tables import ALBDRY, ALBSAT
+
+    def adapter(c: Case):
+        k = CHATS_SOIL_COLOR - 1
+        albsat = jnp.asarray([ALBSAT[0][k], ALBSAT[1][k]])
+        albdry = jnp.asarray([ALBDRY[0][k], ALBDRY[1][k]])
+        vol = c.before["waterstatebulk_inst%h2osoi_vol_col"][0]
+        albgrd, albgri = soil.soil_albedo(vol, albsat, albdry)
+        return {"surfalb_inst%albgrd_col": albgrd, "surfalb_inst%albgri_col": albgri}
+
+    _run("SoilAlbedo", adapter)
+
+
+def test_soil_evaporative_resistance_equals_the_fortran():
+    def adapter(c: Case):
+        b = c.before
+        dsl, soilresis = soil.soil_evaporative_resistance(
+            b["waterstatebulk_inst%h2osoi_liq_col"][0], b["waterstatebulk_inst%h2osoi_ice_col"][0],
+            b["temperature_inst%t_soisno_col"][0], b["col%dz"][0],
+            b["soilstate_inst%watsat_col"][0], b["soilstate_inst%sucsat_col"][0],
+            b["soilstate_inst%bsw_col"][0],
+        )  # fmt: skip
+        return {"soilstate_inst%dsl_col": dsl, "soilstate_inst%soilresis_col": soilresis}
+
+    _run("calc_soilevap_resis", adapter)
+
+
+def test_soil_hydraulic_properties_equal_the_fortran():
+    def adapter(c: Case):
+        b = c.before
+        hk, smp = soil.soil_hydraulic_properties(
+            b["waterstatebulk_inst%h2osoi_liq_col"], b["col%dz"], b["soilstate_inst%watsat_col"],
+            b["soilstate_inst%hksat_col"], b["soilstate_inst%sucsat_col"],
+            b["soilstate_inst%bsw_col"], b["col%nbedrock"], b["soilstate_inst%hk_l_col"],
+            b["soilstate_inst%smp_l_col"],
+        )  # fmt: skip
+        return {"soilstate_inst%hk_l_col": hk, "soilstate_inst%smp_l_col": smp}
+
+    _run("SoilWater", adapter)
+
+
+def _thermal_properties(c: Case) -> soil.ThermalProperties:
+    b = c.before
+    return soil.soil_thermal_properties(
+        b["temperature_inst%t_soisno_col"], b["waterstatebulk_inst%h2osoi_liq_col"],
+        b["waterstatebulk_inst%h2osoi_ice_col"], b["waterstatebulk_inst%h2osfc_col"],
+        b["water_inst%h2osno_col"], b["col%dz"], b["col%z"], b["col%zi"],
+        b["soilstate_inst%watsat_col"], b["soilstate_inst%tkmg_col"],
+        b["soilstate_inst%tkdry_col"], b["soilstate_inst%csol_col"], b["col%nbedrock"],
+    )  # fmt: skip
+
+
+def test_soil_thermal_properties_equal_the_fortran():
+    """The conductivity of each level (``thk``); the interface conductivity and the heat
+    capacity are work arrays of the driver, compared through the soil temperature."""
+    _run("SoilThermProp", lambda c: {"soilstate_inst%thk_col": _thermal_properties(c).thk})
+
+
+def test_soil_temperature_equals_the_fortran():
+    """CLM-ml v2's heat diffusion through the soil levels with the canopy's ground heat flux
+    (the step's average) at the top, over one CLM step."""
+
+    def adapter(c: Case):
+        b = c.before
+        props = _thermal_properties(c)
+        t, _ = soil.soil_temperature(
+            b["temperature_inst%t_soisno_col"], props.tk, props.cv, b["col%z"], b["gsoi_soil"],
+            DTIME_CLM,
+        )
+        return {"temperature_inst%t_soisno_col": t}
+
+    _run("SoilTemperature", adapter)
+
+
+# ---------------------------------------------------------------------------------------------
+# The layer grid, the averaging over the sub-steps
+# ---------------------------------------------------------------------------------------------
+
+
+def test_vertical_structure_equals_the_fortran():
+    """The layer grid of the first step. The reference height is the tower's forcing height,
+    which the routine copies (taken from the Fortran's value after the call)."""
+    from clm_ml.setup import canopy as setup_canopy
+
+    def adapter(c: Case):
+        b, a, s = c.before, c.after, c.shared
+        n = len(b["dz_profile"])
+        g = setup_canopy.vertical_structure(
+            [a["zref_forcing"]], [b["canopystate_inst%htop_patch"]],
+            [b["pbeta_lai_canopy"]], [b["pbeta_sai_canopy"]],
+            [s["MLclm_varctl%nlayer_within"]], [s["MLclm_varctl%nlayer_above"]], n,
+            s["MLclm_varctl%dz_tall"], s["MLclm_varctl%dz_short"], s["MLclm_varctl%dz_param"],
+            s["MLclm_varctl%dpai_min"],
+        )  # fmt: skip
+        ncan = int(g["n_layers"][0])
+        return {
+            "ztop_canopy": b["canopystate_inst%htop_patch"],
+            "zbot_canopy": g["zbot"][0],
+            "ncan_canopy": ncan,
+            "ntop_canopy": int(g["n_within"][0]),
+            "nbot_canopy": int(g["first_leafy"][0]) + 1,
+            "zw_profile": g["zw"][0][: ncan + 1],
+            "dz_profile": g["dz"][0][:ncan],
+            "zs_profile": g["zs"][0][:ncan],
+            "dlai_frac_profile": g["dlai_frac"][0][:ncan],
+            "dsai_frac_profile": g["dsai_frac"][0][:ncan],
+        }
+
+    _run("initVerticalStructure", adapter)
+
+
+def test_substep_averages_equal_the_fortran():
+    """The averages over the six sub-steps of a CLM step: the sums of the sub-steps' values
+    (each recorded before the integration of its sub-step), times 1/6, against the values
+    the Fortran holds after the integration of the last sub-step."""
+    from clm_ml.processes import canopy
+
+    names = {"ustar": "ustar_canopy", "beta": "beta_canopy", "obu": "obu_canopy",
+             "z0m": "z0m_canopy", "zdisp": "zdisp_canopy", "lwup": "lwup_canopy",
+             "swsoi": "swsoi_soil", "lwsoi": "lwsoi_soil", "rnsoi": "rnsoi_soil",
+             "shsoi": "shsoi_soil", "lhsoi": "lhsoi_soil", "etsoi": "etsoi_soil",
+             "gsoi": "gsoi_soil", "gac0": "gac0_soil", "qflx_intr": "qflx_intr_canopy",
+             "qflx_tflrain": "qflx_tflrain_canopy", "qflx_tflsnow": "qflx_tflsnow_canopy",
+             "swskyb": "swskyb_forcing", "swskyd": "swskyd_forcing",
+             "lwsky": "lwsky_forcing"}  # fmt: skip
+    by_step: dict = {}
+    for c in _cases("MLTimeStepFluxIntegration"):
+        by_step.setdefault(c.label.rsplit(" sub-step", 1)[0], {})[c.nstep_ml] = c
+    complete = {k: v for k, v in by_step.items() if sorted(v) == list(range(1, 7))}
+    assert len(complete) >= 2
+    compared = 0
+    for steps in complete.values():
+        fields = {}
+        for field in canopy.SubstepFluxes._fields:
+            name = names.get(field) or next(
+                (f for f in (field + "_profile", field + "_leaf") if f in steps[1].before), None
+            )
+            if name is not None and name in steps[1].before:
+                fields[field] = name
+        values = [{f: jnp.asarray(steps[s].before[n]) for f, n in fields.items()} for s in range(1, 7)]
+        sums = canopy.zero_sums(values[0])
+        for v in values:
+            sums = canopy.accumulate(sums, v)
+        means = canopy.average(sums, 6)
+        got = {n: means[f] for f, n in fields.items()}
+        compared += _compare("MLTimeStepFluxIntegration", steps[6], got)
+    assert compared > 0

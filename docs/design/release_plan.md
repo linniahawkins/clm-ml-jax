@@ -1,6 +1,6 @@
 # Phase 17 plan: release 1.0.0 with predicted soil water
 
-Agreed with the maintainer on 2026-12-17 (decisions 225-232). Open items: O113 (CI), O114
+Agreed with the maintainer on 2026-12-17 (decisions 225-238). Open items: O113 (CI), O114
 (derivatives), O115 (documentation), O116 (CLM-ml v2 golden tests), and the blockers of
 decisions 227 and 230.
 
@@ -88,19 +88,38 @@ fixed secant steps of the Obukhov solver, is tested against the Fortran's own al
 possible, or recorded). Golden JSON files are never edited to make a test pass.
 
 ### 17.4 Accuracy of the software beyond single routines
-- **O90, restarts (blocker):** a run continued from an end-of-run restart must equal the
-  uninterrupted run. Diagnose and fix; a test with predicted soil water, frozen soil and
-  snow layers (restart format 9 and later).
-- **O4, Fortran's checks of the flux-profile solution (blocker):** run the 15 energy and
-  water checks in every run (recorded in `balance_error`, checked on the host).
-- **Conservation with the new physics:** confirm that water (soil, snow, pond, aquifer) and
-  energy balances are checked every step for canopy and bare patches, and that the checks
-  are tight enough to catch a real error (a deliberately broken probe must fail them).
-- **Invariance:** the same answer (bit for bit, or within the noise twin where O95 applies)
-  for different chunk lengths, padded and unpadded batches, one and four devices, with the
-  new physics on. Some of these tests exist for prescribed soil water only: extend them.
-- **GPU (O104):** the shortwave balance of a buried canopy on the GPU; diagnose, then fix
-  or document.
+Planned 2026-12-17 (decisions 236-238). Order: 4.3 and 4.4 first (no change of results), then
+4.2 and 4.1 (they change results and the reference), then 4.5.
+
+**4.1 Restarts (O90; blocker; decision 236).** Restarts written during a run already resume
+bit for bit (prescribed and predicted soil water, frozen soil, snow, bare ground). A run's last
+step reads the next forcing record when the file has one (repeat only at the file's end), so a
+run continued from its end-of-run restart equals the uninterrupted run. Test: a 1-day run
+continued for a second day equals the 2-day run, prescribed and with predicted soil water,
+snow and a bare patch. The reference is regenerated (its last step changes).
+
+**4.2 Fortran's checks of the flux-profile solution (O4; blocker; decision 237).** The 15
+checks of `ErrorCheck01` and `ErrorCheck02` (`flux_profile.implicit_errors`) recorded every
+stage as two entries of `balance_error`, each the largest error relative to the Fortran's
+limit; the host message names the check. Timing test before and after; the reference is
+regenerated (the record grows).
+
+**4.3 Conservation with the new physics.** Checked every step now: the canopy energy (seven
+checks), the soil heat with phase change (canopy and bare patches), the bare ground's surface
+energy, the soil water with pond and aquifer, the snow water. Added: the canopy's intercepted
+water (decision 238). Each check is shown to fire: a test injects an error just above its
+limit and requires the run to stop (or the patch to be excluded).
+
+**4.4 Invariance.** Tested now: chunk length, mid-run restarts, padding and four devices with
+prescribed soil water; mid-run restarts with the new physics. Added with predicted soil water,
+frozen soil, snow and a bare patch: chunk length (bit for bit), four devices (bit for bit), and
+padding at round-off (1e-13, O95).
+
+**4.5 GPU (O104; documented unless a clean fix appears, decision 227).** A GPU probe (`gpudev`,
+UCLB0069, shown first) writes the buried crop patch's shortwave balance error per step to find
+the amplifying operation; then fix or document.
+
+**4.6** O5 (solver stopping rules) closed by decision 233.
 
 ### 17.5 Derivatives of soil water, frozen soil, snow and bare ground
 **What exists now** (`tests/test_gradient_accuracy_{soil_water,frozen_soil,snow,bare}.py`):

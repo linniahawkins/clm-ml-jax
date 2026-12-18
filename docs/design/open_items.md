@@ -46,7 +46,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O2 | ~~Missing `organic_matter` gives a negative organic fraction~~ (closed: decision 93, organic matter required) | science issue (bug) | closed | M |
 | O3 | ~~Soil ice read one level too deep in `SoilResistance`~~ (closed: decision 95) | science issue (bug, latent) | closed | M |
 | O4 | Fortran's checks of the implicit flux-profile solution not run | science issue | after 8 (maintainer 2026-11-01) | M |
-| O5 | Solver stopping rules differ from Fortran (Obukhov, gs, ci) | science issue (fidelity) | after 8 (maintainer 2026-11-01) | M |
+| O5 | ~~Solver stopping rules differ from Fortran (Obukhov, gs, ci)~~ (closed 2026-12-17: decision 233, kept and tested within the Fortran's tolerance) | science issue (fidelity) | closed | M |
 | O6 | Latent heat outputs of transpiration and canopy evaporation use the last sub-step's latent heat (deferred, maintainer 2026-11-01) | science issue | after 8 | M |
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
 | O8 | Minimum plant area protects radiation only for clumping above ~0.55 | science issue | after 8 | M |
@@ -212,6 +212,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** `global_input.md` issue 20; C17.
 
 ### O5. Solver stopping rules differ from Fortran
+- **Closed 2026-12-17** (decision 233): the solvers are kept (more converged, differentiable); the golden tests require their answers within the Fortran's stopping tolerance (0.1 m, 0.001 mol m⁻² s⁻¹) and every other output exact from the Fortran's solved value.
 - **Kind:** science issue (fidelity) · **Target:** decide in 8a, fix after 8 · **Decides:** M
 - **What:** three iterative solvers differ from Fortran's algorithms: Obukhov length (25
   fixed secant steps vs Fortran's secant/Brent hybrid, tol 0.1 m); stomatal conductance for
