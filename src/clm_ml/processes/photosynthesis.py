@@ -599,6 +599,7 @@ def leaf_photosynthesis(
     acclimation: bool = True,
     wue_solver: str = "bisection",
     hydraulics: StressHydraulics | None = None,
+    gspot: Array | None = None,
 ) -> Photosynthesis:
     """Photosynthesis and stomatal conductance (layer, leaf) of the leaves of every layer.
 
@@ -609,7 +610,9 @@ def leaf_photosynthesis(
     psi50_gs)^shape_gs), gs_min)`` (no reduction for ``lwp >= 0``), and photosynthesis recomputed for it, with the humidity
     and vapor pressure deficit at the leaf surface. Soil water does not limit vcmax
     (Fortran's ``btran`` is 1). With ``hydraulics`` (:class:`StressHydraulics`) the water
-    stress has the same value and the derivative of :func:`stress_potential`.
+    stress has the same value and the derivative of :func:`stress_potential`. With ``gspot``
+    (layer, leaf; WUE only) the unstressed conductance is given instead of solved (the golden
+    tests give the Fortran's, whose bisection stops at a coarser tolerance).
 
     Inputs per layer: ``dpai`` (m2/m2), ``eair`` (Pa), ``cair`` (umol/mol); per layer and
     leaf: ``tleaf`` (K), the 25 C values ``vcmax25``, ``jmax25``, ``rd25``, ``kp25``,
@@ -668,7 +671,10 @@ def leaf_photosynthesis(
     je = electron_transport(apar1, rates.jmax)
     bio = Biochemistry(rates=rates, je=je, apar=apar1, o2ref=o2ref)
     leaf = _Leaf(gbc=gbc1, gbv=gbv1, cair=cair1, eair=eair1, ceair=ceair, leaf_esat=leaf_esat)
-    if stomatal_conductance == "wue":
+    if stomatal_conductance == "wue" and gspot is not None:
+        gs = _leaf(gspot)
+        at = photosynthesis_at_gs(gs, gbc1, cair1, bio, c3, colimitation)
+    elif stomatal_conductance == "wue":
         gs, at = _wue_model(leaf, bio, iota, gs_min, pref, c3, colimitation, wue_solver)
     else:
         gs, at = _ci_model(leaf, bio, g0, g1, stomatal_conductance, c3, colimitation)

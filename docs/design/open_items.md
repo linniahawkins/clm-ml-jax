@@ -1445,8 +1445,18 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   interception and CLM-ml's soil temperature are compared with the Fortran only end to end (the
   May 2007 comparison, O91). 121 of 194 functions with a `Fortran reference:` line are not
   called by name in a golden test.
-- **Next:** `release_plan.md` step 17.3: a CLM-ml v2 Fortran harness in the repository, golden
-  tests at rtol 1e-9, the inventory as a table.
+- **2026-12-17, done:** the harness (`tests/fortran_validation/clmml_harness/`, decision 232)
+  and 17 golden tests (`test_golden_clmml.py`): SoilResistance, PlantResistance,
+  LeafHeatCapacity, GetAtmForcing, SolarRadiation, CanopyNitrogenProfile,
+  CanopyWettedFraction, LongwaveRadiation, CanopyTurbulence, LeafBoundaryLayer,
+  LeafPhotosynthesis, FluxProfileSolution, LeafWaterPotential, CanopyInterception,
+  CanopyEvaporation, RungeKuttaUpdate, CanopyFluxesDiagnostics (the totals the JAX code
+  computes). Found: a leaf boundary-layer defect (decision 234, fixed); the solver deviations of
+  decision 53 within the Fortran's tolerance (decision 233).
+- **Next:** CLM-ml's soil temperature (`MLSoilTemperatureMod`, called from `clm_driver`) and
+  soil albedo, the sub-step's averaging (`MLTimeStepFluxIntegration`, which reads local
+  accumulators), the initialization (`initVerticalStructure`, profiles); then the inventory
+  table.
 
 ## 4. Housekeeping and repository organization (8a)
 

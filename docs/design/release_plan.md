@@ -53,6 +53,9 @@ with the comparison test (CPU batch jobs), find the change, diagnose with probes
 diagnosis to the maintainer before any code change.
 
 ### 17.3 Golden tests of CLM-ml v2's canopy routines (O116; blocker, decision 230)
+**Status 2026-12-17:** harness and 17 routines done (decisions 232-235); left: soil temperature,
+soil albedo, the sub-step averaging, initialization, the inventory table (O116).
+
 Found 2026-12-17 (inventory of the functions marked `Fortran reference:`): the CTSM physics
 (soil water, frozen soil, snow, bare ground) has routine-level golden tests, but of CLM-ml v2
 only the helpers do (temperature functions, beta distributions, the Prandtl number, the ψ̂

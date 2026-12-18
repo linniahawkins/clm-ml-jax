@@ -2437,6 +2437,33 @@ regenerated.
 Reason: a translation defect; the routine now equals the Fortran.
 Source: maintainer, 2026-12-17.
 
+**233. Golden tests of iterative solvers: within the Fortran's stopping tolerance**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: no (decision 53's
+deviations kept)
+The Obukhov length (25 fixed secant steps) and the WUE unstressed stomatal conductance (20
+halvings and a Newton step) are solved more closely than Fortran's solvers, which stop at
+0.1 m (hybrid secant/Brent) and 0.001 mol H2O m⁻² s⁻¹ (bisection). Over the golden cases ours
+are within 0.05 m and 0.00097 of the Fortran's. The golden tests require the solved value
+within the Fortran's tolerance, and every other output computed from the Fortran's solved value
+(`turbulence.harman_finnigan(obu=...)`, `photosynthesis.leaf_photosynthesis(gspot=...)`, an
+argument added for this, default unchanged) at rtol 1e-9; these agree to 1e-13. The solvers
+are not changed.
+Reason: the two answers are equally valid roots at the Fortran's own accuracy; the test then
+checks every other line of the routines exactly.
+Source: maintainer, 2026-12-17 (option chosen among: test within the Fortran's tolerance,
+adopt the Fortran's stopping rules).
+
+**235. Flux-profile fluxes that are differences compared against the size of their terms**
+2026-12-17 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+In the `FluxProfileSolution` golden test the layer-to-layer vapour and heat fluxes, the air
+and the leaf heat storage (`etair`, `shair`, `stair`, `stleaf`) are compared with rtol 1e-9 of
+the size of the terms they are differences of (`gac eair / pref`, `cpair gac tair`,
+`rhomol cpair tair dz / dt`, `cpleaf tleaf / dt`), not of their own value. The states agree to
+5e-14 and these fluxes to 5e-14 of their terms, but up to 2e-7 of their own small values
+(cancellation). As decision 229.
+Reason: round-off of a difference scales with its terms, not with the difference.
+Source: maintainer, 2026-12-17.
+
 ## C. Spatial structure: gridcells, patches, layers, soil
 
 **21. One tower up to global**
