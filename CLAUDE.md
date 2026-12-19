@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 252.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 253.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -150,16 +150,24 @@ Guidance for Claude (and other contributors) working in this repository.
   layers bit for bit unchanged. US-UMB 2000-2014: snow ends 2.6 days after CLM's on average
   (11.6 before); outputs `/glade/work/linnia/phase16_snow/`. Not run for this phase: the 1°
   globe, the gradient tiers, the timing test.
-- **Phase 17, the release** (started 2026-12-17 on branch `phase17/release`; decisions
-  225-246; plan `docs/design/release_plan.md`): version 1.0.0 with predicted soil water, after
-  a check of the software's accuracy (no evaluation against observations). `soil.water`
-  stays `prescribed` by default. Steps: 17.1 CI (O113; JAX pinned in CI, bit for bit on
-  Derecho), 17.2 O91 (dropped, decision 231), 17.3 golden tests of CLM-ml v2's canopy routines with a Fortran harness
-  (O116), 17.4 Fortran's flux-profile checks (O4), conservation, invariance (O90 documented), 17.5
-  derivatives of soil, snow and bare ground (O114), 17.6 documentation (O115), 17.7 tag.
-  Done: 17.1-17.4. In progress (2026-12-18): 17.5, resume from its "Status" paragraph in
-  the plan (US-UMB usefulness probe; grain growth has no derivative through its table,
-  decision 242; probes in `/glade/derecho/scratch/linnia/phase17/usefulness/`).
+- **Phase 17, accuracy of the software** (closed 2026-12-19 on branch `phase17/release`,
+  not yet merged; decisions 225-252; plan `docs/design/release_plan.md`): a check of the
+  software's accuracy, no evaluation against observations; **no release** (decision 248: the
+  version stays 0.1.0, no tag; O52). `soil.water` stays `prescribed` by default. CI with JAX
+  pinned, bit for bit on Derecho only (decision 228); golden tests of 24 CLM-ml v2 canopy
+  routines from a harness that records the Fortran's CHATS run
+  (`tests/fortran_validation/clmml_harness/`, decisions 230-235; two defects fixed, 234);
+  Fortran's flux-profile checks and a canopy-water balance in every run (237, 238; drip
+  fixed, 240); derivatives of the soil, snow and bare ground (rules and limits for users,
+  `how_the_model_works.md` 6a/6b; grain growth's table not differentiated, 242; snow
+  usefulness for calibration, 241-246); documentation (`docs/checks.md`, `CHANGELOG.md`, CLM's
+  citation); the May 2007 comparison test fixed and passing, O91 closed (250, 251). Closing
+  tests: fast 1442, regression 374, comparison 12/12, gradient tier 46 on the CPU (65 min)
+  and on an A100 (5 h 52 min; the PFT gradient of `test_model_patches.py` not run, 252).
+  Twin calibrations moved to a later phase (247, O119). Left open: O113 (a CI run to
+  confirm), O114/O117 (soil and bare-ground derivatives' usefulness), O116 (table of functions
+  and tests), O120 (GPU tier over 6 h), O52, O90, O54, O103, O104; a snow example (a US-UMB
+  compset) for later.
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.

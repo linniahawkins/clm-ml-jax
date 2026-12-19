@@ -6,11 +6,12 @@ One list of everything still open after Phase 7, gathered from the design docume
 CLAUDE.md, the code, and the Phase 8 survey. Each item keeps its original IDs under
 "Source" so its history can be traced. Items appearing in several places are merged.
 
-**Status (2026-12-17): Phase 17, the release** (branch `phase17/release`; plan
-[`release_plan.md`](release_plan.md); decisions 225-228): version 1.0.0 with predicted soil
-water, after a check of the software's accuracy (no evaluation against observations). Blockers:
-O4, O113, O114, O115 (decision 227), O116 (decision 230); O91 and O90 documented instead
-(decisions 231, 236).
+**Status (2026-12-19): Phase 17 closed without a release** (branch `phase17/release`; plan
+[`release_plan.md`](release_plan.md); decisions 225-252): a check of the software's accuracy
+(no evaluation against observations); the version stays 0.1.0 (decision 248, O52). Closed:
+O4, O50, O91, O115. Left open: O113 (a CI run of the branch to confirm), O114 (partly done:
+the snow's derivatives; soil and bare ground in O117), O116 (the table of every function and
+its test), O117, O119, O120, O90, O54, O103, O104.
 
 **Status (2026-12-04): the soil work is on `main`** (Phases 10-13, predicted soil water,
 drought response, frozen soil and the rest of the soil: decisions 131-180; pull requests
@@ -119,6 +120,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O116 | CLM-ml v2's canopy routines (photosynthesis, stomatal optimization, plant hydraulics, radiation, flux-profile solution, Obukhov length, conductances, interception, soil temperature) have no routine-level golden test: compared with the Fortran only end to end; the generator of the CLM-ml v2 golden JSON is not in the repository | robustness (testing) | Phase 17 (decision 230) | M |
 | O117 | The usefulness of the soil-water, frozen-soil and bare-ground derivatives for calibration is not studied (only correctness over 10 steps to 3 days, at CHATS7); soil temperature is not among the targets; the soil's hydraulic and thermal properties are not calibratable parameters | robustness (gradients) | next phase (decision 243) | M |
 | O119 | No twin calibration with gradients for soil water, frozen soil, snow or bare ground (only the canopy's at CHATS, branch `chats_demos`); to be done for every process and parameter at once | robustness (gradients) | a later phase (decision 247) | M |
+| O120 | The GPU gradient tier (`jobs/grad_gpu.pbs`) no longer fits the develop queue's 6 h: in Phase 17 it was stopped in its last file and the PFT parameter gradient of `test_model_patches.py` ran on neither device (decision 252) | testing | next phase | I |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1532,6 +1534,16 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   melt-out for the snow), the observations a tower can give (latent and sensible heat,
   albedo, snow depth, soil water), perturbations within and beyond the derivatives' local
   range (about ±10 %), and the soil and bare-ground probes of O117 first.
+
+### O120. The GPU gradient tier exceeds the develop queue's walltime
+- **Kind:** testing · **Target:** next phase · **Decides:** I
+- **What:** job 8597574 (2026-12-19, A100, 7a0fb10) passed the ten files of the CPU gradient
+  tier in 5 h 52 min (frozen soil 1 h 32 min, US-UMB snow 1 h 13 min, the model API 52 min)
+  and was stopped at the 6 h limit in `tests/regression/test_model_patches.py`. Its PFT
+  parameter gradient (`test_model_patches_pft_gradient`, marked only `slow`) is in neither the
+  CPU gradient tier nor the regression tests, and did not run in Phase 17 (decision 252).
+- **Next:** run the short file first, or split the tier into two jobs; add the PFT gradient
+  test to the CPU gradient tier or the slow tests; run it once on the CPU.
 
 ### O34. `.gitignore` ignores `docs/`
 - **Closed 2026-11-01** (Phase 8a group C; see "Recently closed").

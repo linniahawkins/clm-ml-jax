@@ -2695,6 +2695,18 @@ CLM-ml v2 golden tests (decision 234). The margin is small: a later change that 
 below 0.9999 fails the test.
 Source: maintainer, 2026-12-19 ("close O91").
 
+**252. Phase 17 closes with one GPU gradient test not run**
+2026-12-19 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+The GPU gradient tier (job 8597574, A100, at 7a0fb10) passed all ten files of the CPU
+gradient tier (46 tests, 5 h 52 min) and was stopped by the develop queue's 6 h walltime in
+its last file, `tests/regression/test_model_patches.py`. Of that file the patch-weight
+gradient passes in the regression tests on the CPU; the PFT parameter gradient
+(`test_model_patches_pft_gradient`, marked only `slow`) ran on neither device in Phase 17.
+The phase closes without it; the tier's length is O120.
+Reason: the canopy code it covers changed in Phase 17 only by decisions 234 and 240, each
+tested; a rerun was offered and declined.
+Source: maintainer, 2026-12-19 ("It's fine just close this phase").
+
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no
 A run is one or many gridcells with no lateral exchange.

@@ -3,10 +3,9 @@
 #PBS -A UCLB0069
 #PBS -q develop
 #PBS -l select=1:ncpus=16:ngpus=1:mem=120GB
-#PBS -l walltime=03:00:00
+#PBS -l walltime=06:00:00
 #PBS -j oe
-# GPU gradient tier: the tests marked `gradient`
-# (Model chunk gradient against finite differences, test_differentiability.py) and the
+# GPU gradient tier: the files of the CPU gradient tier (tests/gradient_tier.py) and the
 # patch-weight/PFT gradients of test_model_patches.py, on one A100, on a snapshot of REV.
 #
 #   qsub -v REV=<commit>,TAG=<name> jobs/grad_gpu.pbs
@@ -34,9 +33,8 @@ cd $TREE && export PYTHONPATH=$TREE/src:$TREE
 git log --oneline -1; nvidia-smi --query-gpu=name --format=csv,noheader; date
 python -c "import jax; print(jax.devices())"
 # one pytest process per file (as tests/gradient_tier.py)
-for f in tests/test_model_api.py tests/test_differentiability.py tests/test_gradient_accuracy.py \
-         tests/test_gradient_accuracy_snow.py tests/test_gradient_accuracy_bare.py \
-         tests/regression/test_model_patches.py; do
+FILES=$(python -c "import sys; sys.path.insert(0, 'tests'); import gradient_tier; print(' '.join(gradient_tier.GRADIENT_FILES))")
+for f in $FILES tests/regression/test_model_patches.py; do
   python -m pytest $f -m "gradient or regression or slow" \
     -q -p no:cacheprovider -o addopts="" -rA 2>&1 \
     | grep -v "pjrt_executable\|^W10\|Attempting\|Successful" | tail -30

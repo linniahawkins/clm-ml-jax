@@ -257,6 +257,10 @@ is a separate decision.
   Left in 17.5: item 5 (GPU gradient tier with the new tests), the gradient tier's CPU run
   time. Usefulness steps 4-5 (twin calibrations; adjustments) moved to a later phase, for
   every process at once (decision 247, O119).
+- *Item 5 done (2026-12-19).* The gradient tier on the CPU at 87d32db: 46 passed in 65 min
+  (frozen soil 19 min, the model API 12, soil water 8.5, US-UMB snow 8.1). On an A100 (job
+  8597574, at 7a0fb10): the same 46 passed in 5 h 52 min; the job stopped at its 6 h walltime
+  in `test_model_patches.py`, whose PFT gradient did not run (decision 252, O120).
 - *Next, in order.* (a) Done (above): re-classify US-UMB with decision 242: which melt-window cells are
   left, and whether they are all the melt-out switch (switch census, usefulness step 3).
   (b) Snow only in this phase (decision 243; soil and bare ground: next phase, O117): a
@@ -311,6 +315,14 @@ only if the maintainer wants it; the docs build with warnings as errors.
 **Revised 2026-12-19 (decision 248):** Phase 17 closes without a release: the tests below, CI
 and the documentation build, but no version change, tag or release notes (O52, a later
 phase); the CHANGELOG lists the work under "Unreleased".
+
+**Closed 2026-12-19** (decisions 225-252). At 43ffd8f (job 8597759, CPU): the fast tests 1442
+passed; all of `tests/regression` 374 passed; the CLM-ml v2 golden tests are in the fast tier
+(no slow ones left); May 2007 against CLM-ml v2's Fortran 12 of 12 (at 7a0fb10, after the
+test's fix, decision 250; lowest correlation 0.999908). The gradient tiers: 17.5 item 5. The
+timing test: a chunk 12.4 ms per step forward and 51.3 ms its gradient (8 steps, CPU), 12.9
+and 56.0 on 2026-12-17. The documentation builds without warnings. Not done: CI on the
+branch (O113), the PFT gradient (O120), the version and the tag (O52).
 
 All of `tests/regression`, the slow tests, the Fortran comparisons (CLM-ml v2 and the CTSM
 harness), the CPU and GPU gradient tiers, the timing test, the documentation build; CI
