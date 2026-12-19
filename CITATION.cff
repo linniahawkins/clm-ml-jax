@@ -64,9 +64,3 @@ references:
     authors:
       - name: "CTSM developers"
     repository-code: "https://github.com/ESCOMP/CTSM"
-  - type: software
-    title: "cesm-jax"
-    notes: "Some snowpack functions were adapted from it, with permission."
-    authors:
-      - name: "gentine"
-    repository-code: "https://github.com/gentine/cesm-jax"

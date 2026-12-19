@@ -1707,7 +1707,7 @@ gotchas; G20.
 ### O52. Release 1.0.0
 Version, CHANGELOG, `CITATION.cff` (O23), tag (O24). **Source:** plan Phase 8.
 - **2026-12-19:** `CHANGELOG.md` (work since 0.1.0 under "Unreleased") and `CITATION.cff`
-  (CLM, CTSM 5.4, `gentine/cesm-jax`) written in Phase 17; the version, tag and release notes
+  (CLM, CTSM 5.4) written in Phase 17; the version, tag and release notes
   are for a later phase (decision 248).
 
 ### O115. Documentation behind the model

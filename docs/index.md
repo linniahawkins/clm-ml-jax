@@ -57,8 +57,5 @@ with predicted soil water, frozen soil, snow or bare ground, CLM:
   <https://doi.org/10.1029/2018MS001583>. The soil, snow and bare-ground code translates
   CTSM 5.4 (`ctsm5.4.004`, <https://github.com/ESCOMP/CTSM>).
 
-Some snowpack functions were adapted, with permission, from
-[gentine/cesm-jax](https://github.com/gentine/cesm-jax), a JAX port of CESM code.
-
 Source code, issues and the development record:
 [github.com/linniahawkins/clm-ml-jax](https://github.com/linniahawkins/clm-ml-jax).

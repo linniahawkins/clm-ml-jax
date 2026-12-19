@@ -277,12 +277,12 @@ is a separate decision.
 
 ### 17.6 Documentation
 **Status 2026-12-19: done** (O115, O50 closed). README and front page: the soil, snow and
-bare-ground options, CLM's citation, `gentine/cesm-jax`; `how_the_model_works.md`: section 1,
+bare-ground options, CLM's citation; `how_the_model_works.md`: section 1,
 the skeleton (bare step, `ground_column`), the state table, sections 5 and 7 (bare ground,
 Fortran's checks now run, O90, O91, O54, O103); `examples.md`: predicted soil water
 (`chats7_1day_soil`); `CONTRIBUTING.md`: the two harnesses, the tiers with the gradient tier;
 `numerics_and_regression.md` section 7 (soil, snow, bare ground); `CITATION.cff`: CLM5
-(Lawrence et al. 2019), CTSM 5.4, `gentine/cesm-jax`; `CHANGELOG.md` and its page; the page
+(Lawrence et al. 2019), CTSM 5.4 (no acknowledgement of `gentine/cesm-jax`: decision 249); `CHANGELOG.md` and its page; the page
 `docs/checks.md` ("What the model contains and how it was checked": no "1.0" in its title,
 decision 248). The API reference (O49) not done. The site builds without warnings
 (alabaster: furo is not in the Derecho environment). Not done: a snow example (it needs a

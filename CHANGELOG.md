@@ -43,7 +43,7 @@ against observations.
   US-UMB winter extract and its gradient test (decision 245); tests that each conservation
   check fires; invariance with the new physics (chunk length, devices).
 - Documentation: [What the model contains and how it was checked](docs/checks.md), this
-  changelog, the citation of CLM and the acknowledgement of `gentine/cesm-jax`.
+  changelog, the citation of CLM.
 
 ### Changed
 

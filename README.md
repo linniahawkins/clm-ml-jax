@@ -175,9 +175,6 @@ water, frozen soil, snow or bare ground, CLM:
   The soil, snow and bare-ground code translates CTSM 5.4 (`ctsm5.4.004`,
   [github.com/ESCOMP/CTSM](https://github.com/ESCOMP/CTSM)).
 
-Some snowpack functions were adapted, with permission, from
-[gentine/cesm-jax](https://github.com/gentine/cesm-jax), a JAX port of CESM code.
-
 ---
 
 ## License

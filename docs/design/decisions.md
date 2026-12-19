@@ -1451,7 +1451,7 @@ Source: maintainer, 2026-12-04 (choice of a grid and a CHATS compset, the start 
 means).
 
 **182. Phase 14 adapts the colleague's JAX port of CLM where CLM5.0 and 5.4 agree**
-2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from Fortran: no
+2026-12-04 · Phase 14 (scoping) · maintainer · corrected by 249 (no code of the port was used) · Departure from Fortran: no
 Phase 14 (a snowpack, `snow_plan.md`) is a translation of CTSM 5.4 (`ctsm5.4.004`), judged as
 Phases 10 and 12 were (decision 136). Where a routine is unchanged between CLM5.0 and 5.4 but
 for constants (snow hydrology, the snow-covered fraction, grain growth; the plan's 4.2), the
@@ -2660,6 +2660,16 @@ work since 0.1.0 under "Unreleased". The release (version, tag, release notes; O
 later phase. The accuracy checks of decision 225 done in this phase stand.
 Reason: the maintainer's decision ("not ready for release").
 Source: maintainer, 2026-12-19.
+
+**249. No acknowledgement of `gentine/cesm-jax`: no code of it is in the model**
+2026-12-19 · Phase 17 · maintainer · in force (corrects 182) · Departure from Fortran: n/a
+The README, the documentation and `CITATION.cff` do not credit `gentine/cesm-jax`. Decision
+182 planned to start the snow hydrology, covered fraction and grain growth from the port's
+functions; in the event the snowpack was translated from CTSM 5.4's Fortran and tested
+against it (Phase 14), and the port was read while planning and compared with in probes
+(not committed), so nothing of it was used in the model.
+Reason: credit for code that is not in the model would misstate where the code comes from.
+Source: maintainer, 2026-12-19 ("we did not use anything from that model").
 
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no

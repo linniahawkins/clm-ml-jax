@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 249.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 250.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -113,8 +113,8 @@ Guidance for Claude (and other contributors) working in this repository.
   water, heat solved with the soil, SNICAR-AD (clean snow), grain growth, covered fraction,
   burial, Meier's roughness; each routine equal to CTSM 5.4's Fortran (golden tests
   `tests/fortran_validation/test_golden_snow_*.py`); one ground surface (no `use_subgrid_fluxes`). Tower runs with it read
-  `TLAI`/`TSAI` from the CLM history (`store` otherwise). Where CLM5.0 and 5.4 agree,
-  functions of a colleague's JAX port (`gentine/cesm-jax`, permission given) were adapted.
+  `TLAI`/`TSAI` from the CLM history (`store` otherwise). A colleague's JAX port
+  (`gentine/cesm-jax`) was read while planning; no code of it is in the model (decision 249).
   Cost 1.05x. Coupled runs (decision 200): US-UMB with CRUJRA (decision 198; experiment
   folders in `/glade/work/linnia/phase14_us_umb/`), US-MMS (`/glade/work/linnia/phase14_us_mms/`),
   the 1° globe January-April. Under a leafless canopy the snow lasts 1-3 weeks longer than
