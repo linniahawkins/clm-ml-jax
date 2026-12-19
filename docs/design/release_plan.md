@@ -276,6 +276,18 @@ is a separate decision.
   (`derivative_inventory_summary.md`, `snow_table_rule_diagnosis.md`).
 
 ### 17.6 Documentation
+**Status 2026-12-19: done** (O115, O50 closed). README and front page: the soil, snow and
+bare-ground options, CLM's citation, `gentine/cesm-jax`; `how_the_model_works.md`: section 1,
+the skeleton (bare step, `ground_column`), the state table, sections 5 and 7 (bare ground,
+Fortran's checks now run, O90, O91, O54, O103); `examples.md`: predicted soil water
+(`chats7_1day_soil`); `CONTRIBUTING.md`: the two harnesses, the tiers with the gradient tier;
+`numerics_and_regression.md` section 7 (soil, snow, bare ground); `CITATION.cff`: CLM5
+(Lawrence et al. 2019), CTSM 5.4, `gentine/cesm-jax`; `CHANGELOG.md` and its page; the page
+`docs/checks.md` ("What the model contains and how it was checked": no "1.0" in its title,
+decision 248). The API reference (O49) not done. The site builds without warnings
+(alabaster: furo is not in the Derecho environment). Not done: a snow example (it needs a
+compset for US-UMB, new code: proposed to the maintainer).
+
 Found 2026-12-17:
 - `README.md` and `docs/index.md` do not mention predicted soil water, frozen soil, snow
   or bare ground;
@@ -296,6 +308,10 @@ comparisons of Phases 10-16, and that no observations were used); the API refere
 only if the maintainer wants it; the docs build with warnings as errors.
 
 ### 17.7 Closing and the release
+**Revised 2026-12-19 (decision 248):** Phase 17 closes without a release: the tests below, CI
+and the documentation build, but no version change, tag or release notes (O52, a later
+phase); the CHANGELOG lists the work under "Unreleased".
+
 All of `tests/regression`, the slow tests, the Fortran comparisons (CLM-ml v2 and the CTSM
 harness), the CPU and GPU gradient tiers, the timing test, the documentation build; CI
 green; version 1.0.0 in `pyproject.toml` and `CITATION.cff`; CHANGELOG; tag and GitHub

@@ -45,7 +45,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O1 | ~~Soil texture class looked up one class too far~~ (closed: decision 92) | science issue (bug) | closed | M |
 | O2 | ~~Missing `organic_matter` gives a negative organic fraction~~ (closed: decision 93, organic matter required) | science issue (bug) | closed | M |
 | O3 | ~~Soil ice read one level too deep in `SoilResistance`~~ (closed: decision 95) | science issue (bug, latent) | closed | M |
-| O4 | Fortran's checks of the implicit flux-profile solution not run | science issue | after 8 (maintainer 2026-11-01) | M |
+| O4 | ~~Fortran's checks of the implicit flux-profile solution not run~~ (closed 2026-12-18, decision 237) | science issue | closed | M |
 | O5 | ~~Solver stopping rules differ from Fortran (Obukhov, gs, ci)~~ (closed 2026-12-17: decision 233, kept and tested within the Fortran's tolerance) | science issue (fidelity) | closed | M |
 | O6 | Latent heat outputs of transpiration and canopy evaporation use the last sub-step's latent heat (deferred, maintainer 2026-11-01) | science issue | after 8 | M |
 | O7 | LAI and SAI gradients have a kink at the minimum plant area | science issue | after 8 | M |
@@ -143,10 +143,10 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O47 | ~~Examples: gradient calibration, ensemble, multi-tower (tower and global scripts in 8b)~~ (closed 2026-11-24: examples: tower, sensitivity, global; no calibration example; decision 129) | documentation | 9 | M (calibration target) |
 | O48 | ~~Page for Fortran CLM-ml users (namelist and option codes to YAML)~~ (closed 2026-11-24: a `clm-ml convert` section in getting started; decision 129) | documentation | 9 | I |
 | O49 | API reference from docstrings (not in Phase 9: decision 129) | documentation | 9 | I |
-| O50 | CONTRIBUTING: "add a process variant", testing tiers, regression policy (not in Phase 9: decision 129) | documentation | 9 | I |
+| O50 | ~~CONTRIBUTING: "add a process variant", testing tiers, regression policy~~ (closed 2026-12-19: tiers, the two Fortran harnesses, the gradient tier) | documentation | closed | I |
 | O51 | ~~Output caveats for users (`soil_water_stress` = 1 with WUE; NaN above the top layer; `stem_area_added`)~~ (closed 2026-11-24: known limitations and output caveats in how_the_model_works.md; decision 129) | documentation | 9 | I |
-| O52 | Release 1.0.0: version, CHANGELOG, CITATION.cff, tag (not in Phase 9: decision 129) | documentation | 9 | M |
-| O115 | Documentation behind the model: README and front page without soil water, snow or bare ground; "No bare ground" still listed; gradient rules of the phase change and snow tables missing; no soil or snow example; CONTRIBUTING; citation of CTSM and acknowledgement of `gentine/cesm-jax`; CHANGELOG | documentation | Phase 17 | I |
+| O52 | Release 1.0.0: version, tag, release notes (CHANGELOG and CITATION.cff done 2026-12-19; the release postponed by decision 248) | documentation | a later phase | M |
+| O115 | ~~Documentation behind the model: README and front page without soil water, snow or bare ground; "No bare ground" still listed; gradient rules of the phase change and snow tables missing; no soil or snow example; CONTRIBUTING; citation of CTSM and acknowledgement of `gentine/cesm-jax`; CHANGELOG~~ (closed 2026-12-19, release plan 17.6) | documentation | closed | I |
 | **6. Deferred to after Phase 8** |||||
 | O53 | Round-off amplification in real 1° patches (issue 10) | science issue | after 8 | M |
 | O54 | Sparse and buried vegetated canopies as bare ground (issue 13; PFT 0 in Phase 15) | deferred feature | after 8 | M |
@@ -1693,6 +1693,8 @@ Plus a pass over docstrings still worded in legacy terms. Depends on O21. **Sour
 Phase 8.
 
 ### O50. CONTRIBUTING
+- **Closed 2026-12-19** (release plan 17.6): the testing tiers with the gradient tier, the
+  two Fortran harnesses and how golden data are made.
 "Add a process variant" replaces "mirror the Fortran module"; testing tiers; regression
 policy (bit for bit, noise twin). **Source:** plan Phase 8.
 
@@ -1704,8 +1706,13 @@ gotchas; G20.
 
 ### O52. Release 1.0.0
 Version, CHANGELOG, `CITATION.cff` (O23), tag (O24). **Source:** plan Phase 8.
+- **2026-12-19:** `CHANGELOG.md` (work since 0.1.0 under "Unreleased") and `CITATION.cff`
+  (CLM, CTSM 5.4, `gentine/cesm-jax`) written in Phase 17; the version, tag and release notes
+  are for a later phase (decision 248).
 
 ### O115. Documentation behind the model
+- **Closed 2026-12-19** (release plan 17.6): each point below corrected; new pages
+  `docs/checks.md` (what the model contains and how it was checked) and `CHANGELOG.md`.
 Found 2026-12-17: `README.md` and `docs/index.md` do not mention predicted soil water, frozen
 soil, snow or bare ground; `how_the_model_works.md` section 7 still says "No bare ground",
 section 6 lacks the phase-change and snow-table derivative rules; `docs/examples.md` has no

@@ -2357,7 +2357,7 @@ Reason: a global compset should run the globe; `global` is the plainer word (mai
 Source: maintainer, 2026-11-04.
 
 **225. Release 1.0.0 with predicted soil water, after a check of the software's accuracy**
-2026-12-17 · Phase 17 · maintainer · in force (revises 98 and 103: 1.0.0 at the end of Phase 17) · Departure from Fortran: n/a
+2026-12-17 · Phase 17 · maintainer · in force, the release itself postponed by 248 (revises 98 and 103: 1.0.0 at the end of Phase 17) · Departure from Fortran: n/a
 Version 1.0.0 contains predicted soil water, frozen soil, CLM's snowpack and bare ground. It is
 tagged when the software is shown to be accurate: every translated routine equal to its
 Fortran, whole runs equal to CLM-ml v2's Fortran, derivatives equal to finite differences where
@@ -2651,6 +2651,15 @@ Reason: a calibration of the snow parameters alone, with the canopy and soil par
 fixed, would not show how the processes trade off against each other in a real calibration.
 Source: maintainer, 2026-12-19 ("save it for another phase where we do this for all
 processes and parameters simultaneously").
+
+**248. Phase 17 closes without a release**
+2026-12-19 · Phase 17 · maintainer · in force (revises 225) · Departure from Fortran: n/a
+Phase 17 ends with its documentation (step 17.6) and the end-of-phase tests; it does not
+release 1.0.0. The version stays 0.1.0, no tag and no GitHub release; the CHANGELOG lists the
+work since 0.1.0 under "Unreleased". The release (version, tag, release notes; O52) is for a
+later phase. The accuracy checks of decision 225 done in this phase stand.
+Reason: the maintainer's decision ("not ready for release").
+Source: maintainer, 2026-12-19.
 
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no

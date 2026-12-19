@@ -305,9 +305,54 @@ run in three tiers (times with the cache warm):
 |---|---|---|
 | After each edit | `tests/clm_ml` and `tests/fortran_validation -m "not slow"`, plus the test being written | ~10 s |
 | Before each commit | the bit-for-bit and noise-twin tests (`test_end_to_end_regression.py`, `test_clm_ml_equivalence.py`; one shared run), plus the changed feature's own end-to-end test | ~1 min (with tier 1: 41 s) |
-| At the end of a phase, before merging to `main` | all of `tests/regression -m regression` (~8 min), and the slow tests: `test_differentiability.py` and `test_model_api.py` (~20 min, gradient compilation), `test_fortran_python_comparison.py` | ~30 min |
+| At the end of a phase, before merging to `main` | all of `tests/regression -m regression`, the slow tests (`test_fortran_python_comparison.py` among them), the CPU gradient tier (`tests/gradient_tier.py`) and the GPU gradient tier (`jobs/grad_gpu.pbs`) | a few hours, on batch nodes |
 
 The feature tests (restarts, ensembles, output streams, coarse forcing, land-data files,
 parameters from YAML, per-routine process IO) check behaviour that a change elsewhere rarely
 touches; a change that does touch it runs that test before committing. New end-to-end tests
 simulate as little as they need (usually one day) with as few separate runs as possible.
+
+---
+
+## 7. Soil water, frozen soil, the snowpack and bare ground
+
+These are CTSM 5.4's code, translated; they are options (`soil.water: predicted`,
+`soil.freeze_thaw`, `snow.pack: layers`) or a kind of patch (bare ground, PFT 0). The
+committed reference (CHATS in May, prescribed soil water, no bare patch) runs none of them,
+so the bit-for-bit and noise-twin tests of §6 guard only that they leave the default model
+unchanged. They are tested in three other ways.
+
+**Routine by routine against CTSM's Fortran.** Each routine is called by a driver in CTSM's
+own unit-test framework on inputs that sweep its cases, and the JAX function must give the
+same outputs to 1e-9 (`tests/fortran_validation/ctsm_harness/`). Sequences of up to 240
+steps chain the routines in CLM's order with the state carried from step to step, compared
+two ways: *one step ahead* (each step starts from the Fortran's state: 1e-9, and the same
+number of snow layers at every step) and *free running* (the state carried by JAX: the same
+layers, outputs within 1e-7; for freezing soil within a tenth of what a twin started 1e-12
+away shows, §6).
+
+**End to end.** `tests/regression/test_predicted_soil_water.py` runs CHATS with rain and
+two 1° gridcells; CHATS in May has no snow or freezing, so `test_frozen_soil.py`,
+`test_snowpack.py` and `test_bare_ground.py` also run it 18 K colder with snowfall (a cold
+CHATS, not a site: it tests the code), and `test_excess_ice_step.py` gives a CHATS column ice
+lenses. Water and energy are conserved at every step (the run checks them), a run resumed
+from a restart equals the uninterrupted run bit for bit, and with the option on but nothing
+to do (no snow, no freezing) the run equals the run without it, to the round-off
+sensitivity (the two are different compiled programs).
+
+**What is discrete.** The forward values follow CLM, discrete choices included, and so have
+switches no derivative sees:
+- *Richards sub-steps.* CLM's adaptive sub-steps (halved when the error is too large,
+  doubled after an accepted one) are kept, with a bound on the trial sub-steps of a model
+  step (`processes.soil_water.max_richards_trials`: 64 at 30 minutes) so the loop has a
+  fixed length; the number taken is an output (`soil_water_substeps`).
+- *Snow layers* start at 1 cm and are combined and divided at CLM's thicknesses; the number
+  of layers is a whole number held as a float in the state.
+- *Phase change* overshoots where a level freezes to its supercooled water (§6, O94).
+- *Bare ground's* Monin-Obukhov iteration is CLM's: three fixed iterations, as in CTSM, not
+  a deviation (unlike the canopy's Obukhov solver, §4.1); one flux solve per model step.
+
+The derivative rules for these (phase change, soil overflow, snow tables) and where a
+derivative misleads a calibration are in `docs/how_the_model_works.md` sections 6a and 6b;
+the derivative tests are the gradient tier (`tests/test_gradient_accuracy_{soil_water,
+frozen_soil,snow,snow_step,snow_us_umb,bare}.py`).

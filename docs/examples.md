@@ -71,6 +71,35 @@ differentiate it.
 The same pattern gives the derivative of any output with respect to any parameter, the
 forcing or the initial state (`clm_ml.model.Model`).
 
+## Predicted soil water: `chats7_1day_soil`
+
+CLM-ml v2 reads the soil water from a CLM history file. With `model.yaml`
+`soil.water: predicted` the model moves it instead, with CLM's soil hydrology (CTSM 5.4):
+infiltration and runoff, the Richards equation, the water table and drainage, CLM's roots,
+and soil water that freezes and thaws. The ready-made folder `configs/chats7_1day_soil` is
+the CHATS day with it:
+
+```bash
+clm-ml run configs/chats7_1day_soil
+clm-ml run configs/chats7_1day_soil --set 'run.time.length=31 days'   # all of May 2007
+```
+
+```python
+import xarray as xr
+
+ds = xr.open_dataset("configs/chats7_1day_soil/output/CHATS7_halfhourly_2007-05-01_patch.nc")
+ds.soil_water_content.isel(patch=0, time=-1)       # m3 m-3, one value per soil level
+ds.water_table_depth.isel(patch=0).plot()          # m
+```
+
+It is a demonstration of the code: the orchard is irrigated, which the model does not
+have. Snow on the ground is kept as a store of water there (`snow.pack: store`), because
+CLM's snowpack needs the total leaf and stem area (`TLAI`, `TSAI`) in the CLM history, which
+this history lacks; a tower with snow needs them (see [Your own tower](your_own_tower.md),
+which also lists the two soil inputs a tower adds). A whole grid with predicted soil water,
+frozen soil, the snowpack and bare ground: `configs/grid_1deg_2000_soil` (input files on
+NCAR's Glade storage).
+
 ## A global run: `run_global.py` and `plot_global_diag.py`
 
 `run_global.py` sets up a case on the 1° CLM grid (CRUJRA forcing, CLM6 parameters, CTSM 5.4

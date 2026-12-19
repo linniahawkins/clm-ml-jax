@@ -10,6 +10,13 @@ results as the Fortran model ([gbonan/CLM-ml_v2.CHATS](https://github.com/gbonan
 and adds GPU execution, gradients for calibration and sensitivity analysis, and runs from one
 flux tower up to the whole globe.
 
+Beyond CLM-ml v2, which prescribes the soil water, the ground can be CLM's (CTSM 5.4),
+translated routine by routine and checked against CLM's Fortran: **predicted soil water**
+(CLM's soil hydrology and roots), **soil water that freezes and thaws**, **CLM's snowpack**
+(up to 12 layers, SNICAR-AD albedo) and **bare ground** (CLM's bare-soil patch). They are
+options (`model.yaml` `soil.water: predicted`; the default `prescribed` is CLM-ml v2). The
+new physics was checked against CLM's code and CLM's runs, not yet against observations.
+
 **Documentation:** <https://linniahawkins.github.io/clm-ml-jax/> (getting started, your own
 tower, examples, how the model works, every setting).
 
@@ -124,8 +131,10 @@ clm-ml run chats7 --set params.broadleaf_deciduous_temperate_tree.vcmax25=100
 
 ## Tests
 
-The JAX model is checked against the Fortran model routine by routine (160+ tests) and end to
-end (CHATS7, May 2007). Every change must also pass a regression test against a recorded reference run:
+The JAX model is checked against Fortran routine by routine (980 golden cases: CLM-ml v2's
+canopy routines and CTSM 5.4's soil, snow and bare-ground routines) and end to end (CHATS7,
+May 2007, against CLM-ml v2). Every change must also pass a regression test against a
+recorded reference run:
 
 ```bash
 pip install -e ".[dev]"
@@ -140,7 +149,8 @@ The development record (decisions, open issues): [`docs/design/`](docs/design/).
 
 ## Citation
 
-Please cite the software (`CITATION.cff`) and the model it translates:
+Please cite the software (`CITATION.cff`), the model it translates and, with predicted soil
+water, frozen soil, snow or bare ground, CLM:
 
 ```bibtex
 @software{clm_ml_jax,
@@ -159,6 +169,14 @@ Please cite the software (`CITATION.cff`) and the model it translates:
   Moving beyond the incorrect but useful paradigm: reevaluating big-leaf and multilayer plant
   canopies to model biosphere-atmosphere fluxes – a review, *Agricultural and Forest
   Meteorology*, 306, 108435, doi:10.1016/j.agrformet.2021.108435.
+- Lawrence, D. M., Fisher, R. A., Koven, C. D., et al. (2019), The Community Land Model
+  version 5: Description of new features, benchmarking, and impact of forcing uncertainty,
+  *Journal of Advances in Modeling Earth Systems*, 11, 4245-4287, doi:10.1029/2018MS001583.
+  The soil, snow and bare-ground code translates CTSM 5.4 (`ctsm5.4.004`,
+  [github.com/ESCOMP/CTSM](https://github.com/ESCOMP/CTSM)).
+
+Some snowpack functions were adapted, with permission, from
+[gentine/cesm-jax](https://github.com/gentine/cesm-jax), a JAX port of CESM code.
 
 ---
 

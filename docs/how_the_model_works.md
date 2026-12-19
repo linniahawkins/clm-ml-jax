@@ -26,8 +26,13 @@ hydraulics (Medlyn and Ball–Berry are alternatives), an implicit flux–profil
 interception and soil heat diffusion.
 
 The model runs **offline**: meteorology (tower or gridded), leaf and stem area and soil
-water are prescribed. As an option the soil water is predicted instead, with CLM's soil
-hydrology (section 5b). Each 30-minute model step is split into six 5-minute sub-steps advanced
+water are prescribed. As options, the ground below the canopy is CLM's (CTSM 5.4, section
+5b): the soil water is predicted with CLM's soil hydrology and roots
+(`soil.water: predicted`), it freezes and thaws (`soil.freeze_thaw`) and snow on the ground
+forms CLM's snowpack (`snow.pack: layers`); with predicted soil water the last two are on by
+default. A patch without vegetation (PFT 0: `pft: not_vegetated` at a tower, always present
+in grid runs) is CLM's bare ground (`bare_step.py`: CLM's surface-layer fluxes, no canopy
+layers). Each 30-minute model step is split into six 5-minute sub-steps advanced
 with 4th-order Runge–Kutta. Patches do not exchange anything with each other, so the same
 code runs one tower or the whole globe; gridcell output is the area-weighted sum of its
 patches.
@@ -139,8 +144,14 @@ COMPILED       ├─ run_chunk = jit(scan over the chunk's steps)    driver.mak
 COMPILED       │   for each model step (30 min):
 COMPILED       │   ├─ meteorology gathered from gridcells to patches
 COMPILED       │   ├─ vmap over patches (each C3/C4/bare group):  driver.patch_step
-COMPILED       │   │   step(state, inputs, constants, params, tables)   step.step
+COMPILED       │   │   bare-ground patches: bare_step.step (the step's snowfall, CLM's
+COMPILED       │   │   bare-ground fluxes, then the same soil and snow code as below)
+COMPILED       │   │   vegetated patches: step(state, inputs, constants, params, tables)
+COMPILED       │   │                                                  step.step
 COMPILED       │   │   ├─ acclimation temperature: 10-day running mean
+COMPILED       │   │   ├─ column_start (ground_column.py): with the snowpack, the
+COMPILED       │   │   │  step's new snow, the covered fraction, the canopy buried
+COMPILED       │   │   │  by the snow, the snow's albedo (SNICAR-AD)
 COMPILED       │   │   ├─ soil water from the prescribed record; soil albedo,
 COMPILED       │   │   │  evaporative resistance, thermal and hydraulic properties
 COMPILED       │   │   ├─ canopy forcing, solar zenith angle, plant area per layer
@@ -159,10 +170,14 @@ COMPILED       │   │   │   │   -> Runge-Kutta update of the canopy state
 COMPILED       │   │   │   └─ fluxes added to the step's sums
 COMPILED       │   │   ├─ averages over the sub-steps, canopy totals, energy checks
 COMPILED       │   │   ├─ sunlit/shaded leaves merged to the layer mean
-COMPILED       │   │   ├─ soil temperature (heat diffusion); with soil.freeze_thaw the
-COMPILED       │   │   │  freezing and thawing of soil water and the melt of snow
-COMPILED       │   │   └─ with predicted soil water: runoff, infiltration, the Richards
-COMPILED       │   │      equation, water table, drainage      processes/hydrology
+COMPILED       │   │   └─ column_end (ground_column.py):
+COMPILED       │   │      ├─ soil (and snow layers') temperature (heat diffusion); with
+COMPILED       │   │      │  soil.freeze_thaw the freezing and thawing of soil water and
+COMPILED       │   │      │  snow; the ground's fluxes corrected as CLM corrects them
+COMPILED       │   │      ├─ the snowpack: water through the layers, compaction,
+COMPILED       │   │      │  layers combined and divided, grain growth
+COMPILED       │   │      └─ with predicted soil water: runoff, infiltration, the
+COMPILED       │   │         Richards equation, water tables, drainage  processes/hydrology
 COMPILED       │   │   -> new State + Diagnostics
 COMPILED       │   ├─ every output stream accumulated into its record
 COMPILED       │   │  (memory grows with output records, not with steps)
@@ -183,6 +198,16 @@ What is carried from one step to the next (`state.State`, the restart file's con
 | `canopy.acclimation_temperature`, `canopy.acclimation_steps` | one value | K, steps |
 | `soil.temperature` | 25 soil levels | K |
 | `soil.liquid_water`, `soil.surface_water`, `soil.water_table_depth` | 20 soil levels, one value, one value | kg m⁻², mm, m |
+| `soil.ice`, `soil.excess_ice` | 20 soil levels | kg m⁻² |
+| `soil.snow` (snow lying on the ground with `snow.pack: store`) | one value | kg m⁻² |
+| `soil.frost_table_depth`, `soil.perched_water_table_depth` | one value each | m |
+| `snow.n_layers`, `snow.depth`, `snow.covered_fraction` | one value each | -, m, - |
+| `snow.thickness`, `snow.ice`, `snow.liquid_water`, `snow.temperature`, `snow.grain_radius` | 12 snow layers | m, kg m⁻², kg m⁻², K, µm |
+| `snow.integrated_snowfall`, `snow.melt_since_snowfall`, `snow.drainage` | one value each | m, m, mm s⁻¹ |
+
+The soil water fields stay at their prescribed values without `soil.water: predicted`, the
+ice at zero without `soil.freeze_thaw`, and the snow layers empty without
+`snow.pack: layers`.
 
 Everything else a step computes is in `state.Diagnostics` (about 95 fields with the
 CLM-ml names), which the output variables (`outputs.VARIABLES`, 78 named variables) are
@@ -227,10 +252,13 @@ take gradients with respect to.
 ## 5. How the JAX version differs from Fortran
 
 The JAX model computes what CLM-ml v2 computes. The Fortran results are reproduced routine
-by routine (160+ tests at a relative tolerance of 1e-9) and end to end: CHATS7, May 2007,
-with every output column within 2.5 % of Fortran and correlation r ≥ 0.9999 (largest
-relative difference 0.07 %, `tests/test_fortran_python_comparison.py`).
-What differs is mostly how the code is written. The few science departures are listed in 5b.
+by routine (golden data recorded from CLM-ml v2's own Fortran, relative tolerance 1e-9) and
+end to end: CHATS7, May 2007, every output column within 2.5 % of Fortran; every column but
+one correlates at r ≥ 0.9999 (the top layer's leaf water potential: 0.99985, open item O91).
+The soil, snow and bare-ground options are checked the same way against CTSM 5.4's Fortran
+(a harness on CTSM's unit-test framework). [What the model contains and how it was
+checked](checks.md) lists every test. What differs from CLM-ml v2 is mostly how the code is
+written. The science departures are listed in 5b.
 
 ### 5a. How the code is written
 
@@ -244,7 +272,7 @@ What differs is mostly how the code is written. The few science departures are l
 | 1-based indexing (layers `1..ncan`, bands `1..2`, leaves `isun=1, isha=2`) | 0-based everywhere (layer 0 at the ground; band 0 visible, 1 near-infrared; leaf 0 sunlit, 1 shaded) | Python convention; only the legacy `.out` writer rebuilds the 1-based layout |
 | Namelist (`nl.*`) with integer option codes | Four YAML files with named choices (`stomatal_conductance: wue`); `clm-ml convert` translates a namelist | Readable, complete and checked: a typo is an error, not a silent default |
 | `.out` text files, every step | Output streams: chosen variables, frequency (step to yearly), statistic (mean, instantaneous, min, max), patch or gridcell level (a grid run's gridcell files on the latitude-longitude grid), one netCDF file per run, year or month; `output.legacy_ascii` still writes the `.out` files for one patch | Configurable output whose memory does not grow with run length |
-| Conservation checks stop the run at the failing step (`endrun`) | The step records each check's largest error; the host tests them after each chunk and stops, or leaves the failing patch out (`on_patch_error`) | A host call inside compiled code pauses the device every step and prevents caching. Fortran's 15 checks of the implicit flux-profile solution are not run |
+| Conservation checks stop the run at the failing step (`endrun`) | The step records each check's largest error; the host tests them after each chunk and stops, or leaves the failing patch out (`on_patch_error`) | A host call inside compiled code pauses the device every step and prevents caching. Fortran's 15 checks of the implicit flux-profile solution are recorded as two checks |
 | Forcing read record by record from whole-run arrays | Forcing streams read a chunk at a time (with one record either side for the time interpolation), on a background thread | Global, multi-decade runs need memory independent of run length |
 | One tower per executable | Any number of towers or a grid in one run; patches grouped by C3/C4 pathway; split over several GPUs with `jax.shard_map` | Spatial scale from one tower to global |
 | Double precision | float64 | Same precision as Fortran |
@@ -533,18 +561,31 @@ What the model does not do, or does differently from what a user might expect:
   without the insulation of a snowpack, soil under lasting snow is colder in winter than
   CLM's). Under a leafless forest the snowpack lasts longer than CLM's: the heat it takes
   from warm air is CLM-ml v2's weak exchange with the ground (decision 201). Tower forcing has no snowfall unless `forcing.meteorology.snowfall` is set.
-- **No bare ground:** every patch has a canopy; a patch with almost no leaves is a sparse
-  canopy, not bare soil.
-- **Solvers** run a fixed number of iterations instead of Fortran's tolerances, and Fortran's
-  checks of the implicit flux-profile solution are not run; results agree with Fortran within
-  the validation tolerance.
+- **Sparse and buried canopies:** a vegetated patch with almost no leaves or stems, or
+  buried by snow, keeps a minimum plant area and stays a canopy; CLM switches such a patch
+  to bare ground step by step (open item O54). Only PFT 0 is bare ground.
+- **Grid runs start without snow:** a CLM restart's snowpack is not read (open item O103).
+- **Not CLM's ground everywhere:** no snow on the canopy beyond CLM-ml's interception store
+  (O99), no aerosols in snow (O100), no freezing pond, no irrigation, no lateral exchange
+  between soil columns.
+- **A run continued from a restart** differs from the uninterrupted run in the step at the
+  break: the last step of a run repeats its own forcing, as in CLM-ml v2 (open item O90).
+- **Solvers** run a fixed number of iterations instead of Fortran's tolerances; results
+  agree with Fortran within the validation tolerance.
+- **Agreement with CLM-ml v2 end to end:** over May 2007 at CHATS one output column, the top
+  layer's leaf water potential, correlates with the Fortran's at 0.99985, below the 0.9999
+  required (up to 0.17 MPa on a few dry afternoons; open item O91, not diagnosed); every
+  other column agrees, and the 24 canopy routines tested one by one equal their Fortran on
+  the same input.
 - **Transpiration and canopy-evaporation latent heat** outputs use the last sub-step's latent
   heat of vaporization; on steps where the air crosses 0 °C they are slightly off.
 - **Not differentiable:** the nitrogen-profile coefficient (`nitrogen_profile`, a model.yaml
   setting) and the PFT parameters used only at setup (root profile, C3/C4 pathway, default
   canopy heights and leaf/stem profiles) give zero gradient through `Model`.
-- **Gradients** over many days of water-stressed weather use derivative rules that are not
-  the exact derivative of the forward values (section 6).
+- **Gradients** over many days of water-stressed weather, freezing soil, perched water and
+  snow use derivative rules that are not the exact derivative of the forward values, and
+  some responses (melt-out, a thin new snow) come from switches no derivative sees
+  (section 6).
 - **Grid runs:** orbital parameters are those of the start year; real 1° patches amplify
   round-off (a 1e-15 change in leaf area can move latent heat by several W m⁻² in some
   patches after sunrise); a patch that fails a check still counts in its chunk's gridcell
@@ -560,6 +601,7 @@ The open issues are tracked in
 
 ## 8. Where to read more
 
+- [What the model contains and how it was checked](checks.md): every part and its tests.
 - `README.md`: install and run CHATS7.
 - `examples/run_tower.py`, `examples/run_global.py`: a tower run and a global run from Python.
 - `configs/README.md`: the ready-made experiment folders.

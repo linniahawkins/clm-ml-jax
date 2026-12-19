@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it as below, and the CLM-ml v2 model it translates (preferred-citation and references)."
+message: "If you use this software, please cite it as below, the CLM-ml v2 model it translates and, with predicted soil water, frozen soil, snow or bare ground, CLM (references)."
 title: "CLM-ML-JAX: the CLM-ml v2 multilayer canopy model in JAX"
 authors:
   - family-names: Hawkins
@@ -42,3 +42,31 @@ references:
     start: 108435
     year: 2021
     doi: "10.1016/j.agrformet.2021.108435"
+  - type: article
+    title: "The Community Land Model Version 5: Description of new features, benchmarking, and impact of forcing uncertainty"
+    authors:
+      - family-names: Lawrence
+        given-names: David M.
+      - family-names: Fisher
+        given-names: Rosie A.
+      - family-names: Koven
+        given-names: Charles D.
+      - name: "and others"
+    journal: "Journal of Advances in Modeling Earth Systems"
+    volume: 11
+    start: 4245
+    end: 4287
+    year: 2019
+    doi: "10.1029/2018MS001583"
+  - type: software
+    title: "CTSM (Community Terrestrial Systems Model), ctsm5.4.004"
+    notes: "The soil hydrology, frozen soil, snowpack and bare-ground code is translated from it."
+    authors:
+      - name: "CTSM developers"
+    repository-code: "https://github.com/ESCOMP/CTSM"
+  - type: software
+    title: "cesm-jax"
+    notes: "Some snowpack functions were adapted from it, with permission."
+    authors:
+      - name: "gentine"
+    repository-code: "https://github.com/gentine/cesm-jax"

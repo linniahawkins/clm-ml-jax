@@ -2,7 +2,8 @@
 
 This guide is for land-surface scientists and developers who want to add a process or a
 scheme, fix a bug, or improve the documentation. The model is a scientific tool: it must
-reproduce the Fortran CLM-ml v2 results, so changes are tested against them.
+reproduce the Fortran it translates (CLM-ml v2 for the canopy, CTSM 5.4 for the soil water,
+frozen soil, snowpack and bare ground), so changes are tested against it.
 
 ## Development setup
 
@@ -22,6 +23,8 @@ python -m pytest tests/clm_ml tests/fortran_validation -m "not slow" -q
 src/clm_ml/
   processes/    the processes, pure functions on 0-based arrays   <- most contributions go here
   step.py       one time step of one patch (State + inputs + constants -> StepState)
+  bare_step.py  one time step of one bare-ground patch (PFT 0), same signature
+  ground_column.py  the soil and snow column before and after the step's surface fluxes
   state.py      State (prognostic), Diagnostics, PatchLayers
   setup/        every patch's constants and initial state (pure functions)
   driver.py     compiled chunks over all patches, output streams, checks, restarts
@@ -33,8 +36,11 @@ configs/        the compsets written out as experiment folders
 data/           CHATS7 forcing and the CLM-ml namelists (test and example data)
 tests/
   clm_ml/              unit tests (fast)
-  fortran_validation/  160+ routine tests against Fortran golden values (rtol 1e-9)
+  fortran_validation/  routine tests against Fortran golden values (rtol 1e-9), with the two
+                       harnesses that make them: clmml_harness/ (CLM-ml v2's canopy routines)
+                       and ctsm_harness/ (CTSM 5.4's soil, snow and bare-ground routines)
   regression/          end-to-end runs against committed references
+  test_gradient_accuracy*.py, test_differentiability.py   the gradient tier
 docs/design/    decisions.md (decision register), open_items.md, model_overview.md, numerics
 ```
 
@@ -78,8 +84,15 @@ End-to-end runs cost about a minute each, so test in tiers:
   (`python -m pytest tests/regression/test_end_to_end_regression.py
   tests/regression/test_clm_ml_equivalence.py -m regression -q`), plus the changed feature's own
   end-to-end test;
-- **before merging into `main`:** all of `tests/regression -m regression`, the gradient tier
-  (`python tests/gradient_tier.py`) and the slow tests.
+- **at the end of a piece of work, before merging into `main`:** all of
+  `tests/regression -m regression`, the slow tests (among them the comparison with CLM-ml
+  v2's Fortran over May 2007, `tests/test_fortran_python_comparison.py`), the CPU gradient
+  tier (`python tests/gradient_tier.py`, about an hour) and, for changes to compiled code,
+  the same tier on a GPU (`jobs/grad_gpu.pbs` on Derecho).
+
+A new derivative is checked against central finite differences, with the tolerance fixed
+before running. The time of a run or a gradient is measured from the third call
+(`timing/`).
 
 A refactor that should not change the arithmetic must pass **bit for bit**. Every change must
 pass the **noise-twin** test (within the model's own round-off sensitivity, twins perturbed by
@@ -88,8 +101,21 @@ pass the **noise-twin** test (within the model's own round-off sensitivity, twin
 recorded in `docs/design/decisions.md`. Never edit the Fortran golden JSON files to make a test
 pass.
 
-Fortran validation tests: capture golden I/O from the Fortran build, add the JSON file to
-`tests/fortran_validation/golden_IO/` and a case in `tests/fortran_validation/test_golden_jax.py`.
+**Fortran golden tests.** A translated routine is tested against its Fortran on recorded
+inputs and outputs (relative tolerance 1e-9). The golden files are made by running the
+Fortran itself, never written by hand:
+
+- CLM-ml v2's canopy routines: `tests/fortran_validation/clmml_harness/` builds CLM-ml v2
+  with a capture module and records each routine's state before and after its call on
+  chosen steps of CHATS (its `README.md`); the test is `test_golden_clmml.py`.
+- CTSM 5.4's routines: `tests/fortran_validation/ctsm_harness/` adds drivers to CTSM's own
+  unit-test framework (pFUnit) that call one routine on inputs sweeping its cases (its
+  `README.md`); the tests are `test_golden_jax.py` and the `test_golden_*` files of each
+  process (soil water, frozen soil, snow, bare ground).
+
+Both harnesses run on Derecho and copy the Fortran checkout rather than change it. Every
+translated function names its Fortran in its docstring (`Fortran reference:
+Module.F90::Subroutine`).
 
 ## Code style
 
