@@ -174,9 +174,9 @@ ice and the lagged rules), or rough (a local slope unlike the trend over the ran
 3. *Switch census* for the cells that fail: how often each non-smooth point is crossed in
    the window (snow layers merging and dividing, the water table's level, the phase change's
    branches, frost and dew, the stability regime), to name the cause.
-4. *Twin calibrations:* synthetic observations from perturbed parameters, recovered with
+4. *Twin calibrations* (moved to a later phase, for every process at once: decision 247, O119): synthetic observations from perturbed parameters, recovered with
    gradients (as `chats_demos` step 7), for the soil and snow parameters.
-5. *Adjustments,* each a science choice of the maintainer, forward values unchanged: a
+5. *Adjustments* (moved with step 4, decision 247), each a science choice of the maintainer, forward values unchanged: a
    derivative-only rule (as the phase change, water stress, Obukhov length); leaving a
    numerical parameter out of gradient calibration; calibrating another form of the
    parameter (its logarithm, a scale); shorter windows, or the state as uncertain at each
@@ -254,8 +254,9 @@ is a separate decision.
 - *Item 6 done (decision 246).* The table for users: `how_the_model_works.md` 6a (the six
   derivative rules, their defaults, where the exact derivative fails, when to change them) and
   6b (where a derivative misleads a calibration, from the usefulness probes, with what to do).
-  Left in 17.5: item 5 (GPU gradient tier with the new tests), usefulness steps 4-5 (twin
-  calibrations; adjustments), the gradient tier's CPU run time.
+  Left in 17.5: item 5 (GPU gradient tier with the new tests), the gradient tier's CPU run
+  time. Usefulness steps 4-5 (twin calibrations; adjustments) moved to a later phase, for
+  every process at once (decision 247, O119).
 - *Next, in order.* (a) Done (above): re-classify US-UMB with decision 242: which melt-window cells are
   left, and whether they are all the melt-out switch (switch census, usefulness step 3).
   (b) Snow only in this phase (decision 243; soil and bare ground: next phase, O117): a
@@ -265,9 +266,8 @@ is a separate decision.
   mode against finite differences of several sizes, at more than one tower (the snow and
   bare reverse-mode tests now check only that the gradient is finite). (d) Routine tests
   still missing: snow layers merging, melt-out, a perched table, freezing and thawing.
-  (e) Item 5 (GPU gradient tier with the new tests) and item 6 (the table for users),
-  usefulness steps 4-5 (twin calibrations; adjustments, each the maintainer's choice), and
-  the gradient tier's CPU run time. Propose a concrete plan for (b)-(c) to the maintainer
+  (e) Item 5 (GPU gradient tier with the new tests) and item 6 (the table for users), and
+  the gradient tier's CPU run time (usefulness steps 4-5: a later phase, decision 247). Propose a concrete plan for (b)-(c) to the maintainer
   before starting.
 - *Probes and notes* (scratch, not in the repository):
   `/glade/derecho/scratch/linnia/phase17/usefulness/` (`snow_usefulness.py`, `classify.py`,

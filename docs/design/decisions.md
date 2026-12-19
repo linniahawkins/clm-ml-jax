@@ -2640,6 +2640,18 @@ scale) are new derivative designs; the limit matters only for large changes in l
 new snow, and users can check it against a secant.
 Source: maintainer, 2026-12-18 ("keep 242 and document it, then do item 6").
 
+**247. Twin calibrations move to a later phase, for every process at once**
+2026-12-19 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+Step 17.5's usefulness steps 4 (twin calibrations: synthetic observations from perturbed
+parameters, recovered with gradients) and 5 (adjustments chosen from their results) are not
+done in Phase 17. They are done in a later phase for all processes and parameters together
+(canopy, soil water, frozen soil, snow, bare ground; O119). Phase 17 keeps the snow's
+usefulness probes (steps 1-3) and the users' table (decisions 241-246).
+Reason: a calibration of the snow parameters alone, with the canopy and soil parameters
+fixed, would not show how the processes trade off against each other in a real calibration.
+Source: maintainer, 2026-12-19 ("save it for another phase where we do this for all
+processes and parameters simultaneously").
+
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no
 A run is one or many gridcells with no lateral exchange.

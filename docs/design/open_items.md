@@ -118,6 +118,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O114 | The derivatives of soil water, frozen soil, snow and bare ground are tested in narrow windows: 10-step windows at CHATS7 (and a cold CHATS7); multi-day reverse mode checked against finite differences for soil water only; snow and bare tests with the exact rules, not the defaults | robustness (gradients) | Phase 17 | M |
 | O116 | CLM-ml v2's canopy routines (photosynthesis, stomatal optimization, plant hydraulics, radiation, flux-profile solution, Obukhov length, conductances, interception, soil temperature) have no routine-level golden test: compared with the Fortran only end to end; the generator of the CLM-ml v2 golden JSON is not in the repository | robustness (testing) | Phase 17 (decision 230) | M |
 | O117 | The usefulness of the soil-water, frozen-soil and bare-ground derivatives for calibration is not studied (only correctness over 10 steps to 3 days, at CHATS7); soil temperature is not among the targets; the soil's hydraulic and thermal properties are not calibratable parameters | robustness (gradients) | next phase (decision 243) | M |
+| O119 | No twin calibration with gradients for soil water, frozen soil, snow or bare ground (only the canopy's at CHATS, branch `chats_demos`); to be done for every process and parameter at once | robustness (gradients) | a later phase (decision 247) | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1517,6 +1518,18 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   itself between rows, or tau on a log scale); (2) a switch of CLM's own path, to be
   documented (item 6); whether a single surface should cover the whole ground at a covered
   fraction of 0.29 is a science question (decisions 184, 194).
+
+### O119. Twin calibrations for every process at once
+- **Kind:** robustness (gradients) · **Target:** a later phase (decision 247) · **Decides:** M
+- **What:** whether a calibration with gradients recovers known parameters (synthetic
+  observations from a run with perturbed parameters, as the CHATS twin calibration on branch
+  `chats_demos`, step 7) is tested for the canopy at CHATS only. Release plan 17.5's
+  usefulness steps 4 (twin calibrations) and 5 (adjustments from their results) moved here.
+- **Next:** one design for the canopy, soil water, frozen soil, snow and bare-ground parameters
+  together: places and windows (the usefulness probes suggest US-UMB windows away from
+  melt-out for the snow), the observations a tower can give (latent and sensible heat,
+  albedo, snow depth, soil water), perturbations within and beyond the derivatives' local
+  range (about ±10 %), and the soil and bare-ground probes of O117 first.
 
 ### O34. `.gitignore` ignores `docs/`
 - **Closed 2026-11-01** (Phase 8a group C; see "Recently closed").
