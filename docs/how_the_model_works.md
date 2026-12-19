@@ -476,27 +476,44 @@ of sensitivities to a few parameters or forcing directions (`jax.jacfwd` stacks 
 forcing, the PFT parameters and the patch weights. Gradients through iterative solvers come
 from the implicit function theorem, so they never change the forward values.
 
-**Gradients over many days: two derivative rules.** Two quantities are taken from the start of
-each Runge-Kutta stage and the fluxes react strongly to them: the leaf water potential the
-water stress of the stomata reads, and the Obukhov length (solved from the canopy-top air).
-Near the stress threshold, and in stability transitions, the model alternates from stage to
-stage, and its exact derivative grows without bound over days (a true slope, but useless as
-a sensitivity). Two settings in `model.yaml` replace those two derivatives with bounded ones;
-the forward results are the same, bit for bit, either way:
+### 6a. Where the derivative is not the exact one
 
-| Setting (`numerics`) | Default | What it does | Cost |
-|---|---|---|---|
-| `water_stress_derivative` | `stabilized` | The derivative of the leaf water potential consistent with the transpiration it gives (`exact`: the exact derivative of the forward values) | none |
-| `obukhov_derivative` | `exact` | `stabilized`: where the stability loop overshoots, the derivative of the Obukhov length consistent with the air the stage gives | the gradient takes 1.7 times as long, with half as much memory again |
+A derivative is the slope of the model at one point. In a few places that slope is useless
+for a calibration: it grows without bound over days, or it is zero while the response to a
+realistic change is not. There the model uses a **derivative rule**: a bounded slope that
+follows the response, but is not the exact derivative of the forward values. Every rule is a
+setting in `model.yaml` `numerics` (gradients only: the forward results are the same, bit for
+bit, either way), except grain growth's, which is fixed:
 
-Set `obukhov_derivative: stabilized` for sensitivities over days where stability
-flips often (measured: the wet-season cerrado); a tower like CHATS7 does not need it. With
-these rules a gradient is the slope of a smoother model than the one that runs: 30-day mean
-sensitivities were within about 7 % (Great Plains, July) and 12 % (cerrado, January) of the
-response to a 1 % change of a parameter, where the exact derivative was off by factors of
-thousands; a finite difference at a single affected step disagrees by design. Check a new
-case against finite differences of time means. Tested for one parameter (`iota`) and latent
-heat, in two 1° boxes, one month each.
+| Setting (`numerics`) | Default | Where the exact derivative fails | What the default does | When to change it |
+|---|---|---|---|---|
+| `water_stress_derivative` | `stabilized` | The stomata read the leaf water potential at the start of each Runge-Kutta stage; near the stress threshold a leaf alternates between open and closed and the exact derivative grows without bound over days | The derivative of the potential consistent with the transpiration it gives: 30-day mean derivatives of stressed patches within about 6 % of a finite change | `exact` only to check the exact derivative over a few steps |
+| `obukhov_derivative` | `exact` | In stability transitions the Obukhov length overshoots from stage to stage; the exact derivative grows without bound over days (common in the wet-season cerrado, rare at a tower like CHATS7) | The exact derivative | `stabilized` for sensitivities over days where stability flips often: monthly means within about 12 % of a finite change; the gradient takes 1.7 times as long, with half as much memory again |
+| `phase_change_derivative` | `stabilized` | A soil level that freezes down to the water that can stay liquid overshoots (CLM's scheme); exact derivatives reach 1e21 while a clay freezes | The derivative of the state whose liquid water is the amount that can stay liquid after the change: fluxes averaged over days within about 15 % of a finite change; the soil's ice with respect to its retention curve and water can be several times too small (a level freezes in on-off pulses, whose number no derivative sees) | `exact` only for windows without freezing down to the supercooled water |
+| `soil_overflow_derivative` | `smoothed` | A brim-full level (water perched on frozen soil or excess ice) flips between overflowing and not; the forward values have many small kinks | The derivative of the limit with its corner rounded over 0.05 mm of water | `exact` only to check the exact derivative |
+| `snow_albedo_derivative` | `interpolated` | CLM reads SNICAR's optical table at the grain radius rounded to a micrometre: the exact derivative is zero | The table's slope between its neighbouring rows (the optical properties change little from row to row) | `exact` (zero) only to compare with finite differences of tiny steps |
+| (none: grain growth) | zero through the table | CLM reads the grain growth table at rounded temperature, temperature gradient and density; its time scale changes several hundredfold between neighbouring rows, so a slope between rows is tens of times off and of the wrong sign | No derivative through the table (the growth's other inputs keep theirs): at US-UMB the slopes then equal finite changes of 1 to 25 % over 28 days | See below: a change large enough to move layers to other rows is not seen |
+
+### 6b. Where a derivative misleads a calibration
+
+Some responses come from switches: a change of a parameter moves a discrete event (the day the
+snow is gone, a layer forming), and the slope at one point cannot see that. These were found
+by comparing slopes with secants over changes of 1, 10 and 25 % of each snow parameter, over
+windows of a day to a season (US-UMB, winter 2000-2001; an Arctic bare gridcell, 2000-2001):
+
+| Where | What the slope does | What to do |
+|---|---|---|
+| **Melt-out**: a window in which the snow disappears | The date the snow is gone moves with `b1_param`, `n_melt_coef`, `upplim_destruct_metamorph` and others (by up to two days for a 25 % change); window means then follow the date, which no slope sees: slopes several times too large or too small over 7 and 28 days | End snow windows before melt-out, or calibrate the melt-out date separately; before it the slopes are useful (at US-UMB, all 17 pairs that respond) |
+| **A thin new snow** (about 1 cm, partly covering the ground) | Each step the snow reaches 1 cm a first layer forms and is merged away within the step; in that step the canopy's ground surface is the layer and the fluxes change by 15-40 W m-2. A 1 % change of a compaction parameter moves which steps reach 1 cm: over a day the slope is near zero while the response is not | Do not calibrate on the first days of a snow season; over 28 days the slopes recover (Arctic onset: 7 useful pairs) |
+| **Grain growth table rows** (low-density new snow, large changes) | The derivative through grain growth's table is zero (above), so the albedo's response through the density moving layers to other rows is not seen: at the Arctic onset, the albedo's slope with respect to `upplim_destruct_metamorph` is a tenth of its response over 28 days (10 % moves a third of the layers to another row) | Check the albedo's slopes against a secant of 10 % in such windows; prefer fluxes and snow water as targets there |
+| **Snow layers dividing and merging** | Each event is a switch of the forward model; the slopes on each side are right (tested step by step) | Windows of several days average over the events; check against secants |
+| **A wet pack at 0 °C** | The ground's saturation vapour pressure switches from the water to the ice formula at 0 °C (CLM-ml v2 and CLM alike), a jump of 1.5e-4 of its value: no derivative with respect to the pack's temperature there | Use the pack's water or heat, not its temperature, as the quantity to change |
+| **Snow-covered fraction near full cover** | The exact derivative of Swenson and Lawrence's fraction grows without bound as the cover nears 1 and at melt-out (no rule yet) | Check against secants where the cover is close to full or the snow is nearly gone |
+| **Freezing soil with excess ice** (`soil.excess_ice`) | The forward model is piecewise with many small kinks; the exact derivative is the local slope, which changes all along a change of 1e-4 of the porosity | Use derivatives of means over days, checked against secants |
+
+With these rules a gradient is the slope of a smoother model than the one that runs: a
+finite difference at a single affected step disagrees by design. For a new case, compare the
+gradient with secants of the time means over a 1 % and a 10 % change before trusting it.
 
 ---
 

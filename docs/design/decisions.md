@@ -2626,6 +2626,20 @@ Source: maintainer, 2026-12-18 ("extract US-UMB forcing (don't do cold CHATS)");
 selection rule, implementation (to be reviewed). Probes:
 `/glade/derecho/scratch/linnia/phase17/probes/umb_extract/`.
 
+**246. Decision 242 kept at the Arctic snow onset; the derivatives' limits documented for users**
+2026-12-18 · Phase 17 · maintainer · in force · Departure from Fortran: no (derivatives only)
+Grain growth keeps no derivative through its table (decision 242), though at the Arctic snow
+onset it hides the albedo's response to `upplim_destruct_metamorph` (a tenth of it over 28
+days: a change of 10 % moves a third of the layers to another density row; O118). This, the
+other derivative rules and every known place where a derivative misleads a calibration
+(melt-out, a thin new snow at the first layer's 1 cm, the grain growth rows, layers dividing
+and merging, a wet pack at 0 C, the covered fraction near full cover, excess ice) are in a
+table for users: `how_the_model_works.md` sections 6a and 6b (release plan 17.5 item 6).
+Reason: the alternatives (interpolating the growth itself between rows, or tau on a log
+scale) are new derivative designs; the limit matters only for large changes in low-density
+new snow, and users can check it against a secant.
+Source: maintainer, 2026-12-18 ("keep 242 and document it, then do item 6").
+
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no
 A run is one or many gridcells with no lateral exchange.

@@ -1498,6 +1498,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   Arctic bare gridcell (freeze and thaw) and CHATS7, over windows of a day to a season.
 
 ### O118. Snow derivatives blind at the Arctic snow onset
+- **Part (1) closed 2026-12-18** (decision 246): decision 242 kept, the limit documented
+  (`how_the_model_works.md` 6b); part (2) documented there too, its science question open.
 - **Kind:** robustness (gradients) · **Target:** 1.0.0 (document) or a later rule · **Decides:** M
 - **What:** at the Arctic bare gridcell (80.6 N), from 8 September 2000 (a new, thin pack),
   two switches hide the response from the slopes (`release_plan.md` 17.5, probes
