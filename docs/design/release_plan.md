@@ -224,8 +224,13 @@ is a separate decision.
   US-UMB with decision 242 (`classes_242.txt`): the accumulation window has no wrong-sign,
   exploding or off pair left (28 days: 7 useful, 2 local, the rest insensitive); the melt
   window's classes are unchanged (so not the growth table). Switch census of the melt
-  window: `census.py` (results `census.out`, `census_melt.json`).
-- *Next, in order.* (a) Re-classify US-UMB with decision 242: which melt-window cells are
+  window (7 days, the 9 parameters with troubled pairs, changes of 1, 10 and 25 %;
+  `census.py`, `census.out`, `census_melt.json`): the snow is gone at step 319 of 336 in the
+  base run and between steps 227 and 325 in the changed runs (`b1_param` -25 % the
+  earliest). Over the steps before the earliest melt-out every pair that responds is useful
+  (17 useful, 55 insensitive, none wrong-sign, exploding, blind or off): the melt window's
+  troubled pairs are the melt-out switch, item (a) done.
+- *Next, in order.* (a) Done (above): re-classify US-UMB with decision 242: which melt-window cells are
   left, and whether they are all the melt-out switch (switch census, usefulness step 3).
   (b) Snow only in this phase (decision 243; soil and bare ground: next phase, O117): a
   season window and early winter at US-UMB (the parameters insensitive in February may
