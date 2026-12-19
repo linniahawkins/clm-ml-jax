@@ -62,11 +62,12 @@ against observations.
   air temperature (decision 240).
 - Canopy interception counted unused layer slots (decision 146).
 - A tower run stopped at the first 31 December (decision 149).
+- The comparison with CLM-ml v2's Fortran skipped `fsun`, `profile` and `fluxprofile`
+  without failing; it now checks all six files, and all pass (decisions 250, 251; O91
+  closed).
 
 ### Known issues
 
-- The top layer's leaf water potential in the May 2007 comparison with CLM-ml v2 correlates
-  at 0.99985, below the 0.9999 required (O91).
 - A run continued from its end-of-run restart differs from the uninterrupted run (O90).
 - Grid runs start without snow (O103); snow on the canopy is CLM-ml's interception store
   (O99); no aerosols in snow (O100); sparse and buried canopies stay canopies (O54).

@@ -106,7 +106,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O79 | ~~NaN parameter gradients where leaf water potential is positive (dew): `(psi_l/psi50)^shape_gs`~~ (closed: decision 121) | science issue (differentiability) | closed | M |
 | O77 | ~~Two-stream `avmu` wrong for PFTs with a negative leaf angle index (grasses, crops)~~ (closed: decision 120) | science issue (bug) | closed | M |
 | O90 | A run continued from the end-of-run restart of a shorter run differs from the uninterrupted run: the last step of a run repeats its own forcing as the next one (found in Phase 10.6) | known issue (documented) | after 1.0.0 (decision 236 withdrawn) | M |
-| O91 | The comparison with Fortran over May 2007 fails in one column: leaf water potential of the top layer, correlation 0.999896 (as on `main`; found in Phase 10.8). The original translation passed (0.999979): introduced in the modernization's Phases 1-5 | known limitation | documented (decision 231) | M |
+| O91 | ~~The comparison with Fortran over May 2007 fails in one column (top layer's leaf water potential)~~ (closed 2026-12-19: 0.999908, decision 251) | known limitation | closed | M |
 | O92 | ~~A run stops at the first 31 December: the step that ends at midnight of 1 January takes its middle from the calendar days 365.96 and 1.0 (found in Phase 10.8)~~ (closed 2026-11-25: decision 149) | bug | closed | M |
 | O93 | ~~US-MMS 2012: CLM-ML's transpiration hardly falls in the drought with CLM-ml's roots; with CLM's roots (decision 151) the latent heat follows CLM, GPP still falls less~~ (closed 2026-12-04: decision 180, the GPP difference is expected) | science question | closed | M |
 | O94 | ~~CLM's phase change overshoots when a level freezes to its supercooled water: results sensitive to round-off while a fine soil freezes, exact derivatives unbounded (found in Phase 12.5)~~ (closed 2026-12-04: decision 180, CLM's scheme and the stabilized derivative kept) | science question | closed | M |
@@ -1139,6 +1139,8 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Source:** Phase 10 step 10.6, the restart test of predicted soil water, 2026-11-25.
 
 ### O91. The comparison with Fortran over May 2007 fails in one column
+- **Closed 2026-12-19** (decision 251): at 43ffd8f the column correlates at 0.999908 and all
+  12 checks of the comparison pass (with the test corrected, decision 250).
 - **Kind:** bug or known difference, not diagnosed · **Target:** after Phase 10 · **Decides:** M
 - **What:** `tests/test_fortran_python_comparison.py` (slow; `configs/chats7_may2007_fortran`)
   fails `test_correlation[aux]`: the leaf water potential of the top layer (third data

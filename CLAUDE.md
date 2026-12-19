@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 250.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 252.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -61,7 +61,7 @@ Guidance for Claude (and other contributors) working in this repository.
   interception counted unused layer slots (decision 146); a run stopped at the first 31
   December (decision 149). The plan document is in git history
   (`git show 2c7c2f0:docs/design/soil_water_plan.md`). Left open: O91 (the May 2007 Fortran
-  comparison fails in one column, as on `main`), O90 (end-of-run restarts), and what the
+  comparison failed in one column; closed in Phase 17, decision 251), O90 (end-of-run restarts), and what the
   predicted mode lacks (O64). CPU jobs on P93300041.
 - **Phase 11, drought response** (closed 2026-11-25; O93): with predicted soil water the canopy sees the soil levels weighted by their
   conductance (CLM's root water potential) and the roots can redistribute water
@@ -105,7 +105,7 @@ Guidance for Claude (and other contributors) working in this repository.
   `test_excess_ice.pf`). Closed: O96 (CLM melts excess ice twice when a level's own ice runs
   out; kept as CLM, decision 180). Left open: O97 (which CLM restart for the globe; left on
   scratch for now), O98 (porosity derivatives with excess ice; documented), O95 (padding round-off,
-  diagnosed: XLA's compilation), O91 (see the entry). The soil plan is in git history
+  diagnosed: XLA's compilation), O91 (closed, decision 251). The soil plan is in git history
   (`git show 14567ad:docs/design/soil_completion_plan.md`).
 - **Phase 14, CLM's snowpack** (closed 2026-12-05 on branch `phase14/snow`, not yet merged;
   decisions 182-204; plan `docs/design/snow_plan.md`): `model.yaml` `snow.pack: layers`, the

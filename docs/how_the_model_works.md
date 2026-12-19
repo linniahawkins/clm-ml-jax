@@ -253,8 +253,8 @@ take gradients with respect to.
 
 The JAX model computes what CLM-ml v2 computes. The Fortran results are reproduced routine
 by routine (golden data recorded from CLM-ml v2's own Fortran, relative tolerance 1e-9) and
-end to end: CHATS7, May 2007, every output column within 2.5 % of Fortran; every column but
-one correlates at r ≥ 0.9999 (the top layer's leaf water potential: 0.99985, open item O91).
+end to end: CHATS7, May 2007, every output column within 2.5 % of Fortran and correlated at
+r ≥ 0.9999 (`tests/test_fortran_python_comparison.py`).
 The soil, snow and bare-ground options are checked the same way against CTSM 5.4's Fortran
 (a harness on CTSM's unit-test framework). [What the model contains and how it was
 checked](checks.md) lists every test. What differs from CLM-ml v2 is mostly how the code is
@@ -572,11 +572,6 @@ What the model does not do, or does differently from what a user might expect:
   break: the last step of a run repeats its own forcing, as in CLM-ml v2 (open item O90).
 - **Solvers** run a fixed number of iterations instead of Fortran's tolerances; results
   agree with Fortran within the validation tolerance.
-- **Agreement with CLM-ml v2 end to end:** over May 2007 at CHATS one output column, the top
-  layer's leaf water potential, correlates with the Fortran's at 0.99985, below the 0.9999
-  required (up to 0.17 MPa on a few dry afternoons; open item O91, not diagnosed); every
-  other column agrees, and the 24 canopy routines tested one by one equal their Fortran on
-  the same input.
 - **Transpiration and canopy-evaporation latent heat** outputs use the last sub-step's latent
   heat of vaporization; on steps where the air crosses 0 °C they are slightly off.
 - **Not differentiable:** the nitrogen-profile coefficient (`nitrogen_profile`, a model.yaml

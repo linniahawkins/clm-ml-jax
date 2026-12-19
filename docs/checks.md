@@ -55,10 +55,10 @@ covers it (O116).
 ## 2. Whole runs against CLM-ml v2's Fortran
 
 May 2007 at CHATS, the configuration of Bonan, Burns & Patton (2026)
-(`tests/test_fortran_python_comparison.py`): every output column within 2.5 % of the
-Fortran's, and every column but one correlated at r ≥ 0.9999. The exception is the top
-layer's leaf water potential, at 0.99985 (up to 0.17 MPa on a few dry afternoons; O91, not
-diagnosed: decision 231).
+(`tests/test_fortran_python_comparison.py`, the six `.out` files of CLM-ml v2): every
+output column within 2.5 % of the Fortran's (mean error at most 0.06 % of the column's
+largest value) and correlated at r ≥ 0.9999 (lowest 0.999908, the top layer's leaf water potential;
+decisions 250, 251).
 
 ## 3. Checks inside every run
 

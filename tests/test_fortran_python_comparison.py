@@ -36,6 +36,9 @@ FORTRAN_DIR = REPO_ROOT / "tests" / "fortran_output_files"
 JAX_DIR = Path(os.environ.get("CLM_ML_COMPARE_DIR", REPO_ROOT / "missing-CLM_ML_COMPARE_DIR"))
 
 OUTPUT_TAGS = ["flux", "aux", "fsun", "soiltemp", "profile", "fluxprofile"]
+# Files whose first column is the time (day of year); aux and fsun have none (the first
+# column of fsun is data, whose values can look like days)
+TIMED_TAGS = {"flux", "soiltemp", "profile", "fluxprofile"}
 
 # Thresholds
 REL_ERR_TOL = 0.025  # 2.5 %
@@ -91,22 +94,16 @@ def _col_stats(ref: np.ndarray, jax: np.ndarray, col: int) -> dict:
     return {"rel_err": rel_err, "corr": corr, "max_abs_err": float(abs_err.max())}
 
 
-def _has_time_column(arr: np.ndarray) -> bool:
-    """Return True if col 0 looks like a Julian-day timestamp (1–366, varying)."""
-    col = arr[:, 0]
-    return bool(col.min() >= 1.0 and col.max() <= 366.0 and np.std(col) > 0.01)
-
-
 def compare_files(tag: str) -> tuple[dict[str, dict], int, int]:
     """
     Compare one pair of .out files.
 
-    Files whose first column is a Julian-day timestamp are aligned on that
-    column (handles gaps where some timesteps are missing in one file).
-    Files without a time column (e.g. aux.out) are compared positionally
-    up to the shorter of the two arrays.
+    Files with a time column (``TIMED_TAGS``) are aligned on it (handles gaps where some
+    timesteps are missing in one file). Files without one (aux, fsun) are compared row by
+    row up to the shorter of the two arrays.
 
-    Returns (per-column stats dict, n_ref_rows, n_matched_rows).
+    Returns (per-column stats dict, the reference's number of time steps, the number
+    matched).
     """
     fname = f"CHATS7_2007-05_{tag}.out"
     ref_path = FORTRAN_DIR / fname
@@ -127,7 +124,7 @@ def compare_files(tag: str) -> tuple[dict[str, dict], int, int]:
 
     n_ref = ref.shape[0]
 
-    if _has_time_column(ref):
+    if tag in TIMED_TAGS:
         ref_times_raw = np.round(ref[:, 0], 7)
         jax_times_raw = np.round(jax[:, 0], 7)
         unique_ref, ref_counts = np.unique(ref_times_raw, return_counts=True)
@@ -161,6 +158,7 @@ def compare_files(tag: str) -> tuple[dict[str, dict], int, int]:
             ref_aligned = np.vstack(ref_blocks)
             jax_aligned = np.vstack(jax_blocks)
 
+        n_ref = len(unique_ref)  # time steps, not rows (profile files have one row per layer)
         n_matched = len(common)
         first_data_col = 1  # skip time
     else:
@@ -190,8 +188,9 @@ def compare_files(tag: str) -> tuple[dict[str, dict], int, int]:
 def test_relative_error(tag):
     """Mean absolute relative error < 2.5 % for every data column."""
     stats, n_ref, n_matched = compare_files(tag)
-    if n_matched < n_ref:
-        pytest.skip(f"{tag}: only {n_matched}/{n_ref} timesteps matched — run a fresh simulation")
+    assert (
+        n_matched == n_ref
+    ), f"{tag}: only {n_matched}/{n_ref} time steps matched (incomplete run)"
     failures = [(col, s["rel_err"]) for col, s in stats.items() if s["rel_err"] > REL_ERR_TOL]
     assert not failures, (
         f"{tag}: {len(failures)} column(s) exceed {REL_ERR_TOL*100:.1f}% relative error:\n"
@@ -205,8 +204,9 @@ def test_relative_error(tag):
 def test_correlation(tag):
     """Pearson correlation >= 0.9999 for every data column."""
     stats, n_ref, n_matched = compare_files(tag)
-    if n_matched < n_ref:
-        pytest.skip(f"{tag}: only {n_matched}/{n_ref} timesteps matched — run a fresh simulation")
+    assert (
+        n_matched == n_ref
+    ), f"{tag}: only {n_matched}/{n_ref} time steps matched (incomplete run)"
     failures = [(col, s["corr"]) for col, s in stats.items() if s["corr"] < CORR_TOL]
     assert (
         not failures

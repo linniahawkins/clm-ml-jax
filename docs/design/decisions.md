@@ -2400,7 +2400,7 @@ these routines were compared only end to end, and that comparison fails (O91).
 Source: maintainer, 2026-12-17.
 
 **231. O91 (one column of the May 2007 comparison) is not pursued; documented**
-2026-12-17 · Phase 17 · maintainer · in force (revises 227) · Departure from Fortran: n/a
+2026-12-17 · Phase 17 · maintainer · in force (revises 227; O91 closed by 251) · Departure from Fortran: n/a
 The top-layer leaf water potential of the May 2007 comparison with CLM-ml v2's Fortran
 correlates at 0.99985 (required 0.9999; up to 0.17 MPa on a few dry afternoons) while every
 other column passes. It is no longer a blocker of 1.0.0 and is not bisected further; it is
@@ -2670,6 +2670,30 @@ against it (Phase 14), and the port was read while planning and compared with in
 (not committed), so nothing of it was used in the model.
 Reason: credit for code that is not in the model would misstate where the code comes from.
 Source: maintainer, 2026-12-19 ("we did not use anything from that model").
+
+**250. The comparison with CLM-ml v2's Fortran compares every file**
+2026-12-19 · Phase 17 · maintainer (test fix) · in force · Departure from Fortran: n/a
+`tests/test_fortran_python_comparison.py` skipped half its checks without failing: for
+`profile.out` and `fluxprofile.out` (one row per layer) it compared the number of time steps
+matched (1 488) with the number of rows (68 448) and so skipped as "incomplete", and it took
+the first column of `fsun.out` (data from 17 to 89) for a day of the year and matched 864
+"steps". The files with a time column are now named (`TIMED_TAGS`), the others compared row
+by row, the count compared in time steps, and an incomplete run fails instead of skipping.
+How long the three files went unchecked was not traced. At 43ffd8f all 12 checks pass:
+lowest correlation 0.999908 (`aux`, the top layer's leaf water potential), largest relative
+error 0.062 % (`flux`).
+Reason: a skipped check had read as a passed one.
+Source: maintainer, 2026-12-19 ("fix the tests now"); found at the close of Phase 17.
+
+**251. O91 closed: the May 2007 comparison passes**
+2026-12-19 · Phase 17 · maintainer · in force (closes the issue of 231) · Departure from Fortran: n/a
+At 43ffd8f the top layer's leaf water potential of the May 2007 comparison correlates with
+CLM-ml v2's Fortran at 0.999908, above the required 0.9999 (0.999896 at Phase 10.8, 0.99985 on
+2026-12-17), and every other column passes (decision 250). O91 is closed. The change since
+2026-12-17 was not traced to a commit; the likeliest are the Phase 17 corrections found by the
+CLM-ml v2 golden tests (decision 234). The margin is small: a later change that brings it
+below 0.9999 fails the test.
+Source: maintainer, 2026-12-19 ("close O91").
 
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no
