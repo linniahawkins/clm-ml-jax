@@ -2600,6 +2600,31 @@ Source: implementation, 2026-12-18 (the maintainer asked for the issue to be wor
 without further input; to be reviewed). Probes:
 `/glade/derecho/scratch/linnia/phase17/probes/snow_fd_fail/`.
 
+**245. A committed US-UMB extract and a reverse-mode snow test with the default settings**
+2026-12-18 · Phase 17 · maintainer and implementation · in force · Departure from Fortran: no (a test)
+`data/input_files/tower-forcing/US-UMB/` (CRUJRA, hourly, 1 January - 9 March 2000, 121 kB)
+and `data/input_files/ctsm5_4/US-UMB/` (the CTSM 5.4 SP history's ELAI, ESAI, TLAI, TSAI,
+H2OSOI, SOILLIQ, SOILICE and TSOI over the same days, 1.2 MB), cut from the Phase 14 files
+with NCO; with them the run's forcing, constants and initial state equal those of the
+original files exactly. `tests/test_gradient_accuracy_snow_us_umb.py` (gradient tier, ~10
+min): with the default settings, the reverse-mode slopes of 12 snow parameters for six
+targets over 3 days of accumulation (1 February) and of melt before melt-out (26 February)
+against secants of 1 and 10 %; a pair counts when a 10 % change moves its target by more
+than a tenth of the usefulness probe's floor; each has the sign of a secant and lies within
+a factor of two of it, 80 % within 30 %.
+Reason: the plan's chunk-level tests at more than one tower, with the defaults users get
+(the snow's other reverse-mode tests checked only that the gradient is finite); US-UMB rather
+than the cold CHATS (maintainer, 2026-12-18). The selection was first the floor itself
+(fixed before running): no pair of the 3-day accumulation window passed it, as a 10 % change
+of a snow parameter moves its fluxes by less than 0.5 W m-2 there; the slopes and secants
+(probe `table.py`) agree closely wherever the target moves by more than a tenth of the floor,
+and below it the secants of 1 % change sign with the rounding of the grain radius. The
+first extract missed SOILLIQ and SOILICE (the initial soil ice), found by comparing the
+initial states.
+Source: maintainer, 2026-12-18 ("extract US-UMB forcing (don't do cold CHATS)"); the
+selection rule, implementation (to be reviewed). Probes:
+`/glade/derecho/scratch/linnia/phase17/probes/umb_extract/`.
+
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no
 A run is one or many gridcells with no lateral exchange.
