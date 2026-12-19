@@ -105,26 +105,24 @@ def test_albedo_derivatives_are_finite_and_match_finite_differences():
 
 def test_grain_growth_derivatives():
     """Grains grow (dry and wet), new snow brings fresh grains; the derivatives with respect
-    to the layers' temperature (through the table, interpolated rule) are finite and not
-    all zero, and zero with the exact rule."""
+    to the layers' temperature are zero (the table is read at rounded values and its
+    derivative is not taken), and finite for snow without layers."""
     layers = snow.SnowLayers(
         jnp.int32(3), _slots([0.05, 0.08, 0.03], 3), _slots([12.0, 20.0, 5.0], 3),
         _slots([0.0, 1.0, 0.0], 3), _slots([265.0, tfrz, 258.0], 3),
         _slots([150.0, 300.0, 80.0], 3),
     )  # fmt: skip
 
-    def grow(t_offset, rule):
+    def grow(t_offset):
         lay = layers._replace(temperature=layers.temperature + t_offset * (SLOT < 3))
         return snow_albedo.snow_grain_growth(
             lay, 271.0, 0.02, 1.0, 1e-4, jnp.zeros(snow.NLEVSNO), 268.0, 0.0, 1800.0, TABLES,
-            derivative=rule, **GROWTH,
+            **GROWTH,
         )  # fmt: skip
 
-    rds = np.asarray(grow(0.0, "interpolated"))
+    rds = np.asarray(grow(0.0))
     assert np.all(rds[:3] > np.asarray(layers.grain_radius)[:3] - 1.0)
-    jac = np.asarray(jax.jacfwd(lambda x: grow(x, "interpolated"))(0.0))
-    assert np.all(np.isfinite(jac)) and np.any(jac[:3] != 0.0)
-    assert np.all(np.asarray(jax.jacfwd(lambda x: grow(x, "exact"))(0.0)) == 0.0)
+    assert np.all(np.asarray(jax.jacfwd(grow)(0.0)) == 0.0)
     empty = layers._replace(n=jnp.int32(0))
     g = jax.grad(
         lambda q: jnp.sum(
@@ -138,7 +136,7 @@ def test_grain_growth_derivatives():
 
 
 def test_grain_growth_derivatives_match_finite_differences():
-    """With the exact table rule (the dry growth's table read at fixed entries), the new
+    """With the dry growth's table read at fixed entries (no derivative through it), the new
     radii's derivatives with respect to the layers' liquid water, ice, thickness and
     temperature, the snowfall, the refreezing and the five growth parameters equal central
     finite differences: a dry cold pack, a wet pack with refreezing, fresh snow on top."""
@@ -165,7 +163,7 @@ def test_grain_growth_derivatives_match_finite_differences():
             growth = {n: GROWTH[n] * q[6 + k] for k, n in enumerate(names)}
             out = snow_albedo.snow_grain_growth(
                 lay, 271.0, 0.02, 1.0, snowfall * q[4], frz, 268.0, 0.0, 1800.0, TABLES,
-                derivative="exact", **growth,
+                **growth,
             )  # fmt: skip
             return out[:3]
 

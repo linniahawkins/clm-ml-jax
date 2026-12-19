@@ -69,7 +69,7 @@ def model():
     return Model.from_experiment(
         load_experiment(
             folder,
-            ["model.numerics.snow_table_derivative=exact",
+            ["model.numerics.snow_albedo_derivative=exact",
              "model.numerics.phase_change_derivative=exact"],
         )
     )  # fmt: skip

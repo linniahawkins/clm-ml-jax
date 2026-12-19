@@ -11,8 +11,11 @@ near-infrared albedo of a low sun. Clean snow: no black carbon, organic carbon o
 
 The tables are read at a rounded effective radius (SNICAR) and at a rounded temperature,
 temperature gradient and density (grain growth), so the exact derivative with respect to
-those is zero. ``derivative="interpolated"`` keeps CLM's values and takes the derivative from
-the table's slope between its neighbouring rows; ``"exact"`` gives zero.
+those is zero. For SNICAR, ``derivative="interpolated"`` keeps CLM's values and takes the
+derivative from the table's slope between its neighbouring rows; ``"exact"`` gives zero.
+Grain growth's derivative through its table is always zero: the growth time scale changes
+several-hundredfold between neighbouring rows, so a slope between rows applied at CLM's
+rounded row can be tens of times too large and of the wrong sign.
 
 Not in CLM-ml v2 (CLM-ml v2 takes the ground albedo from CLM).
 
@@ -122,33 +125,14 @@ def _lookup_radius(table: Array, rds: Array, derivative: str) -> Array:
     return value + (slope - jax.lax.stop_gradient(slope))
 
 
-def _lookup_aging(table: Array, coords: tuple, bounds: tuple, derivative: str) -> Array:
+def _lookup_aging(table: Array, coords: tuple, bounds: tuple) -> Array:
     """A grain growth table at the rounded (1-based, clamped) indices of ``coords``, which
-    are the continuous 0-based positions; the derivative from trilinear interpolation."""
+    are the continuous 0-based positions; no derivative through the table."""
     idx = []
     for x, n in zip(coords, bounds):
         i = jnp.clip(fortran_nint(jax.lax.stop_gradient(x)) + 1, 1, n) - 1
         idx.append(i.astype(jnp.int32))
-    value = table[idx[0], idx[1], idx[2]]
-    if derivative == "exact":
-        return value
-    los, fs = [], []
-    for x, n in zip(coords, bounds):
-        xc = jnp.clip(x, 0.0, n - 1.0)
-        lo = jnp.clip(jnp.floor(jax.lax.stop_gradient(xc)), 0, n - 2).astype(jnp.int32)
-        los.append(lo)
-        fs.append(xc - lo)
-    interp = 0.0
-    for a in (0, 1):
-        for b in (0, 1):
-            for c in (0, 1):
-                w = (
-                    (fs[0] if a else 1.0 - fs[0])
-                    * (fs[1] if b else 1.0 - fs[1])
-                    * (fs[2] if c else 1.0 - fs[2])
-                )
-                interp = interp + w * table[los[0] + a, los[1] + b, los[2] + c]
-    return value + (interp - jax.lax.stop_gradient(interp))
+    return table[idx[0], idx[1], idx[2]]
 
 
 # ---------------------------------------------------------------------------
@@ -541,7 +525,6 @@ def snow_grain_growth(
     fresh_snw_rds_max,
     xdrdt,
     c2_liq_brun89,
-    derivative: str = "interpolated",
 ) -> Array:
     """The effective grain radius of each snow layer after a step (µm).
 
@@ -580,9 +563,9 @@ def snow_grain_growth(
 
     coords = ((t - 223.0) / 5.0, dtdz / 10.0, (rhos - 50.0) / 50.0)
     bounds = tables.aging_tau.shape
-    tau = _lookup_aging(tables.aging_tau, coords, bounds, derivative)
-    kappa = _lookup_aging(tables.aging_kappa, coords, bounds, derivative)
-    drdt0 = _lookup_aging(tables.aging_drdt0, coords, bounds, derivative)
+    tau = _lookup_aging(tables.aging_tau, coords, bounds)
+    kappa = _lookup_aging(tables.aging_kappa, coords, bounds)
+    drdt0 = _lookup_aging(tables.aging_drdt0, coords, bounds)
 
     rds = jnp.maximum(layers.grain_radius, snw_rds_min)
     dr_fresh = rds - snw_rds_min

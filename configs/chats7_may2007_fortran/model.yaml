@@ -173,14 +173,13 @@ numerics:
   # choices: smoothed | exact; Fortran: Not in CLM.; default: smoothed.
   soil_overflow_derivative: smoothed
 
-  # Derivative of the snow albedo and of grain growth with respect to the grains' radius,
-  # temperature and density (gradients only; forward results are the same either way; used with
-  # snow.pack: layers). CLM reads SNICAR's optical table at the radius rounded to a micrometre and
-  # the grain growth table at rounded temperature, temperature gradient and density, so the exact
-  # derivative is zero. interpolated: CLM's values, the derivative the table's slope between its
-  # neighbouring rows. exact: zero.
+  # Derivative of the snow albedo with respect to the grains' radius (gradients only; forward
+  # results are the same either way; used with snow.pack: layers). CLM reads SNICAR's optical
+  # table at the radius rounded to a micrometre, so the exact derivative is zero. interpolated:
+  # CLM's values, the derivative the table's slope between its neighbouring rows (the optical
+  # properties change little from one row to the next). exact: zero.
   # choices: interpolated | exact; Fortran: Not in CLM.; default: interpolated.
-  snow_table_derivative: interpolated
+  snow_albedo_derivative: interpolated
 
   # Recompute each step when taking gradients instead of storing its intermediate values
   # (jax.checkpoint, as jax-gcm): much less memory for gradients over a chunk, some more compute.

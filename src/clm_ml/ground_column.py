@@ -222,7 +222,7 @@ def column_start(
         snow_start = snowpack.start_of_step(
             state.snow, state.soil.snow, jnp.cos(solar_zen), albgrd, albgri, inputs.elai,
             inputs.esai, k.ztop, k.short_vegetation, snicar_tables, sp,
-            options.snow_table_derivative,
+            options.snow_albedo_derivative,
         )  # fmt: skip
         ga = snow_start.albedo
         albgrd, albgri, elai, esai = ga.albgrd, ga.albgri, snow_start.elai, snow_start.esai
@@ -469,7 +469,6 @@ def column_end(
                     water_in_snow.layers, change.h2osno, water_in_snow, sh,
                     hyd.h2osoi_liq[0], hyd.h2osoi_ice[0], change.t_soisno[0], k.dz[0],
                     f.qflx_tflsnow, inputs.tref, inputs.uref, dtime, snicar_tables, sp,
-                    options.snow_table_derivative,
                 )  # fmt: skip
                 final, combined, capped = snow_end.layers, snow_end.combined, snow_end.capped
                 soil_liq_new = hyd.h2osoi_liq.at[0].set(snow_end.soil_liquid_top)

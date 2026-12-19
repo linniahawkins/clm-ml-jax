@@ -5,14 +5,18 @@ snowfall in the first night: ``tests/regression/test_snowpack.py``).
 - *A melting day* and *a freezing night* on the pack: forward-mode derivatives of ten
   steps with respect to snow parameters (the irreducible water of the snow, the overburden
   viscosity, the grain growth factor and the smallest grain radius), the pack's ice and
-  temperature at the start, and a canopy parameter. With the exact table rule
-  (``numerics.snow_table_derivative: exact``) they equal central finite differences (where
-  the two step sizes of a finite difference disagree, an event within reach, the comparison
-  allows the difference between them). With the default interpolated rule the derivatives
-  through the grain radius (which CLM rounds to a micrometre before reading SNICAR's table,
-  so that a small change of an input does not change the albedo at all) are the table's
-  slope: they follow a secant over a change of the grain-growth parameters that moves the
-  radii by several micrometres.
+  temperature at the start, and a canopy parameter. With the albedo's exact table rule
+  (``numerics.snow_albedo_derivative: exact``; grain growth has no derivative through its
+  table) they equal central finite differences (where the two step sizes of a finite
+  difference disagree, an event within reach, the comparison allows the difference between
+  them). Where the pack starts at the melting point (the freezing night), the snow
+  temperature sits on the saturation vapour pressure's switch from water to ice and has no
+  derivative: it is left out of the count of close agreements. With the albedo's default
+  interpolated rule the derivatives through the grain
+  radius (which CLM rounds to a micrometre before reading SNICAR's table, so that a small
+  change of an input does not change the albedo at all) are the table's slope: they follow
+  a secant over a change of the grain-growth parameters that moves the radii by several
+  micrometres.
 - *Three days* in reverse mode, through the snowfall, the first layers and their merging
   and dividing: the gradient is finite.
 
@@ -73,7 +77,7 @@ def models():
             load_experiment(
                 folder,
                 ["model.numerics.water_stress_derivative=exact",
-                 f"model.numerics.snow_table_derivative={rule}"],
+                 f"model.numerics.snow_albedo_derivative={rule}"],
             )
         )
         for rule in ("exact", "interpolated")
@@ -144,7 +148,15 @@ def test_snow_derivatives_match_finite_differences(models, window):
     scale = 1e-3 * np.abs(fd) + 1e-7 * (1.0 + np.abs(np.asarray(run(zero))))[None, :]
     kink = np.abs(fd - fd_wide)  # the two finite differences disagree: an event within reach
     assert np.all(np.abs(ad - fd) <= scale + 3.0 * kink), np.max(np.abs(ad - fd) / scale)
-    assert np.mean(np.abs(ad - fd) <= scale) > 0.9
+    # A wet pack held at the melting point: an offset upward is clamped and changes nothing,
+    # and one downward crosses the saturation vapour pressure's change from water to ice at
+    # 0 C (CLM-ml's SatVap and CLM's QSat both switch there), a jump of 1.5e-4 of its value
+    # at the canopy's ground surface. There is no derivative to compare at that point: the
+    # snow temperature is left out of the count of close agreements.
+    k = INPUTS.index("snow_temperature")
+    at_melting = np.array_equal(np.asarray(run(1e-5 * eye[k])), np.asarray(run(zero)))
+    rows = [i for i in range(len(INPUTS)) if not (at_melting and i == k)]
+    assert np.mean((np.abs(ad - fd) <= scale)[rows]) > 0.9
     # the snow responds: its water to the pack's ice
     water = OUTPUTS.index("snow water at the end")
     assert abs(ad[INPUTS.index("snow_ice"), water]) > 0.5

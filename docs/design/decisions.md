@@ -1545,7 +1545,7 @@ frozen soil for consistency.
 Source: maintainer, 2026-12-04 (choice 9: "CLM's, snow and frozen soil").
 
 **191. Derivatives of SNICAR's and grain growth's table lookups: interpolated by default**
-2026-12-04 · Phase 14 (scoping) · maintainer · in force · Departure from Fortran: no (derivatives only)
+2026-12-04 · Phase 14 (scoping) · maintainer · in force for the albedo; replaced for grain growth by decision 242 (no derivative through its table) · Departure from Fortran: no (derivatives only)
 CLM reads SNICAR's optical tables at the grain radius rounded to a micrometre and the grain
 growth table at rounded temperature, temperature gradient and density, so the exact
 derivative is zero. `numerics.snow_table_derivative: interpolated` (default) keeps CLM's
@@ -2539,6 +2539,66 @@ Source: maintainer, 2026-12-18 (lists proposed by Claude, accepted). Open: the s
 hydraulic and thermal properties are not parameters (from the surface data).
 
 ## C. Spatial structure: gridcells, patches, layers, soil
+
+**242. No derivative through grain growth's table; the albedo's stays interpolated**
+2026-12-18 · Phase 17 · maintainer · in force · Departure from Fortran: no (derivatives only)
+Replaces decision 191 for grain growth. The grain growth table (read at rounded
+temperature, temperature gradient and density) has no derivative through it, always: not an
+option. `numerics.snow_table_derivative` now acts on SNICAR's optical table only (the radius
+rounded to a micrometre; default `interpolated`, unchanged) and is renamed
+`numerics.snow_albedo_derivative` (`clm-ml upgrade` renames the old key). Forward values
+unchanged.
+Reason: at US-UMB (February 2000, `upplim_destruct_metamorph` and `rho_max`) the default
+slopes of the fluxes were twice the response to a finite change and the albedo's of the wrong
+sign and 15-20 times too large, growing with the window; with the growth table's derivative
+zero they equal finite changes of 1 to 25 % for every output over 28 days. The cause: the
+interpolated rule applies the slope between neighbouring rows of each of the table's three
+quantities at CLM's rounded row, and the growth time scale tau changes several-hundredfold
+between neighbouring rows of the temperature gradient (1.55 h to 0.003 h); at the small tau of
+a thin top layer the growth is about 75 times more sensitive to tau, so the radius's
+derivative was about 100 um K-1 against 1.7 um K-1 for a grain growth that truly
+interpolates the table, and of the other sign. The albedo's table changes smoothly from row
+to row: with its interpolated rule alone the fluxes and the snow agreed with finite changes
+and the albedo's small derivative (1e-4 to 1e-3 per unit change) was within the factor of
+two to three by which its finite differences scatter. What `exact` cannot see:
+a change large enough to move layers to other rows of the growth table (rows 5 K,
+10 K m-1 and 50 kg m-3 apart); it did not matter at US-UMB up to 25 %.
+Source: maintainer, 2026-12-18 (option 1, growth table only, and "it should just always be
+exact", no option; the alternatives were interpolating the growth itself between rows, or
+tau on a log scale).
+
+**243. Phase 17's usefulness work covers the snow only; soil and bare ground move to the next phase**
+2026-12-18 · Phase 17 · maintainer · in force · Departure from Fortran: n/a
+Step 17.5's usefulness for calibration (decision 241) is done in Phase 17 for the snow
+parameters (US-UMB, and the snow of the Arctic gridcell if it is reached). The hydrology,
+root and bare-ground parameters (US-MMS summer 2012, the Arctic gridcell's freeze and thaw,
+CHATS7) and the two questions found with them (O117: soil temperature as a target; whether
+the soil's hydraulic and thermal properties become calibratable) are for the next phase.
+Their correctness tests (17.5 items 2-5) are not moved.
+Source: maintainer, 2026-12-18 ("I'll do that in the next phase, let's just work on snow
+for now").
+
+**244. The snow derivative test leaves out the snow temperature where the pack starts at the melting point**
+2026-12-18 · Phase 17 · implementation · in force · Departure from Fortran: no (a test only)
+In `test_gradient_accuracy_snow.py` every derivative is still compared with finite
+differences (allowing for an event within reach), but the count of close agreements (90 %
+within 1e-3) leaves out the snow temperature when the pack starts at the melting point
+(found by the test itself: an offset upward is clamped at 0 C and changes nothing).
+Reason: the test failed in its freezing-night window from decision 224 (Phase 16) on, before
+any change of Phase 17 (probes at `447d346` 93 %, `17bca3d` 96 %, `fb0c41b` 86 %, the
+decision-242 code 82 %; the gradient tier was not run for Phase 16). Diagnosed: the window
+starts with three wet layers held at exactly 273.15 K by the phase change, and since decision
+224 the top layer is the canopy's ground surface, where the saturation vapour pressure
+switches from water (at and above 0 C) to ice (below), as CLM-ml v2's `SatVap` and CLM's
+`QSat`: 611.213 to 611.124 Pa and its slope 44.4 to 50.3 Pa K-1. An offset of the snow
+temperature by -h for any h from 1e-9 to 1e-5 K moves the latent heat by the same -9e-5
+W m-2: a jump, no derivative at that point (the forward-mode value is half the slope from
+below, as JAX splits a tie of `min`). The other inputs agree as before (46 of 48 within
+1e-3; the two others, `eta0_vionnet` for the sensible and latent heat, are within 1 %, where
+the two finite differences disagree by 0.5 %). Not a defect of the model or its derivatives.
+Source: implementation, 2026-12-18 (the maintainer asked for the issue to be worked through
+without further input; to be reviewed). Probes:
+`/glade/derecho/scratch/linnia/phase17/probes/snow_fd_fail/`.
 
 **21. One tower up to global**
 2026-10-27 · plan · maintainer · in force · Departure from Fortran: no

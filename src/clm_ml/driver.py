@@ -417,7 +417,7 @@ def step_options(run):
             phase_change_derivative=run.config.numerics.phase_change_derivative,
             soil_overflow_derivative=run.config.numerics.soil_overflow_derivative,
             snow_pack="layers" if run.config.snowpack else "store",
-            snow_table_derivative=run.config.numerics.snow_table_derivative,
+            snow_albedo_derivative=run.config.numerics.snow_albedo_derivative,
             richards_trials=(
                 max_richards_trials(run.step_seconds) if run.config.soil.water == "predicted" else 0
             ),

@@ -919,6 +919,7 @@ RENAMED_MODEL = {
     "physics.leaf_optics_vary_with_height": "processes.radiation.leaf_optics_vary_with_height",
     "canopy_layers.min_plant_area_per_layer": "canopy_layers.merge_thin_layers_below",
     "canopy_layers.min_layer_plant_area": "canopy_layers.minimum_leafy_layer_plant_area",
+    "numerics.snow_table_derivative": "numerics.snow_albedo_derivative",
 }
 
 

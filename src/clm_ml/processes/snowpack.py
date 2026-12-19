@@ -300,7 +300,7 @@ class SnowEnd(NamedTuple):
 
 def end_of_step(
     water_layers, h2osno, water_in_snow, heat_: SnowHeat, soil_liq_top, soil_ice_top,
-    t_soil_top, dz_soil_top, qflx_snow, tref, uref, dtime, tables, sp, derivative,
+    t_soil_top, dz_soil_top, qflx_snow, tref, uref, dtime, tables, sp,
 ) -> SnowEnd:  # fmt: skip
     """The snowpack's end of step (CLM's HydrologyNoDrainage, SnowAge_grain): capping,
     compaction, combining (a vanished bottom layer's water and the liquid water of a pack
@@ -335,7 +335,7 @@ def end_of_step(
             heat_.snow_change.qflx_snofrz_lyr, tref, combined.h2osno_no_layers, dtime, tables,
             snw_rds_min=sp.snw_rds_min, snw_rds_refrz=sp.snw_rds_refrz,
             fresh_snw_rds_max=sp.fresh_snw_rds_max, xdrdt=sp.xdrdt,
-            c2_liq_brun89=sp.c2_liq_brun89, derivative=derivative,
+            c2_liq_brun89=sp.c2_liq_brun89,
         )
     )  # fmt: skip
     to_soil = (combined.soil_liquid_top - soil_liq_top) + (combined.soil_ice_top - soil_ice_top)

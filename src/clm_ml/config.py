@@ -255,15 +255,14 @@ class NumericsOptions:
         "limit. exact: the exact derivative.",
         "Not in CLM.",
     )
-    snow_table_derivative: Literal["interpolated", "exact"] = option(
+    snow_albedo_derivative: Literal["interpolated", "exact"] = option(
         "interpolated",
-        "Derivative of the snow albedo and of grain growth with respect to the grains' "
-        "radius, temperature and density (gradients only; forward results are the same "
-        "either way; used with snow.pack: layers). CLM reads SNICAR's optical table at the "
-        "radius rounded to a micrometre and the grain growth table at rounded temperature, "
-        "temperature gradient and density, so the exact derivative is zero. interpolated: "
-        "CLM's values, the derivative the table's slope between its neighbouring rows. "
-        "exact: zero.",
+        "Derivative of the snow albedo with respect to the grains' radius (gradients only; "
+        "forward results are the same either way; used with snow.pack: layers). CLM reads "
+        "SNICAR's optical table at the radius rounded to a micrometre, so the exact "
+        "derivative is zero. interpolated: CLM's values, the derivative the table's slope "
+        "between its neighbouring rows (the optical properties change little from one row "
+        "to the next). exact: zero.",
         "Not in CLM.",
     )
     checkpoint_steps: bool = option(
@@ -606,7 +605,7 @@ class ModelConfig:
                           "numerics.table_search", "numerics.solver_loops",
                           "numerics.water_stress_derivative", "numerics.obukhov_derivative",
                           "numerics.phase_change_derivative", "numerics.soil_overflow_derivative",
-                          "numerics.snow_table_derivative")
+                          "numerics.snow_albedo_derivative")
             and not (k == "processes.photosynthesis.temperature_acclimation"
                      and self.processes.photosynthesis.temperature_acclimation == "run_mean")
         ]  # fmt: skip

@@ -117,6 +117,7 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 | O113 | CI fails on every run since 2026-12-04, `main` included: JAX not pinned (Python 3.12 jobs get 0.12.1), GitHub's processors differ from Derecho's in the last bits, the coverage job cannot pass (`--no-cov` in `pytest.ini` with warnings as errors) | bug (testing) | Phase 17 (decision 228) | I |
 | O114 | The derivatives of soil water, frozen soil, snow and bare ground are tested in narrow windows: 10-step windows at CHATS7 (and a cold CHATS7); multi-day reverse mode checked against finite differences for soil water only; snow and bare tests with the exact rules, not the defaults | robustness (gradients) | Phase 17 | M |
 | O116 | CLM-ml v2's canopy routines (photosynthesis, stomatal optimization, plant hydraulics, radiation, flux-profile solution, Obukhov length, conductances, interception, soil temperature) have no routine-level golden test: compared with the Fortran only end to end; the generator of the CLM-ml v2 golden JSON is not in the repository | robustness (testing) | Phase 17 (decision 230) | M |
+| O117 | The usefulness of the soil-water, frozen-soil and bare-ground derivatives for calibration is not studied (only correctness over 10 steps to 3 days, at CHATS7); soil temperature is not among the targets; the soil's hydraulic and thermal properties are not calibratable parameters | robustness (gradients) | next phase (decision 243) | M |
 | **4. Housekeeping and repository organization (8a)** |||||
 | O34 | ~~`.gitignore` names absent directories (`docs/` rule removed)~~ (closed: pruned) | housekeeping | closed | I |
 | O35 | ~~Empty `.gitmodules`; CONTRIBUTING describes a submodule~~ (closed: .gitmodules deleted) | housekeeping | closed | I |
@@ -1450,6 +1451,10 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
   exact and zero across a threshold, unbounded, or growing with the window (2026-12-18).
 - **Next:** `release_plan.md` step 17.5, with its usefulness diagnosis (decision 241). First
   probe: US-UMB snow, `/glade/derecho/scratch/linnia/phase17/usefulness/`.
+- **Found (2026-12-18):** the grain growth table's interpolated derivative was tens of times
+  too large and of the wrong sign; it is now zero, not an option (decision 242). Still open at
+  US-UMB: the melt window's derivatives across the date the snow disappears (a switch no
+  derivative sees), to be re-classified with the new default.
 
 ### O116. CLM-ml v2's canopy routines without golden tests
 - **Kind:** robustness (testing) · **Target:** Phase 17 (decision 230) · **Decides:** M
@@ -1477,6 +1482,20 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Next:** the inventory table.
 
 ## 4. Housekeeping and repository organization (8a)
+
+### O117. Usefulness of the soil and bare-ground derivatives for calibration
+- **Kind:** robustness (gradients) · **Target:** next phase (decision 243) · **Decides:** M
+- **What:** the derivatives of predicted soil water, frozen soil and bare ground are tested
+  for correctness in short windows (`tests/test_gradient_accuracy_{soil_water,frozen_soil,
+  bare}.py`: 10 steps forward mode; reverse mode over 2-3 days), all at CHATS7 or a cold
+  CHATS7; whether they are useful over the windows of a calibration (decision 241) is not
+  studied. Hydrology parameters `pc`, `mu`, `slopebeta`, `slopemax`, `aq_sp_yield_min`,
+  `perched_baseflow_scalar` and CLM-ml's root parameters have no model-level derivative test.
+- **For the maintainer:** soil temperature (a few depths; the frost depth) as a target, beside
+  the soil water of the top 0.5 m; whether the soil's hydraulic and thermal properties (from
+  sand, clay and organic matter) become calibratable (for example as scale factors).
+- **Next:** the usefulness probe of `release_plan.md` 17.5 at US-MMS summer 2012 (drought), the
+  Arctic bare gridcell (freeze and thaw) and CHATS7, over windows of a day to a season.
 
 ### O34. `.gitignore` ignores `docs/`
 - **Closed 2026-11-01** (Phase 8a group C; see "Recently closed").

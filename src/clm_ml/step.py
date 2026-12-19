@@ -90,8 +90,8 @@ class StepOptions(NamedTuple):
     root_biomass: str = "prescribed"
     #: snow on the ground (model.yaml snow.pack): "store" or CLM's snowpack ("layers")
     snow_pack: str = "store"
-    #: "interpolated" | "exact": the derivative of the snow's table lookups
-    snow_table_derivative: str = "interpolated"
+    #: "interpolated" | "exact": the derivative of the snow albedo's table lookup
+    snow_albedo_derivative: str = "interpolated"
 
     @property
     def n_substeps(self) -> int:

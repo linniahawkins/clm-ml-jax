@@ -200,6 +200,50 @@ organic matter of the surface data) are not in `params.yaml`, though they are of
 calibrated soil parameters; whether to make them calibratable (for example as scale factors)
 is a separate decision.
 
+**Status 2026-12-18 (where to resume):**
+- *Done.* Item 1, the inventory (a survey; the list of gaps is in scratch, below, not yet a
+  table in the repository). Item 2, routine level, mostly: 16 small soil, snow and
+  bare-ground routines (`tests/clm_ml/test_routine_derivatives.py`), one assembled snowpack
+  step in four regimes (first layer, division, melt water, a cold night;
+  `tests/test_gradient_accuracy_snow_step.py`, in the gradient tier), grain growth.
+- *Usefulness, first place (US-UMB, 2000, the 21 snow parameters, windows of 1, 7 and 28
+  days from 1 February (accumulation) and 26 February (melt)).* Most pairs are
+  insensitive (a ±25 % change below what a calibration could see). Accumulation: the slopes
+  of `upplim_destruct_metamorph` and `rho_max` were twice the response for the fluxes and of
+  the wrong sign for the albedo. Diagnosed: the grain growth table's interpolated
+  derivative (the growth time scale changes several-hundredfold between neighbouring rows);
+  fixed by decision 242 (no derivative through that table; `snow_table_derivative` renamed
+  `snow_albedo_derivative`, still interpolated). With it the slopes equal finite changes of
+  1-25 % for every output over 28 days. Melt: the date the snow disappears moves with
+  `b1_param`, `n_melt_coef` and others, a switch no derivative sees (slopes exploding or
+  blind in 7- and 28-day windows); not a defect, to be documented with advice (item 6).
+- *Decision 242 tested and re-classified.* The tiers passed except the snow derivative
+  test's freezing night, failing since decision 224 (Phase 16): its pack starts at the
+  melting point, on the saturation vapour pressure's switch from water to ice (CLM's too);
+  the test now leaves that input out of its count of close agreements (decision 244).
+  US-UMB with decision 242 (`classes_242.txt`): the accumulation window has no wrong-sign,
+  exploding or off pair left (28 days: 7 useful, 2 local, the rest insensitive); the melt
+  window's classes are unchanged (so not the growth table). Switch census of the melt
+  window: `census.py` (results `census.out`, `census_melt.json`).
+- *Next, in order.* (a) Re-classify US-UMB with decision 242: which melt-window cells are
+  left, and whether they are all the melt-out switch (switch census, usefulness step 3).
+  (b) Snow only in this phase (decision 243; soil and bare ground: next phase, O117): a
+  season window and early winter at US-UMB (the parameters insensitive in February may
+  matter there), and the snow of an Arctic bare gridcell.
+  (c) Items 3 and 4 as committed tests: 1-5 day windows with the default settings, reverse
+  mode against finite differences of several sizes, at more than one tower (the snow and
+  bare reverse-mode tests now check only that the gradient is finite). (d) Routine tests
+  still missing: snow layers merging, melt-out, a perched table, freezing and thawing.
+  (e) Item 5 (GPU gradient tier with the new tests) and item 6 (the table for users),
+  usefulness steps 4-5 (twin calibrations; adjustments, each the maintainer's choice), and
+  the gradient tier's CPU run time. Propose a concrete plan for (b)-(c) to the maintainer
+  before starting.
+- *Probes and notes* (scratch, not in the repository):
+  `/glade/derecho/scratch/linnia/phase17/usefulness/` (`snow_usefulness.py`, `classify.py`,
+  `diagnose.py`, `table_probe.py`, `growth_check.py`, the job scripts and results; the
+  probe experiment `us_umb/`), and `/glade/derecho/scratch/linnia/phase17/notes/`
+  (`derivative_inventory_summary.md`, `snow_table_rule_diagnosis.md`).
+
 ### 17.6 Documentation
 Found 2026-12-17:
 - `README.md` and `docs/index.md` do not mention predicted soil water, frozen soil, snow

@@ -368,8 +368,10 @@ What differs is mostly how the code is written. The few science departures are l
   `snow_cover_fraction`, `snow_layers`, the ground's and the snow's albedo, melt,
   refreezing, drainage, sublimation, and each layer's temperature, thickness, water and
   grain radius. Derivatives: CLM reads SNICAR's and grain growth's tables at a rounded
-  grain radius, temperature and density, whose exact derivative is zero; by default the
-  derivative is the table's slope (`numerics.snow_table_derivative: interpolated`). Layers
+  grain radius, temperature and density, whose exact derivative is zero. By default the
+  albedo's derivative is the optical table's slope (`numerics.snow_albedo_derivative:
+  interpolated`); grain growth has no derivative through its table (the table's slope,
+  applied at CLM's rounded row, can be tens of times too large and of the wrong sign). Layers
   appear, merge and split at thresholds: there the results jump and have no derivative.
   Not included: snow on the canopy is CLM-ml's one interception store (O99), aerosols in
   snow (O100), a freezing pond.

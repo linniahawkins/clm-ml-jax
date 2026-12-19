@@ -15,7 +15,7 @@ Guidance for Claude (and other contributors) working in this repository.
   number, in the same commit). Don't re-open them without a new reason. Every open task, issue
   and pending decision is in `docs/design/open_items.md` (O1, O2, ...). The development logs
   were deleted in Phase 9.0 and are in git history (`git show 4f33cd7:docs/design/<file>`).
-  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 242.
+  Decision numbers 126-127 are used on branch `chats_demos` (not merged): the next is 245.
 - **Standing preferences:**
   - Commit and push when the tests required by the testing tiers pass (authorized); never
     open PRs; one branch per phase. Commit footer:
@@ -151,12 +151,15 @@ Guidance for Claude (and other contributors) working in this repository.
   (11.6 before); outputs `/glade/work/linnia/phase16_snow/`. Not run for this phase: the 1°
   globe, the gradient tiers, the timing test.
 - **Phase 17, the release** (started 2026-12-17 on branch `phase17/release`; decisions
-  225-241; plan `docs/design/release_plan.md`): version 1.0.0 with predicted soil water, after
+  225-244; plan `docs/design/release_plan.md`): version 1.0.0 with predicted soil water, after
   a check of the software's accuracy (no evaluation against observations). `soil.water`
   stays `prescribed` by default. Steps: 17.1 CI (O113; JAX pinned in CI, bit for bit on
   Derecho), 17.2 O91 (dropped, decision 231), 17.3 golden tests of CLM-ml v2's canopy routines with a Fortran harness
   (O116), 17.4 Fortran's flux-profile checks (O4), conservation, invariance (O90 documented), 17.5
   derivatives of soil, snow and bare ground (O114), 17.6 documentation (O115), 17.7 tag.
+  Done: 17.1-17.4. In progress (2026-12-18): 17.5, resume from its "Status" paragraph in
+  the plan (US-UMB usefulness probe; grain growth has no derivative through its table,
+  decision 242; probes in `/glade/derecho/scratch/linnia/phase17/usefulness/`).
 - **Branch `chats_demos`** (not merged, kept apart by the maintainer): gradient experiments at
   CHATS (`experiments/chats_gradients/`), open items O82-O85 and decisions 126-127 recorded
   there only.
