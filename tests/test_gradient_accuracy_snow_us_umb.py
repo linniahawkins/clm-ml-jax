@@ -19,7 +19,9 @@ could see; below it the secants mostly measure the rounding of the grain radius)
 responding pair has the sign of its 1 % or its 10 % secant and lies within a factor of two
 of it, and at least 80 % lie within 30 % of one of them.
 
-Gradient tier (``tests/gradient_tier.py``): one spin-up, two gradients.
+Also the step in which the pack melts out, against finite differences with the exact rules.
+
+Gradient tier (``tests/gradient_tier.py``): one spin-up, two models, two gradients.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ TARGETS = MEANS + ("ground_albedo_direct", "snow water at the end", "snow depth 
 FLOOR = np.array([0.5, 0.5, 0.5, 0.005, 1.0, 0.005])  # W m-2, W m-2, W m-2, -, mm, m
 STEPS = 144  # three days
 WINDOWS = {"accumulation": 30 * 48, "melt": 55 * 48}  # first run steps (1 and 26 February)
+EXACT_RULES = ["model.numerics.snow_albedo_derivative=exact",
+               "model.numerics.phase_change_derivative=exact"]  # fmt: skip
 
 US_UMB = {
     "latitude": 45.5598,
@@ -116,7 +120,20 @@ def runs():
             state, _ = model.run_chunk(state, model.forcing(step, n), step)
             step += n
         states[name] = state
-    return model, states
+    # the step in which the last of the snow melts (the forward values do not depend on
+    # the derivative rules, so the exact-rule model of the melt-out test starts from it)
+
+    def snow(s):
+        return float(s.snow.ice[0].sum() + s.snow.liquid_water[0].sum() + s.soil.snow[0])
+
+    while step < 3072:
+        end, _ = model.run_chunk(state, model.forcing(step, 1), step)
+        if snow(state) > 0.0 and snow(end) == 0.0:
+            states["melt-out"] = (step, state)
+            break
+        state, step = end, step + 1
+    exact = Model.from_experiment(load_experiment(folder, EXACT_RULES))
+    return model, states, exact
 
 
 def _targets(model, state, first):
@@ -148,7 +165,7 @@ def _targets(model, state, first):
 
 @pytest.mark.parametrize("window", list(WINDOWS))
 def test_snow_slopes_follow_finite_changes(runs, window):
-    model, states = runs
+    model, states, _ = runs
     targets = _targets(model, states[window], WINDOWS[window])
     n = len(PARAMETERS)
     zero = jnp.zeros(n)
@@ -179,3 +196,21 @@ def test_snow_slopes_follow_finite_changes(runs, window):
         (PARAMETERS[k], TARGETS[j], slope[j, k], s1[j, k], s10[j, k]) for j, k in zip(*np.nonzero(bad))
     ]  # fmt: skip
     assert close[responds].mean() >= 0.8, close[responds].mean()
+
+
+def test_melt_out_step_matches_finite_differences(runs):
+    """The step in which the last of the snow melts (early March), with the exact rules: the
+    forward and reverse derivatives of the step's results with respect to the pack at the
+    start and six snow parameters equal central finite differences (as the regimes of
+    ``tests/test_gradient_accuracy_snow_step.py``, whose results this step reuses)."""
+    from tests.clm_ml.test_processes_frozen_soil import _matches_finite_differences
+    from tests.test_gradient_accuracy_snow_step import PARAMETERS as STEP_PARAMETERS
+    from tests.test_gradient_accuracy_snow_step import _step_results
+
+    _, states, exact = runs
+    assert "melt-out" in states, "the pack should melt out by 7 March"
+    step, state = states["melt-out"]
+    results = _step_results(exact, step, state)
+    _matches_finite_differences(
+        results, jnp.zeros(5 + len(STEP_PARAMETERS)), f"melt-out (step {step})"
+    )

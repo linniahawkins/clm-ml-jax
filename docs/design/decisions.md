@@ -2611,7 +2611,8 @@ min): with the default settings, the reverse-mode slopes of 12 snow parameters f
 targets over 3 days of accumulation (1 February) and of melt before melt-out (26 February)
 against secants of 1 and 10 %; a pair counts when a 10 % change moves its target by more
 than a tenth of the usefulness probe's floor; each has the sign of a secant and lies within
-a factor of two of it, 80 % within 30 %.
+a factor of two of it, 80 % within 30 %. Also the step in which the last snow melts (3 March),
+with the exact rules, against central finite differences as the regimes of the snow step test.
 Reason: the plan's chunk-level tests at more than one tower, with the defaults users get
 (the snow's other reverse-mode tests checked only that the gradient is finite); US-UMB rather
 than the cold CHATS (maintainer, 2026-12-18). The selection was first the floor itself

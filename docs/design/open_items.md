@@ -1497,6 +1497,25 @@ deleted in Phase 9.0 (decision 128); read them with `git show 4f33cd7:docs/desig
 - **Next:** the usefulness probe of `release_plan.md` 17.5 at US-MMS summer 2012 (drought), the
   Arctic bare gridcell (freeze and thaw) and CHATS7, over windows of a day to a season.
 
+### O118. Snow derivatives blind at the Arctic snow onset
+- **Kind:** robustness (gradients) · **Target:** 1.0.0 (document) or a later rule · **Decides:** M
+- **What:** at the Arctic bare gridcell (80.6 N), from 8 September 2000 (a new, thin pack),
+  two switches hide the response from the slopes (`release_plan.md` 17.5, probes
+  `arctic_census.py`, `arctic_switch.py`). (1) Over 28 days the albedo's slope with respect
+  to `upplim_destruct_metamorph` is a tenth of its response: a change of 10 % moves 30-35 % of
+  the layer-steps to another density row of the grain growth table, whose derivative is zero
+  (decision 242), and the grain radius by up to 50 um. At US-UMB it did not matter. (2) Over a
+  day the snow without layers lies just under 1 cm deep; each step it reaches 1 cm a first
+  layer forms (CLM's `use_subgrid_fluxes = .false.` path, decision 194: the covered fraction,
+  0.29 there, does not enter the threshold) and is merged away by the step's end as thinner
+  than 1 cm; in that step the canopy's ground surface is the layer and the fluxes change by
+  15-40 W m-2. A change of 1 % of a compaction parameter moves which steps reach 1 cm.
+- **For the maintainer:** (1) keep decision 242 and document the limit, or give grain growth
+  a derivative that sees the rows (the alternatives of decision 242: interpolate the growth
+  itself between rows, or tau on a log scale); (2) a switch of CLM's own path, to be
+  documented (item 6); whether a single surface should cover the whole ground at a covered
+  fraction of 0.29 is a science question (decisions 184, 194).
+
 ### O34. `.gitignore` ignores `docs/`
 - **Closed 2026-11-01** (Phase 8a group C; see "Recently closed").
 - **What:** new documentation files are silently left out of commits (tracked files are

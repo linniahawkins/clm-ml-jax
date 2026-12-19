@@ -230,6 +230,23 @@ is a separate decision.
   earliest). Over the steps before the earliest melt-out every pair that responds is useful
   (17 useful, 55 insensitive, none wrong-sign, exploding, blind or off): the melt window's
   troubled pairs are the melt-out switch, item (a) done.
+- *Item (b), more places (2026-12-18; `snow_usefulness.py --experiment`; results
+  `classes_umb_early.txt`, `classes_umb_season.txt`, `classes_arctic.txt`).* US-UMB early
+  winter (from 18 November 2000, the first pack): 1 day 1 useful pair; 7 days 7 useful, 1
+  local; 28 days 21 useful, 5 local, 2 off (`accum_factor` for the sensible and ground heat,
+  slopes 3-8 times smaller than the response; not diagnosed), none wrong-sign, exploding or
+  blind; parameters insensitive in February matter (`wind_snowcompact_fact`,
+  `fresh_snw_rds_max`, `accum_factor`). Arctic bare gridcell, onset (from 8 September 2000):
+  1 day 8 blind (a first layer forming and merged away within a step at 1 cm, O118); 7 days
+  2 useful, 5 off, 2 blind, 1 exploding; 28 days 7 useful, 1 off, 1 blind (the albedo through
+  the grain growth table's density rows, O118); melt (from 20 June 2001): 7 days 3 useful,
+  the rest insensitive.
+- *Items (c), (d).* `tests/test_gradient_accuracy_snow_us_umb.py` (decision 245; reverse
+  mode, default settings, 3-day accumulation and melt windows; the melt-out step with the
+  exact rules); `tests/test_gradient_accuracy_snow_step.py` with layers merging and the soil
+  freezing and thawing (7 regimes). Melt-out and a perched table do not occur in the step
+  test's three days; melt-out is tested at US-UMB, the perched table at routine level only
+  (`test_processes_frozen_soil.py`).
 - *Next, in order.* (a) Done (above): re-classify US-UMB with decision 242: which melt-window cells are
   left, and whether they are all the melt-out switch (switch census, usefulness step 3).
   (b) Snow only in this phase (decision 243; soil and bare ground: next phase, O117): a
