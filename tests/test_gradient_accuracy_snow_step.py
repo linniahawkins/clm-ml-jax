@@ -3,10 +3,11 @@ start of the step, the snowfall, the ground surface, the heat solve with the soi
 end of the step), on a bare-ground patch, where nothing else is solved in the step.
 
 The cold CHATS of ``tests/regression/test_snowpack.py`` (18 K colder, 30 mm of snowfall in
-the first night) with bare ground alone. Four steps are found in a three-day run, each in a
-regime of the pack: the step whose snowfall forms the first layer, the first step that
-divides a layer, a step with melt water in the pack, and a cold night step of a pack of two
-or more layers. At each, the forward and reverse derivatives of the step's results (the
+the first night) with bare ground alone. Seven steps are found in a three-day run, each in
+a regime of the pack or the soil under it: the step whose snowfall forms the first layer,
+the first step that divides a layer, the first that merges layers, a step with melt water in
+the pack, a cold night step of a pack of two or more layers, and steps in which the top soil
+level freezes and thaws. At each, the forward and reverse derivatives of the step's results (the
 pack's water, ice, depth, covered fraction and top temperature, the top soil level's
 temperature, the step's fluxes and ground albedo) with respect to the pack at the start
 (ice, liquid water, temperature, thickness), the snow on the ground without layers and six
@@ -90,6 +91,13 @@ def regimes(model):
             found.setdefault("first layer", (step, state))
         if 1 <= n0 < n1:
             found.setdefault("division", (step, state))
+        if 1 <= n1 < n0:
+            found.setdefault("merging", (step, state))
+        ice0, ice1 = float(state.soil.ice[0, 0]), float(end.soil.ice[0, 0])
+        if ice1 > ice0 + 1e-6 and float(state.soil.liquid_water[0, 0]) > 0.0:
+            found.setdefault("soil freezing", (step, state))
+        if ice1 < ice0 - 1e-6:
+            found.setdefault("soil thawing", (step, state))
         if n0 >= 1 and liquid > 0.01:
             found.setdefault("melt water", (step, state))
         if n0 >= 2 and liquid == 0.0 and t_top < TFRZ - 3.0 and step > 60:
@@ -138,7 +146,11 @@ def _step_results(model, step, state):
     return results
 
 
-@pytest.mark.parametrize("regime", ["first layer", "division", "melt water", "cold night"])
+@pytest.mark.parametrize(
+    "regime",
+    ["first layer", "division", "merging", "melt water", "cold night", "soil freezing",
+     "soil thawing"],
+)  # fmt: skip
 def test_one_snow_step_matches_finite_differences(model, regimes, regime):
     from tests.clm_ml.test_processes_frozen_soil import _matches_finite_differences
 
